@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# The same checks CI runs. Usage: bash scripts/check.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail=0
+
+echo "1. Shell scripts parse"
+while IFS= read -r f; do
+  bash -n "$f" || { echo "  syntax error: $f"; fail=1; }
+  if command -v shellcheck >/dev/null 2>&1; then shellcheck -S warning "$f" || fail=1; fi
+done < <(git ls-files '*.sh')
+
+echo "2. Agent kit copies match (template is the source of truth)"
+tpl=projects/_templates/starter/src/agents/create-agent.ts
+pilot=projects/_sandbox/strands-pilot/create-agent.ts
+# Line 2 is a per-copy comment; everything else must be identical.
+if ! diff <(tail -n +3 "$tpl") <(tail -n +3 "$pilot") >/dev/null; then
+  echo "  drift: $pilot differs from $tpl"; diff <(tail -n +3 "$tpl") <(tail -n +3 "$pilot") || true; fail=1
+fi
+
+echo "3. No secrets or env files tracked"
+if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then echo "  env file tracked"; fail=1; fi
+if git grep -nIE '(AIza[0-9A-Za-z_-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9]{20,}|lin_api_[0-9A-Za-z]{10,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|xox[bpa]-[0-9A-Za-z-]{10,}|BEGIN [A-Z ]*PRIVATE KEY)' -- . ':!scripts/check.sh'; then
+  echo "  possible secret above"; fail=1
+fi
+
+echo "4. Pilot typechecks"
+if [[ -d projects/_sandbox/strands-pilot/node_modules ]]; then
+  (cd projects/_sandbox/strands-pilot && npm run -s typecheck) || fail=1
+else
+  echo "  skipped (run npm ci in projects/_sandbox/strands-pilot)"
+fi
+
+if [[ $fail -ne 0 ]]; then echo "FAILED"; exit 1; fi
+echo "All checks passed"
