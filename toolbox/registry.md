@@ -7,3 +7,18 @@ Audit before adopting (skill: `audit-oss`). Pin exact versions. Verdicts: Adopt 
 | DuckDB (`@duckdb/node-api`) | Analytics, data scripts, Parquet/CSV/JSON, read-only Neon queries | 2.0.1-r.1 | MIT | pending | Adopt | Free, in-process; installs with `--ignore-scripts` (prebuilt binding). Lock down model-written SQL: `SET enable_external_access=false; SET lock_configuration=true` after loading data (verified in pilot). |
 | AWS Amplify (Hosting) | Alternative hosting, chosen per project | n/a (service) | n/a | pending | Adopt (conditional) | Basic plan only: $0, pauses at limits, never bills. Gate: AWS signup must not require a card (budget rule); confirm before first use. Vercel stays default. |
 | AWS Athena | Serverless SQL over S3 | n/a | n/a | 2026-12-04 | Hold | No free tier (~$5/TB scanned + S3/Glue). DuckDB covers the need locally. |
+
+## Model providers (free tiers, checked 2026-12-04)
+Wire through `createAgent()` config only. **No client, personal, or health data on any free tier.**
+
+| Provider | Role | Free limits (example) | Data use | Verdict | Notes |
+|---|---|---|---|---|---|
+| Google Gemini API | Primary | Varies by model | **Free tier trains on prompts; humans may review** | Adopt | Strands `GoogleModel` + `@google/genai` 2.32.0. Always set `modelId`. |
+| Groq | Fallback | gpt-oss-120b: 30 RPM, 1K RPD, 200K TPD | Not retained by default (logs ≤30 days) | Adopt | Strands `OpenAIModel` (`api: 'chat'`, baseURL `https://api.groq.com/openai/v1`) + `openai` 6.49.0 (peer ^6.45, not 7.x). Unsupported fields: `logprobs`, `logit_bias`, `messages[].name`. Chained via `ModelRouter` (`maxSwitches: 1`). Untested live. |
+| Cloudflare Workers AI | Third option | 10,000 neurons/day | Not stated | Hold | Llama, Gemma 4, Qwen3, gpt-oss. Some models need billing. |
+| OpenRouter `:free` | Experiments | 20 RPM, 50 RPD | Per model | Hold | 1,000 RPD only after buying credits. |
+| AWS Bedrock | Client work on AWS | No free tier | Not stated | Hold | Many open models; per-token pricing only. |
+| Cerebras | — | $5 trial credits | Not stated | Reject | Requires a card. |
+| Mistral La Plateforme | — | No free API | — | Reject | Free mode has no API access. |
+| GitHub Models | — | — | — | Reject | Retired 2026-07-30. |
+| Ollama (local) | Private/offline later | Hardware-bound | Local | Hold | 8 GB M2 too small; revisit with 32 GB+ machine. |
