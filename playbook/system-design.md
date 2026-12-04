@@ -39,7 +39,7 @@ flowchart LR
 | Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
 | Scheduling + reports | Scheduled tasks, push notifications, Slack DM | `~/.claude/scheduled-tasks` | Not built |
 | Backlog | Linear (connected) or GitHub Issues | External | Not set up |
-| Agent factory | `createAgent()`: model chain, limits, retries=1, printer off, hooks, kill switch | `_sandbox/strands-pilot` → `_templates/starter/src/agents/` | Pilot built, not run |
+| Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
 | Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |
 | Analytics tool | DuckDB in-process, locked down for model-written SQL | Each project | Verified in pilot |

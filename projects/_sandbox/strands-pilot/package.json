@@ -7,7 +7,8 @@
   },
   "scripts": {
     "start": "tsx --env-file-if-exists=.env agent.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "evals": "tsx --env-file-if-exists=.env evals/run.ts"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",
