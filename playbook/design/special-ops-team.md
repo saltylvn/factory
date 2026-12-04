@@ -69,5 +69,5 @@ flowchart LR
 ## Not doing (now)
 Auto-merge · more call signs · agents on client data · paid models or services.
 
-## Open questions
-- Which project joins the Factory for phase 2?
+## Decided
+- **Phase 2 project: Scope** (`saltylvn/scope`, public repo). Agents use seeded demo data only; no client CRM data, and nothing client-related to Gemini/Groq free tiers. Public repo means agent PRs are publicly visible.
