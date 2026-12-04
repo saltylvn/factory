@@ -4,14 +4,6 @@ My agentic software building system: the playbook, tools, skills and templates t
 
 Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its history and backup.
 
-## How it works
-1. **Backlog:** Linear (team SAL, one project per repo). I move an issue to Todo when it is ready.
-2. **Build:** a Claude Code session takes the issue on its own branch: spec → code → tests → PR.
-3. **Review:** CI and `/steward` handle checks and review comments; the agent comments evidence on the issue.
-4. **Merge:** I approve and merge on GitHub. Nothing outward-facing happens without me.
-
-Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fallback, limits, audit hooks, kill switch, evals). Full design: [`playbook/system-design.md`](playbook/system-design.md).
-
 ## The team: Special Ops
 
 I am the **Commander**. Five named agents work for me; helpers spin up per task.
@@ -64,6 +56,14 @@ flowchart TB
 **Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design note · sitrep = status report · green light = my approval · stand down = kill switch (`/stand-down`, every agent checks it first).
 
 Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
+
+## How it works
+1. **Backlog:** Linear (team SAL, one project per repo). I move an issue to Todo when it is ready.
+2. **Build:** a Claude Code session takes the issue on its own branch: spec → code → tests → PR.
+3. **Review:** CI and `/steward` handle checks and review comments; the agent comments evidence on the issue.
+4. **Merge:** I approve and merge on GitHub. Nothing outward-facing happens without me.
+
+Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fallback, limits, audit hooks, kill switch, evals). Full design: [`playbook/system-design.md`](playbook/system-design.md).
 
 ## Layout
 | Path | What |
