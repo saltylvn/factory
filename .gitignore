@@ -1,0 +1,5 @@
+projects/
+_migration/
+.DS_Store
+.env*
+!.env.example
