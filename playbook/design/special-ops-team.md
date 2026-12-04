@@ -1,6 +1,6 @@
 # Design: the Special Ops team (Factory build agents)
 
-Status: **proposed** 2026-12-04, awaiting Commander approval · Extends `../system-design.md` (Factory, roadmap 4 and 6)
+Status: **approved** by the Commander 2026-12-04 (naming and structure as-is) · Extends `../system-design.md` (Factory, roadmap 4 and 6)
 
 ## Goal
 A small team of AI agents that plans, builds, reviews and reports on my projects, while I keep every decision that matters. I am the **Commander**.
