@@ -12,6 +12,59 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its h
 
 Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fallback, limits, audit hooks, kill switch, evals). Full design: [`playbook/system-design.md`](playbook/system-design.md).
 
+## The team: Special Ops
+
+I am the **Commander**. Five named agents work for me; helpers spin up per task.
+
+| Call sign | Role | What it does | Command | Never does | Status |
+|---|---|---|---|---|---|
+| **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
+| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down` | Code, merge, contact anyone | Live |
+| **Planner** | Architect | Turns an idea into an **OPORD** (design note) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Phase 2 |
+| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SAL-N` | Touch `main`, take `human` missions, merge | Phase 2 |
+| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel <PR>` | Edit the branch it reviews | Phase 3 |
+| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon <topic>` | Install or adopt anything | Phase 3 |
+| **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Phase 2 |
+| **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot |
+
+```mermaid
+flowchart TB
+  CMD(("Commander<br/>(me)"))
+  subgraph HQ["Factory HQ"]
+    OW["Overwatch<br/>chief of staff"]
+    PL["Planner<br/>architect"]
+    BR["Breacher<br/>builder"]
+    SE["Sentinel<br/>inspector"]
+    RC["Recon<br/>scout"]
+    TM["Teams<br/>subagents"]
+  end
+  LN[("Linear<br/>ops board")]
+  GH[("GitHub<br/>PRs + CI")]
+  subgraph APPS["My apps"]
+    OP["Operators<br/>Strands agents"]
+  end
+
+  CMD -->|"idea: /plan"| PL
+  PL -->|"OPORD + missions in Backlog"| LN
+  CMD -->|"green light: Todo"| LN
+  LN -->|"/breach SAL-N"| BR
+  BR -->|sends| TM
+  RC -.->|intel| PL
+  RC -.->|intel| BR
+  BR -->|"PR + evidence"| GH
+  GH --> SE
+  SE -->|verdict| GH
+  OW -->|reads| LN
+  OW -->|reads| GH
+  OW -->|sitrep| CMD
+  CMD -->|merge| GH
+  GH -. ships .-> APPS
+```
+
+**Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design note · sitrep = status report · green light = my approval · stand down = kill switch (`/stand-down`, every agent checks it first).
+
+Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
+
 ## Layout
 | Path | What |
 |---|---|
