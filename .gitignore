@@ -1,5 +1,13 @@
-projects/
+# Projects are their own repos; only the shared template, the agent pilot and the index live here.
+projects/*
+!projects/INDEX.md
+!projects/_templates/
+!projects/_sandbox/
+projects/_sandbox/*
+!projects/_sandbox/strands-pilot/
 _migration/
+node_modules/
 .DS_Store
-.env*
+.env
+.env.*
 !.env.example

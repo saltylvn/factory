@@ -1,0 +1,7 @@
+project,week,commits,prs_merged,ci_failures
+atlas-flow,2026-11-16,42,6,3
+atlas-flow,2026-11-23,37,5,1
+dialed-kitchen,2026-11-16,18,2,0
+dialed-kitchen,2026-11-23,9,1,2
+wellness-tracker,2026-11-16,12,2,1
+wellness-tracker,2026-11-23,15,3,0

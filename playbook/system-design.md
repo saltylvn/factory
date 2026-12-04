@@ -1,6 +1,6 @@
 # System design: Builder (software factory + agent runtime)
 
-Status: v1, 2026-12-04 · Owner: me · Budget: $0 (Claude Code subscription is the only paid tool)
+Status: v1 approved 2026-12-04 · Owner: me · Budget: $0 (Claude Code subscription is the only paid tool)
 
 ## Goal
 Build more, faster, with AI agents doing the work and reporting to me, while I keep the decisions: design approval, merge, and anything outward-facing.
