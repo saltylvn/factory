@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Tests for skills/breach/scripts/{breach-prepare,breach-push}.sh using throwaway git repos.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+prep="$here/skills/breach/scripts/breach-prepare.sh"
+push="$here/skills/breach/scripts/breach-push.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export FACTORY_ROOT="$tmp" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
+mkdir -p "$tmp/ops" "$tmp/skills/stand-down/scripts" "$tmp/projects"
+cp "$here/skills/stand-down/scripts/stand-down.sh" "$tmp/skills/stand-down/scripts/"
+git init -q --bare -b main "$tmp/remote.git"
+git clone -q "$tmp/remote.git" "$tmp/projects/demo" 2>/dev/null
+( cd "$tmp/projects/demo" && echo hi > README.md && git add . && git commit -qm init && git push -q origin main )
+printf '# header\nDemo\to/demo\tprojects/demo\tbash check.sh\tdraft\nGhost\to/ghost\tprojects/ghost\t-\tready\n' > "$tmp/ops/projects.tsv"
+
+pass=0; fail=0
+t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
+code_of() { set +e; "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
+
+# prepare: happy path, case-insensitive project, prints machine-readable facts
+out="$(bash "$prep" demo saltylvn/sal-1-thing)"
+wt="$(sed -n 's/^WORKTREE=//p' <<<"$out")"
+t [ -d "$wt" ]
+t [ "$(git -C "$wt" branch --show-current)" = "saltylvn/sal-1-thing" ]
+t grep -q '^CHECK=bash check.sh$' <<<"$out"
+t grep -q '^PR_MODE=draft$' <<<"$out"
+t grep -q '^DEFAULT_BRANCH=main$' <<<"$out"
+t grep -q "^WORKTREE=$tmp/_worktrees/demo/saltylvn__sal-1-thing$" <<<"$out"
+# prepare: refusals
+t [ "$(code_of bash "$prep" demo saltylvn/sal-1-thing)" -eq 5 ]   # branch already exists
+t [ "$(code_of bash "$prep" nope b1)" -eq 2 ]                      # unknown project
+t [ "$(code_of bash "$prep" ghost b2)" -eq 4 ]                     # not a checkout
+t [ "$(code_of bash "$prep" demo main)" -eq 2 ]                    # protected branch name
+t [ "$(code_of bash "$prep" demo 'bad name;rm')" -eq 2 ]           # unsafe branch name
+bash "$tmp/skills/stand-down/scripts/stand-down.sh" on "test" >/dev/null
+t [ "$(code_of bash "$prep" demo b3)" -eq 3 ]                      # stand down
+bash "$tmp/skills/stand-down/scripts/stand-down.sh" off >/dev/null
+
+# push: refuses dirty tree, pushes the branch, never main
+echo change > "$wt/x.txt"
+t [ "$(code_of bash "$push" "$wt")" -eq 7 ]
+( cd "$wt" && git add x.txt && git commit -qm "x" )
+t [ "$(code_of bash "$push" "$wt")" -eq 0 ]
+t [ -n "$(git -C "$tmp/remote.git" rev-parse -q --verify refs/heads/saltylvn/sal-1-thing)" ]
+t [ "$(code_of bash "$push" "$tmp/projects/demo")" -eq 6 ]         # on main
+git -C "$tmp/projects/demo" checkout -q --detach
+t [ "$(code_of bash "$push" "$tmp/projects/demo")" -eq 6 ]         # detached
+bash "$tmp/skills/stand-down/scripts/stand-down.sh" on "test" >/dev/null
+t [ "$(code_of bash "$push" "$wt")" -eq 3 ]
+bash "$tmp/skills/stand-down/scripts/stand-down.sh" off >/dev/null
+echo "breach: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

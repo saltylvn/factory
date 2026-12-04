@@ -19,7 +19,7 @@ Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`.
 If it exits non-zero, reply with its message and stop. Do nothing else.
 
 ## Step 2: gather (read-only)
-- **GitHub:** run `bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh`. It lists open PRs with CI state across `~/Builder/ops/repos.txt`.
+- **GitHub:** run `bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh`. It lists open PRs with CI state across the repos in `~/Builder/ops/projects.tsv`.
 - **Linear (team SAL), with list tools only:**
   - Missions **In Progress** and **In Review** (identifier, title, project, last update).
   - Missions labeled `human` in **Todo**: these need the Commander.
