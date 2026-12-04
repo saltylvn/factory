@@ -11,7 +11,7 @@ Backlog (Linear), I mark "ready"
 → I approve the merge.
 
 ## Linear conventions (decided 2026-12-04)
-- Workspace `saltylvn`, team **SAL**, one **project per repo** (Builder, atlas-flow, dialed-kitchen, job-hunt; add more as they go active).
+- Workspace `saltylvn`, team **SAL**, one **project per repo**. Main: mesa, frisco, scope, atlas, benchmark, handoff (each linked to its GitHub repo). Also: Builder (the factory), dialed-kitchen, job-hunt.
 - Statuses: Backlog → **Todo = Ready** → In Progress → In Review → Done. Only I move issues to Todo.
 - Labels: `agent-ok` (agent may take it once in Todo) · `human` (needs me; agents never take it) · type: Feature / Bug / Improvement / Chore.
 - Every Ready issue: **Goal** (one sentence) · **Acceptance criteria** (checkable) · **Files/area** · optional Out of scope.
