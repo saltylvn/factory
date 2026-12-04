@@ -4,11 +4,20 @@ Two kinds of agent loops:
 2. **Product agents** (agents inside my apps): Strands + Gemini free tier / Ollama, orchestrated by Inngest. See `agents.md`.
 
 ## The loop
-Backlog (Linear or GitHub Issues), I mark "ready"
+Backlog (Linear), I mark "ready"
 → Claude session in its own worktree/branch: spec → code → tests
 → opens PR → `/steward` handles CI and review comments
 → reports to me (push notification / Slack DM / Linear comment) with evidence: test output, PR and CI links
 → I approve the merge.
+
+## Linear conventions (decided 2026-12-04)
+- Workspace `saltylvn`, team **SAL**, one **project per repo** (Builder, atlas-flow, dialed-kitchen, job-hunt; add more as they go active).
+- Statuses: Backlog → **Todo = Ready** → In Progress → In Review → Done. Only I move issues to Todo.
+- Labels: `agent-ok` (agent may take it once in Todo) · `human` (needs me; agents never take it) · type: Feature / Bug / Improvement / Chore.
+- Every Ready issue: **Goal** (one sentence) · **Acceptance criteria** (checkable) · **Files/area** · optional Out of scope.
+- Agent picks up only `agent-ok` + Todo; branch name = Linear's `gitBranchName`; PR links the issue; agent comments PR, test and CI links, then sets In Review.
+- Merge happens on GitHub, by me. Free plan = 250 issues: archive Done/Canceled monthly.
+- Reference issue in Linear: SAL-5.
 
 ## Human gates (keep)
 Design approval · merge · anything outward (emails, CRM writes, publishing, accounts, spend).

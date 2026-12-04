@@ -10,7 +10,7 @@ Build more, faster, with AI agents doing the work and reporting to me, while I k
 ```mermaid
 flowchart LR
   subgraph Factory["1. Software factory (builds my projects)"]
-    BL[Backlog: Linear / GitHub Issues] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
+    BL[Backlog: Linear] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
     CC -->|spec → code → tests| PR[Pull request]
     PR --> ST[/steward: CI + review fixes/]
     ST --> RP[Report: push / Slack DM<br/>with test + CI evidence]
@@ -38,7 +38,7 @@ flowchart LR
 | Skills | `new-project`, `update-index`, `audit-oss` | `~/Builder/skills` → `~/.claude/skills` | Done (lightly tested) |
 | Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
 | Scheduling + reports | Scheduled tasks, push notifications, Slack DM | `~/.claude/scheduled-tasks` | Not built |
-| Backlog | Linear (connected) or GitHub Issues | External | Not set up |
+| Backlog | Linear: team SAL, project per repo, Todo = Ready, `agent-ok` / `human` labels | Linear (free plan) | Set up 2026-12-04 |
 | Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
 | Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |
@@ -84,7 +84,9 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge, Hono (later), n
 6. Backlog → PR loop with Linear.
 7. Back up `~/Builder` to a private GitHub repo.
 
+## Resolved
+- Backlog: Linear (free, unlimited members, 250 issues; better triage UI and agent integrations than GitHub Issues). Conventions in `patterns/builder-loop.md`.
+
 ## Open questions
 - Does AWS signup need a card (gates Amplify)?
-- Linear or GitHub Issues as the backlog?
 - Slack DM or Notion for reports?
