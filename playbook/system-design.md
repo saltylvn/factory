@@ -1,0 +1,90 @@
+# System design: Builder (software factory + agent runtime)
+
+Status: v1, 2026-12-04 · Owner: me · Budget: $0 (Claude Code subscription is the only paid tool)
+
+## Goal
+Build more, faster, with AI agents doing the work and reporting to me, while I keep the decisions: design approval, merge, and anything outward-facing.
+
+## Two systems, one workspace
+
+```mermaid
+flowchart LR
+  subgraph Factory["1. Software factory (builds my projects)"]
+    BL[Backlog: Linear / GitHub Issues] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
+    CC -->|spec → code → tests| PR[Pull request]
+    PR --> ST[/steward: CI + review fixes/]
+    ST --> RP[Report: push / Slack DM<br/>with test + CI evidence]
+    RP -->|I approve| MG[Merge]
+    SCH[Scheduled tasks<br/>morning report] --> RP
+  end
+  subgraph Runtime["2. Agent runtime (inside each product)"]
+    IN[Inngest workflow<br/>orchestrator, retries, kill switch] --> AG[Strands agent via createAgent()]
+    AG --> MR{ModelRouter}
+    MR -->|primary| GM[Gemini free tier]
+    MR -->|fallback| GQ[Groq gpt-oss-120b]
+    AG --> TL[Tools: adapters, DuckDB, MCP]
+    AG --> HK[Hooks: audit log, cost cap]
+    HK --> DB[(Neon: state + traces)]
+  end
+  Factory -. builds and ships .-> Runtime
+  KB[(~/Builder: playbook, toolbox, skills, templates)] -. read on demand .-> Factory
+```
+
+## Components
+
+| Component | Role | Lives in | Status |
+|---|---|---|---|
+| Workspace knowledge | Playbook, registry, decisions, lessons | `~/Builder/playbook`, `~/Builder/toolbox` | Done |
+| Skills | `new-project`, `update-index`, `audit-oss` | `~/Builder/skills` → `~/.claude/skills` | Done (lightly tested) |
+| Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
+| Scheduling + reports | Scheduled tasks, push notifications, Slack DM | `~/.claude/scheduled-tasks` | Not built |
+| Backlog | Linear (connected) or GitHub Issues | External | Not set up |
+| Agent factory | `createAgent()`: model chain, limits, retries=1, printer off, hooks, kill switch | `_sandbox/strands-pilot` → `_templates/starter/src/agents/` | Pilot built, not run |
+| Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
+| Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |
+| Analytics tool | DuckDB in-process, locked down for model-written SQL | Each project | Verified in pilot |
+| Hosting | Vercel default; Amplify Basic for static React | Each project | Amplify gated on no-card signup |
+
+## Key decisions (details in `decisions/`)
+- **Claude Code builds; free models run products.** Free API models are too weak for multi-file coding; Claude Code is already paid.
+- **Strands only for real agent loops** (model chooses tools over several steps). Single judgments use one structured call. Rules before AI.
+- **Inngest orchestrates, Strands runs the loop.** Strands retries off; Inngest owns retries, pacing and the kill switch.
+- **Fallback chain over one provider**, to survive free-tier rate limits.
+- **Copy the agent kit into projects; extract a package after 3 uses** (rule of three).
+
+## Guardrails
+- **Human gates:** design approval · merge · outward actions (emails, CRM writes, publishing, accounts, spend).
+- **Autonomy ladder:** suggest → draft PR (today) → auto-merge low-risk on green CI (only after tests and evals earn it).
+- **Cost:** every invoke has `limits` (turns, tokens); never a string model (= paid Bedrock); track free-tier usage and stop near limits.
+- **Data:** no client, personal or health data on free tiers (Gemini free trains on prompts).
+- **Security:** least privilege per agent and connector; secrets in `.env` (gitignored, mode 600); scraped content is untrusted.
+- **Quality:** every agent ships with evals (5–10 cases in CI); every agent action logged.
+
+## Failure handling
+| Failure | Behavior |
+|---|---|
+| Gemini 429 / error | Router switches to Groq once (`maxSwitches: 1`) |
+| Both providers fail | Agent throws; Inngest retries with backoff; alert after N failures |
+| Loop runs long | `limits.turns` / `totalTokens` stop it; result has `stopReason` |
+| Bad model output | Zod validation fails → retry once → mark for human review |
+| Runaway agents | Kill switch flag checked in `createAgent()` before each invoke |
+
+## Cost
+$0: Claude Code subscription (already paid), Gemini + Groq free tiers, Inngest/Neon/Vercel free tiers, DuckDB and Strands open source. Real limit: Claude Code usage limits and free-tier rate limits.
+
+## Not doing (now)
+AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge, Hono (later), n8n server, Docker Desktop (Colima if needed).
+
+## Roadmap
+1. Run pilot with Gemini + Groq keys.
+2. Eval harness for the pilot.
+3. Extract `createAgent()` + evals into the starter template.
+4. Morning build report (scheduled task → Slack DM).
+5. First real use: job-hunt (agents-as-tools), after its design review.
+6. Backlog → PR loop with Linear.
+7. Back up `~/Builder` to a private GitHub repo.
+
+## Open questions
+- Does AWS signup need a card (gates Amplify)?
+- Linear or GitHub Issues as the backlog?
+- Slack DM or Notion for reports?

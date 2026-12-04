@@ -4,6 +4,7 @@ Everything I build lives here. Global defaults are in `~/.claude/CLAUDE.md`; eac
 
 ## Map
 - `projects/` — one folder per project, each its own git repo. Catalog: `projects/INDEX.md`. Also `_templates/`, `_sandbox/`, `_archive/`, `_backups/`.
+- `playbook/system-design.md` — the design of this whole system (factory + agent runtime); start here.
 - `playbook/` — how I build: `methods/`, `patterns/` (agent loops, multi-agent), `stack/`, `decisions/` (cross-project), `lessons.md`.
 - `toolbox/` — vetted open source: `registry.md` (pinned version, license, audit date, verdict), `audits/`, `mcp/`.
 - `skills/` — source for my Claude skills; symlink each into `~/.claude/skills/`.
