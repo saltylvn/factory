@@ -24,7 +24,20 @@ if git grep -nIE '(AIza[0-9A-Za-z_-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9]{20
   echo "  possible secret above"; fail=1
 fi
 
-echo "4. Pilot typechecks"
+echo "4. Special Ops skills check stand-down first"
+for f in skills/*/SKILL.md; do
+  grep -q '^  team: special-ops' "$f" || continue
+  grep -q 'exempt-from-stand-down-check: "true"' "$f" && continue
+  grep -q 'stand-down.sh check' "$f" || { echo "  missing stand-down check: $f"; fail=1; }
+done
+
+echo "5. Script tests"
+for t in tests/*.test.sh; do
+  [[ -e "$t" ]] || continue
+  bash "$t" | tail -1 || { echo "  failed: $t"; fail=1; }
+done
+
+echo "6. Pilot typechecks"
 if [[ -d projects/_sandbox/strands-pilot/node_modules ]]; then
   (cd projects/_sandbox/strands-pilot && npm run -s typecheck) || fail=1
 else

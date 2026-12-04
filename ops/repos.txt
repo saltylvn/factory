@@ -1,0 +1,8 @@
+# Repos Overwatch watches for /sitrep, one owner/name per line. Keep in step with Linear projects.
+saltylvn/factory
+saltylvn/mesa
+saltylvn/frisco
+saltylvn/scope
+saltylvn/atlas-optim
+saltylvn/benchmark
+saltylvn/handoff
