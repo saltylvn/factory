@@ -34,8 +34,8 @@ for s in "$root"/skills/*/; do
 done
 
 echo "Compatibility"
-if [[ -e "$HOME/engineering-projects" ]]; then ok "~/engineering-projects present"
-else ln -s "$root/projects" "$HOME/engineering-projects"; ok "~/engineering-projects (linked)"
+if [[ -e "$HOME/engineering-projects" ]]; then ok "$HOME/engineering-projects present"
+else ln -s "$root/projects" "$HOME/engineering-projects"; ok "$HOME/engineering-projects (linked)"
 fi
 
 echo "Next: clone your project repos into projects/ (see projects/INDEX.md), then run bash scripts/check.sh"
