@@ -1,0 +1,27 @@
+# Builder loop: AI agents that build and report to me ($0)
+Two kinds of agent loops:
+1. **Builder agents** (Claude Code writes, tests, opens PRs): runs on my existing subscription.
+2. **Product agents** (agents inside my apps): Strands + Gemini free tier / Ollama, orchestrated by Inngest. See `agents.md`.
+
+## The loop
+Backlog (Linear or GitHub Issues), I mark "ready"
+→ Claude session in its own worktree/branch: spec → code → tests
+→ opens PR → `/steward` handles CI and review comments
+→ reports to me (push notification / Slack DM / Linear comment) with evidence: test output, PR and CI links
+→ I approve the merge.
+
+## Human gates (keep)
+Design approval · merge · anything outward (emails, CRM writes, publishing, accounts, spend).
+
+## Autonomy ladder
+1. Agent suggests → 2. Agent drafts PR (today) → 3. Auto-merge low-risk changes on green CI (only once tests and evals earn it).
+
+## Tools I already have
+Scheduled tasks · `/loop` · background sessions and subagents · worktrees · `/ship`, `/steward` · Remote Control + push notifications · skills (`new-project`, `update-index`, `audit-oss`).
+
+## Guardrails
+Permissions allowlist (`/fewer-permission-prompts`) · hooks that log agent actions · one branch per session · nothing pushed to main · product agents: limits, retries owned by Inngest, kill switch.
+
+## Connectors
+Use: GitHub (`gh`), Linear, Slack, Notion, Context7, Firecrawl (credits limited), Neon and Vercel (need sign-in via `/mcp`). Add: Ollama for $0 local models.
+Trim or scope per project: deprecated Cloudflare bindings server, failing `MCP_DOCKER` and `n8n`, unused Supabase, Product Hunt ads, HubSpot, Figma.
