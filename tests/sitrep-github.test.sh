@@ -22,8 +22,8 @@ esac
 STUB
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/calls.log"
-printf '# comment\n\no/green\no/mixed\no/empty\no/broken\n' > "$tmp/repos.txt"
-out="$(bash "$script" "$tmp/repos.txt")"; code=$?
+printf '# comment\n\nG\to/green\t.\t-\tready\nM\to/mixed\tp/m\t-\tready\nE\to/empty\tp/e\t-\tdraft\nB\to/broken\tp/b\t-\tready\n' > "$tmp/projects.tsv"
+out="$(bash "$script" "$tmp/projects.tsv")"; code=$?
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
 has() { grep -qF -- "$1" <<<"$out"; }

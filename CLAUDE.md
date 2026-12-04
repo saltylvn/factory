@@ -8,7 +8,8 @@ Everything I build lives here. GitHub: `saltylvn/factory` (private). Global defa
 - `playbook/` — how I build: `methods/`, `patterns/` (agent loops, multi-agent), `stack/`, `decisions/` (cross-project), `lessons.md`.
 - `toolbox/` — vetted open source: `registry.md` (pinned version, license, audit date, verdict), `audits/`, `mcp/`.
 - `skills/` — source for my Claude skills; `bash scripts/bootstrap.sh` links them into `~/.claude/skills/`.
-- `agents/` — Special Ops subagents (Overwatch, …); `ops/repos.txt` — repos Overwatch watches.
+- `agents/` — Special Ops subagents (Overwatch, …); `ops/projects.tsv` — project registry (Linear project → repo, local path, checks); Overwatch and Breacher read it.
+- `_worktrees/` — Breacher's isolated worktrees (gitignored); remove after the PR merges.
 - `scripts/` — `bootstrap.sh` (machine setup, idempotent), `check.sh` (same checks as CI).
 
 ## Rules

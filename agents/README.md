@@ -5,6 +5,10 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 | File | Call sign | Skills that run as it |
 |---|---|---|
 | `overwatch.md` | Overwatch (chief of staff) | `/sitrep` (`/stand-down` runs inline; it only touches the flag file) |
+| `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
+| `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
+
+Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and missions outside the registry.
 
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.

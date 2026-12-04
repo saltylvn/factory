@@ -70,4 +70,7 @@ flowchart LR
 Auto-merge · more call signs · agents on client data · paid models or services.
 
 ## Decided
+- **OPORDs live in Linear** as project documents (not repo `docs/`): Planner needs no repo write access, and the Commander sees plans next to missions. A mission can copy one into the repo when it matters there.
+- **`/plan` and `/breach` run inline** (they ask questions and send Teams); `agents/planner.md` and `agents/breacher.md` are for headless runs in Phase 4.
+- **Project registry:** `ops/projects.tsv` maps Linear projects to repos, paths, checks and PR mode.
 - **Phase 2 project: Scope** (`saltylvn/scope`, public repo). Agents use seeded demo data only; no client CRM data, and nothing client-related to Gemini/Groq free tiers. Public repo means agent PRs are publicly visible.

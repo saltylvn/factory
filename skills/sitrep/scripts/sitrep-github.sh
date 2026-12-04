@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # GitHub half of the sitrep: open PRs and CI state across watched repos. Read-only (gh pr list only).
-# Usage: sitrep-github.sh [repos-file]   (default: ~/Builder/ops/repos.txt)
+# Usage: sitrep-github.sh [registry]   (default: ~/Builder/ops/projects.tsv; column 2 = owner/repo)
 # Output: one line per open PR, "repo | unavailable" for repos gh can't read, then a totals line.
 set -euo pipefail
 
-repos_file="${1:-${FACTORY_ROOT:-$HOME/Builder}/ops/repos.txt}"
+repos_file="${1:-${FACTORY_ROOT:-$HOME/Builder}/ops/projects.tsv}"
 [[ -r "$repos_file" ]] || { echo "repos file not found: $repos_file" >&2; exit 2; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 
@@ -20,7 +20,7 @@ filter='
 
 prs=0; failing=0; unavailable=0
 while IFS= read -r repo || [[ -n "$repo" ]]; do
-  repo="${repo%%#*}"; repo="$(echo "$repo" | tr -d '[:space:]')"
+  repo="${repo%%#*}"; repo="$(printf '%s' "$repo" | cut -f2)"; repo="$(printf '%s' "$repo" | tr -d '[:space:]')"
   [[ -z "$repo" ]] && continue
   if ! json="$(gh pr list -R "$repo" --state open --limit 50 \
         --json number,title,url,isDraft,reviewDecision,statusCheckRollup 2>/dev/null)"; then
