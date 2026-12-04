@@ -33,6 +33,17 @@ for s in "$root"/skills/*/; do
   fi
 done
 
+echo "Agents -> $HOME/.claude/agents"
+mkdir -p "$HOME/.claude/agents"
+for a in "$root"/agents/*.md; do
+  name="$(basename "$a")"; [[ "$name" == "README.md" ]] && continue
+  link="$HOME/.claude/agents/$name"
+  if [[ -L "$link" && "$(readlink "$link")" == "$a" ]]; then ok "$name"
+  elif [[ -e "$link" ]]; then warn "$name: $link exists and is not our symlink; left alone"
+  else ln -s "$a" "$link"; ok "$name (linked)"
+  fi
+done
+
 echo "Compatibility"
 if [[ -e "$HOME/engineering-projects" ]]; then ok "$HOME/engineering-projects present"
 else ln -s "$root/projects" "$HOME/engineering-projects"; ok "$HOME/engineering-projects (linked)"

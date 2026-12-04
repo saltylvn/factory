@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Tests for skills/sitrep/scripts/sitrep-github.sh with a stubbed gh. Usage: bash tests/sitrep-github.test.sh
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+script="$here/skills/sitrep/scripts/sitrep-github.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+# Stub: emit fixture JSON per repo; fail for "o/broken"; record every call.
+echo "$*" >> "$STUB_LOG"
+repo=""; while [[ $# -gt 0 ]]; do [[ "$1" == "-R" ]] && repo="$2"; shift; done
+case "$repo" in
+  o/green) echo '[{"number":1,"title":"Add thing","url":"u1","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]}]' ;;
+  o/mixed) echo '[{"number":2,"title":"Broken","url":"u2","isDraft":false,"reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"}]},
+                  {"number":3,"title":"Running","url":"u3","isDraft":true,"reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}]},
+                  {"number":4,"title":"Legacy status","url":"u4","isDraft":false,"reviewDecision":"","statusCheckRollup":[{"__typename":"StatusContext","state":"ERROR"}]},
+                  {"number":5,"title":"No CI","url":"u5","isDraft":false,"reviewDecision":"","statusCheckRollup":[]}]' ;;
+  o/empty) echo '[]' ;;
+  o/broken) echo "GraphQL: Could not resolve to a Repository" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/calls.log"
+printf '# comment\n\no/green\no/mixed\no/empty\no/broken\n' > "$tmp/repos.txt"
+out="$(bash "$script" "$tmp/repos.txt")"; code=$?
+pass=0; fail=0
+t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
+has() { grep -qF -- "$1" <<<"$out"; }
+
+t [ "$code" -eq 0 ]
+t has "o/green #1 Add thing | CI pass | approved | u1"
+t has "o/mixed #2 Broken | CI FAIL | - | u2"
+t has "o/mixed #3 Running | CI pending | changes requested | draft | u3"
+t has "o/mixed #4 Legacy status | CI FAIL | - | u4"
+t has "o/mixed #5 No CI | CI none | - | u5"
+t has "o/broken | unavailable"
+t [ "$(grep -c 'o/empty' <<<"$out")" -eq 0 ]
+t has "open PRs: 5 · CI failing: 2 · repos unavailable: 1"
+# read-only: every gh call is a "pr list"
+t [ "$(grep -vc '^pr list ' "$STUB_LOG" || true)" -eq 0 ]
+set +e; bash "$script" "$tmp/missing.txt" >/dev/null 2>&1; t [ $? -eq 2 ]; set -e
+echo "sitrep-github: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
