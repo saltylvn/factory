@@ -6,6 +6,7 @@ disable-model-invocation: true
 allowed-tools: Bash(bash ~/Builder/skills/stand-down/scripts/stand-down.sh:*)
 metadata:
   team: special-ops
+  linear: none
   call-sign: overwatch
   exempt-from-stand-down-check: "true"
 ---

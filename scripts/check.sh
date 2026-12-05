@@ -31,13 +31,16 @@ for f in skills/*/SKILL.md; do
   grep -q 'stand-down.sh check' "$f" || { echo "  missing stand-down check: $f"; fail=1; }
 done
 
-echo "5. Script tests"
+echo "5. Special Ops skills follow the comms protocol"
+bash scripts/lint-skills.sh || fail=1
+
+echo "6. Script tests"
 for t in tests/*.test.sh; do
   [[ -e "$t" ]] || continue
   bash "$t" | tail -1 || { echo "  failed: $t"; fail=1; }
 done
 
-echo "6. Pilot typechecks"
+echo "7. Pilot typechecks"
 if [[ -d projects/_sandbox/strands-pilot/node_modules ]]; then
   (cd projects/_sandbox/strands-pilot && npm run -s typecheck) || fail=1
 else
