@@ -7,6 +7,7 @@ agent: overwatch
 background: false
 metadata:
   team: special-ops
+  linear: read
   call-sign: overwatch
 ---
 
@@ -20,7 +21,7 @@ If it exits non-zero, reply with its message and stop. Do nothing else.
 
 ## Step 2: gather (read-only)
 - **GitHub:** run `bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh`. It lists open PRs with CI state across the repos in `~/Builder/ops/projects.tsv`.
-- **Linear (team SAL), with list tools only:**
+- **Linear (team SLTY), with list tools only:**
   - Missions **In Progress** and **In Review** (identifier, title, project, last update).
   - Missions labeled `human` in **Todo**: these need the Commander.
   - **Stale:** In Progress with no update for 3+ days.
@@ -35,9 +36,9 @@ Fit one phone screen (about 15 lines). Exact shape:
 SITREP <YYYY-MM-DD HH:MM>
 Stand down: clear
 NEEDS YOU (n)
-- SAL-12 <title> — <why: human mission / CI failing on PR / review requested>
+- SLTY-12 <title> — <why: human mission / CI failing on PR / review requested>
 IN FLIGHT: n in progress · n in review
-- SAL-7 <title> (In Review, PR factory#3)
+- SLTY-7 <title> (In Review, PR factory#3)
 PRs: n open · n failing CI
 - <only failing, changes-requested, or non-bot PRs, one line each>
 - n dependency bumps, CI green (<repo> n, <repo> n)

@@ -1,5 +1,5 @@
 ## What and why
-<!-- One or two lines. Link the Linear issue: SAL-123 -->
+<!-- One or two lines. Link the Linear issue: SLTY-123 -->
 
 ## Changes
 -

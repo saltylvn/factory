@@ -13,7 +13,7 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 | **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
 | **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down` | Code, merge, contact anyone | Live |
 | **Planner** | Architect | Turns an idea into an **OPORD** (design note) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Phase 2 |
-| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SAL-N` | Touch `main`, take `human` missions, merge | Phase 2 |
+| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SLTY-N` | Touch `main`, take `human` missions, merge | Phase 2 |
 | **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel <PR>` | Edit the branch it reviews | Phase 3 |
 | **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon <topic>` | Install or adopt anything | Phase 3 |
 | **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Phase 2 |
@@ -39,7 +39,7 @@ flowchart TB
   CMD -->|"idea: /plan"| PL
   PL -->|"OPORD + missions in Backlog"| LN
   CMD -->|"green light: Todo"| LN
-  LN -->|"/breach SAL-N"| BR
+  LN -->|"/breach SLTY-N"| BR
   BR -->|sends| TM
   RC -.->|intel| PL
   RC -.->|intel| BR
@@ -53,12 +53,12 @@ flowchart TB
   GH -. ships .-> APPS
 ```
 
-**Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design note · sitrep = status report · green light = my approval · stand down = kill switch (`/stand-down`, every agent checks it first).
+**Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design note · sitrep = status report · green light = my approval · Needs Commander = a Linear status where agents park a decision for me (`playbook/patterns/agent-comms.md`) · stand down = kill switch (`/stand-down`, every agent checks it first).
 
 Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 
 ## How it works
-1. **Backlog:** Linear (team SAL, one project per repo). I move an issue to Todo when it is ready.
+1. **Backlog:** Linear (team SLTY, one project per repo). I move an issue to Todo when it is ready.
 2. **Build:** a Claude Code session takes the issue on its own branch: spec → code → tests → PR.
 3. **Review:** CI and `/steward` handle checks and review comments; the agent comments evidence on the issue.
 4. **Merge:** I approve and merge on GitHub. Nothing outward-facing happens without me.

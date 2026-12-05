@@ -13,7 +13,7 @@ flowchart LR
     BL[Backlog: Linear] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
     CC -->|spec → code → tests| PR[Pull request]
     PR --> ST[/steward: CI + review fixes/]
-    ST --> RP[Report: push / Slack DM<br/>with test + CI evidence]
+    ST --> RP[Report: Linear comment + push<br/>with test + CI evidence]
     RP -->|I approve| MG[Merge]
     SCH[Scheduled tasks<br/>morning report] --> RP
   end
@@ -37,8 +37,8 @@ flowchart LR
 | Workspace knowledge | Playbook, registry, decisions, lessons | `~/Builder/playbook`, `~/Builder/toolbox` | Done |
 | Skills | `new-project`, `update-index`, `audit-oss` | `~/Builder/skills` → `~/.claude/skills` | Done (lightly tested) |
 | Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
-| Scheduling + reports | Scheduled tasks, push notifications, Slack DM | `~/.claude/scheduled-tasks` | Not built |
-| Backlog | Linear: team SAL, project per repo, Todo = Ready, `agent-ok` / `human` labels | Linear (free plan) | Set up 2026-12-04 |
+| Scheduling + reports | Scheduled tasks, push notifications, Linear comments | `~/.claude/scheduled-tasks` | Not built |
+| Backlog | Linear: team SLTY, project per repo, Todo = Ready, `agent-ok` / `human` labels | Linear (free plan) | Set up 2026-12-04 |
 | Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
 | Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |
@@ -79,7 +79,7 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge, Hono (later), n
 1. Run pilot with Gemini + Groq keys.
 2. Eval harness for the pilot.
 3. Extract `createAgent()` + evals into the starter template.
-4. Morning build report (scheduled task → Slack DM).
+4. Morning build report (scheduled task → Linear comment + push).
 5. First real use: job-hunt (agents-as-tools), after its design review.
 6. Backlog → PR loop with Linear.
 7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/factory`, CI on every PR.
@@ -89,4 +89,4 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge, Hono (later), n
 
 ## Open questions
 - Does AWS signup need a card (gates Amplify)?
-- Slack DM or Notion for reports?
+- ~~Slack DM or Notion for reports?~~ Decided 2026-12-04: Linear comments + push; agents talk on Linear (`patterns/agent-comms.md`), no Slack.
