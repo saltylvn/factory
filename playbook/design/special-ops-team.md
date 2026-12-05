@@ -42,7 +42,7 @@ flowchart LR
 |---|---|---|
 | `/sitrep` | Overwatch | Read-only report: missions in flight, PRs + CI, what needs me |
 | `/plan "<idea>"` | Planner | OPORD + missions in Backlog |
-| `/breach SAL-12` | Breacher | Executes one mission to a PR |
+| `/breach SLTY-12` | Breacher | Executes one mission to a PR |
 | `/sentinel <PR>` | Sentinel | Review verdict on a PR |
 | `/recon <topic or tool>` | Recon | Intel brief or tool audit |
 | `/stand-down` | all | Creates the stand-down flag; every agent checks it first and stops |
