@@ -6,17 +6,18 @@
 # Snapshot: {missions: [{id, state, labels[], comments[], pr: null | {ci: green|red|pending|none,
 #            headAt, reviews: [{body, at}]}}]}
 # Action: {mission, agent: breacher|sentinel|recon|none, action: build|fix|review|intel|escalate, reason}
-# Caps: at most 2 breacher actions and 5 actions per run (ROUTE_MAX_BREACHER/ROUTE_MAX_ACTIONS may
-# lower them); the rest are listed in deferred.
+# Caps: at most 2 breacher actions and 5 actions per run, or the sprint ceiling from caps.sh
+# (ROUTE_MAX_BREACHER/ROUTE_MAX_ACTIONS may lower them); the rest are listed in deferred.
 # Exit 3 = stand down active (routes nothing), 2 = bad input.
 set -euo pipefail
 standdown="${FACTORY_ROOT:-$HOME/Builder}/.stand-down"
 if [ -e "$standdown" ]; then echo '{"actions":[],"deferred":[]}'; echo "route.sh: stand down active" >&2; exit 3; fi
 
 # Per-run caps can only be lowered (the daily budget passes what is left), never raised.
-maxb="${ROUTE_MAX_BREACHER:-2}"; maxall="${ROUTE_MAX_ACTIONS:-5}"
+read -r _ _ capb capall _ <<<"$(bash "$(dirname "$0")/caps.sh")"
+maxb="${ROUTE_MAX_BREACHER:-$capb}"; maxall="${ROUTE_MAX_ACTIONS:-$capall}"
 [[ "$maxb" =~ ^[0-9]+$ && "$maxall" =~ ^[0-9]+$ ]] || { echo "route.sh: ROUTE_MAX_* must be integers" >&2; exit 2; }
-[ "$maxb" -le 2 ] || maxb=2; [ "$maxall" -le 5 ] || maxall=5
+[ "$maxb" -le "$capb" ] || maxb=$capb; [ "$maxall" -le "$capall" ] || maxall=$capall
 
 jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
