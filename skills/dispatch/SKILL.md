@@ -19,8 +19,8 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comm
 Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 1b: daily budget
-Run `bash ~/Builder/skills/dispatch/scripts/budget.sh check`. It prints `run_breacher`, `run_actions` (this run's caps, from the daily limits of 6 Breacher and 20 actions) and `escalated`.
-- Exit 4 (daily action cap reached): if `escalated=no`, send one PushNotification `Dispatcher stopped: daily cap reached (20 actions). Resumes tomorrow.` and run `budget.sh escalated`. Then `budget.sh log 0` and stop.
+Run `bash ~/Builder/skills/dispatch/scripts/budget.sh check`. It prints `run_breacher`, `run_actions` (this run's caps, from the daily limits: 6 Breacher and 20 actions normally, or the sprint values in `ops/sprint.env` while its `SPRINT_UNTIL` date hasn't passed), `escalated` and `mode`. Report `mode` in the run summary.
+- Exit 4 (daily action cap reached): if `escalated=no`, send one PushNotification `Dispatcher stopped: daily cap reached. Resumes tomorrow.` and run `budget.sh escalated`. Then `budget.sh log 0` and stop.
 - Exit 2: the run log is corrupt; report it and stop (never guess the budget).
 
 ## Step 2: snapshot (read-only)
@@ -44,7 +44,7 @@ ROUTE_MAX_BREACHER=<run_breacher> ROUTE_MAX_ACTIONS=<run_actions> bash ~/Builder
 {"missions": [{"id": "OPS-1", "state": "Todo", "labels": ["agent-ok"], "comments": [], "pr": null}]}
 BOARD_JSON
 ```
-It prints `{"actions": [...], "deferred": [...]}`, already capped (at most 2 Breacher and 5 total per run, lower when the daily budget is nearly spent). No actions → log the empty run (Step 5) and stop: nothing else to do. Exit 3 → kill switch on, stop. Exit 2 → your snapshot is malformed: fix it once, else stop and report.
+It prints `{"actions": [...], "deferred": [...]}`, already capped (at most 2 Breacher and 5 total per run (4 and 8 in a sprint), lower when the daily budget is nearly spent). No actions → log the empty run (Step 5) and stop: nothing else to do. Exit 3 → kill switch on, stop. Exit 2 → your snapshot is malformed: fix it once, else stop and report.
 
 ## Step 4: act, in the printed order
 | action | do |
