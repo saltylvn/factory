@@ -19,13 +19,14 @@ cat > "$tmp/skills/breach/scripts/agent-token.sh" <<'EOF'
 [ -z "${STUB_NO_TOKEN:-}" ] || { echo "agent-token: private key missing or unreadable" >&2; exit 8; }
 echo "$1" > "$FACTORY_ROOT/minted-for"; printf '%s\n' "$TOKEN"
 EOF
-# git wrapper: on push, records whether the askpass hands over the token and the credential helpers are cleared.
+# git wrapper: on push, records whether the askpass hands over the token and the credential helpers are cleared,
+# then (test only, after breach-push.sh has checked the URL) maps https://github.com/o/demo.git to the local bare repo.
 real_git="$(command -v git)"
 cat > "$tmp/bin/git" <<EOF
 #!/usr/bin/env bash
 for a in "\$@"; do if [ "\$a" = push ]; then
   { echo "push askpass=\$([ "\$("\$GIT_ASKPASS" Password)" = "\$TOKEN" ] && echo ok || echo bad) helper=\$(case " \$* " in *" credential.helper= "*) echo cleared ;; *) echo inherited ;; esac)"; } >> "$tmp/git.log" 2>/dev/null || true
-  break; fi; done
+  exec "$real_git" -c "url.$tmp/remote.git.insteadOf=https://github.com/o/demo.git" "\$@"; fi; done
 exec "$real_git" "\$@"
 EOF
 # gh stub: records args and whether GH_TOKEN is the agent token.
@@ -65,7 +66,8 @@ bash "$tmp/skills/stand-down/scripts/stand-down.sh" on "test" >/dev/null
 t [ "$(code_of bash "$prep" demo b3)" -eq 3 ]                      # stand down
 bash "$tmp/skills/stand-down/scripts/stand-down.sh" off >/dev/null
 
-# push: refuses dirty tree, pushes the branch, never main
+# push: refuses dirty tree, pushes the branch, never main (origin is the HTTPS github.com URL, as in the registry)
+git -C "$tmp/projects/demo" remote set-url origin https://github.com/o/demo.git
 echo change > "$wt/x.txt"
 t [ "$(code_of bash "$push" "$wt")" -eq 7 ]
 ( cd "$wt" && git add x.txt && git commit -qm "x" )
@@ -90,9 +92,36 @@ out="$(bash "$push" "$wt" o/demo 2>&1)"
 t grep -q '^push askpass=ok helper=cleared$' "$tmp/git.log"
 t [ "$(cat "$tmp/minted-for")" = "o/demo" ]
 t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$(git -C "$wt" rev-parse HEAD)" ]
-t [ "$(code_of bash "$push" "$wt")" -eq 2 ]                         # origin is not github.com and no owner/repo given
 t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$out"
 t bash -c '! grep -rqs "$TOKEN" "$1/.git/config" "$(git -C "$2" rev-parse --git-common-dir)/config" "$(git -C "$2" rev-parse --git-dir)"' _ "$tmp/projects/demo" "$wt"
+rm -f "$tmp/minted-for"
+( cd "$wt" && echo z > z.txt && git add z.txt && git commit -qm "z" )
+t [ "$(code_of bash "$push" "$wt")" -eq 0 ]                         # owner/repo derived from origin
+t [ "$(cat "$tmp/minted-for")" = "o/demo" ]
+
+# push: the effective push URL must be https://github.com/<the token's repo>; anything else -> exit 9, nothing uploaded
+( cd "$wt" && echo w > w.txt && git add w.txt && git commit -qm "w" )
+before="$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)"
+refused() { # <expected code> <owner/repo or ""> : no token minted, no push attempted, remote ref unchanged
+  : > "$tmp/git.log"; rm -f "$tmp/minted-for"
+  t [ "$(code_of bash "$push" "$wt" ${2:+"$2"})" -eq "$1" ]
+  t [ ! -s "$tmp/git.log" ]; t [ ! -e "$tmp/minted-for" ]
+  t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$before" ]
+}
+git -C "$wt" remote set-url origin git@github.com:o/demo.git;          refused 9 o/demo   # SSH (Commander's key)
+t grep -q 'refusing to push' <<<"$(bash "$push" "$wt" o/demo 2>&1 || true)"
+refused 2 ""                                                            # SSH and no owner/repo given
+git -C "$wt" remote set-url origin ssh://git@github.com/o/demo.git;    refused 9 o/demo
+git -C "$wt" remote set-url origin https://github.com/o/other.git;     refused 9 o/demo   # another repo
+refused 2 o/../demo                                                     # not a plain owner/repo
+git -C "$wt" remote set-url origin https://example.test/o/demo.git;    refused 9 o/demo   # another host
+git -C "$wt" remote set-url origin https://github.com/o/demo.git
+git -C "$wt" remote set-url --push origin git@github.com:o/demo.git;   refused 9 o/demo   # pushurl
+git -C "$wt" config --unset remote.origin.pushurl
+git -C "$wt" config url.git@github.com:.pushInsteadOf https://github.com/; refused 9 o/demo   # pushInsteadOf rewrite
+git -C "$wt" config --unset url.git@github.com:.pushInsteadOf
+git -C "$wt" config url.ssh://git@github.com/.insteadOf https://github.com/; refused 9 o/demo # insteadOf rewrite
+git -C "$wt" config --unset url.ssh://git@github.com/.insteadOf
 
 # pr: token absent -> exit 8 and gh never runs; present -> gh pr create with GH_TOKEN = agent token
 : > "$tmp/gh.log"
