@@ -6,7 +6,7 @@ model: opus
 maxTurns: 80
 hooks:
   PreToolUse:
-    - matcher: "Bash"
+    - matcher: "Bash|Write|Edit|NotebookEdit"
       hooks:
         - type: command
           command: "bash $HOME/Builder/scripts/agent-guard.sh breacher"

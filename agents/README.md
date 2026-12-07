@@ -17,6 +17,8 @@ Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander 
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.
 - **Never put `Bash(...)` patterns in an agent's `disallowedTools`:** Claude Code removes the whole Bash tool for that subagent. Command-level blocks live in `scripts/agent-guard.sh`, wired as each agent's `PreToolUse` hook (`bash $HOME/Builder/scripts/agent-guard.sh <role>`); `tests/agent-guard.test.sh` checks both. Matching is broad and fails closed.
+- **Breacher writes only in its worktree:** its hook matcher is `Bash|Write|Edit|NotebookEdit`, and the guard allows Write/Edit/NotebookEdit only for paths that resolve (after `..` and symlinks) inside `~/Builder/_worktrees/`. The registry, `logs/` and the Factory checkout are off limits; an unreadable path is blocked.
+- **No agent writes `logs/`:** for every role the guard blocks Bash commands that write a `logs/` path (`>`, `>>`, `tee`, `truncate`, `rm`, `mv`, `cp`); reading stays allowed. `/dispatch` runs inline (no hook), so `budget.sh` still appends the run log.
 
 ## Adding an agent
 1. `agents/<call-sign>.md` with a tool allowlist.
