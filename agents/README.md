@@ -10,11 +10,13 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
 | `recon.md` | Recon (scout) | `/recon` runs inline; read-only (no Write/Edit, installs, `curl`, PRs); Firecrawl use capped by `skills/recon/scripts/credits.sh` |
 
+**Dispatcher:** `/dispatch` (skill only, runs as Overwatch) reads the board, runs `skills/dispatch/scripts/route.sh` (deterministic routing, capped at 2 Breacher and 5 actions per run) and starts the agents above headless. Log: `logs/dispatch.log` (local).
+
 Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and missions outside the registry.
 
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.
-- `Bash` is allowed for `gh` reads and Factory scripts; the "read-only" rule for Bash is enforced by the agent's instructions and the skill's scripts, not by the tool list. A permission rule (`Bash(gh pr list:*)`) is the next hardening step.
+- **Never put `Bash(...)` patterns in an agent's `disallowedTools`:** Claude Code removes the whole Bash tool for that subagent. Command-level blocks live in `scripts/agent-guard.sh`, wired as each agent's `PreToolUse` hook (`bash $HOME/Builder/scripts/agent-guard.sh <role>`); `tests/agent-guard.test.sh` checks both. Matching is broad and fails closed.
 
 ## Adding an agent
 1. `agents/<call-sign>.md` with a tool allowlist.
