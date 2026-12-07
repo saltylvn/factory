@@ -62,9 +62,9 @@ git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
-LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs$LOGS_END"
-logs_rules=("[0-9]?>[>|]?$S*[\"']?([^[:space:];&|<>\"']*/)?logs$LOGS_END"
-            "${B}(tee|truncate|rm|mv|cp)$S[^;&|]*$LOGS")
+LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
+logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
+            "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
 
 case "$role" in
   breacher) rules=("$(git_sub 'push')" "$(gh_sub 'pr'"$S"'+(merge|close)')" "$(gh_sub 'repo'"$S"'+delete')"
