@@ -5,8 +5,8 @@
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
 # Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], pr: null | {ci: green|red|pending|none,
 #            headAt, reviews: [{body, at}]}}]}
-# blockedBy: ids of blockers that are not Done. Required on Todo missions (fail closed): a Todo
-# mission with any open blocker is not built and is listed in "blocked" (caps don't apply).
+# blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
+# ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
 # Action: {mission, agent: breacher|sentinel|recon|none, action: build|fix|review|intel|escalate, reason}
 # Caps: at most 2 breacher actions and 5 actions per run, or the sprint ceiling from caps.sh
 # (ROUTE_MAX_BREACHER/ROUTE_MAX_ACTIONS may lower them); the rest are listed in deferred.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sentinel review-round counter. Reads the mission's comments as a JSON array of
+# Sentinel review-round counter. Reads the ticket's comments as a JSON array of
 # {body, createdAt} on stdin. Only comments that START with "[Sentinel] Round N/3"
 # count, so text quoted or typed by others can never advance or reset the round.
 #   round.sh current            -> round=1|2|3|exhausted

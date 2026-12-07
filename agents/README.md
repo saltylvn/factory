@@ -2,9 +2,9 @@
 
 Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` links each `*.md` here into `~/.claude/agents/`. Design: `playbook/design/special-ops-team.md`.
 
-| File | Call sign | Skills that run as it |
+| File | Agent name | Skills that run as it |
 |---|---|---|
-| `overwatch.md` | Overwatch (chief of staff) | `/sitrep` (`/stand-down` runs inline; it only touches the flag file) |
+| `overwatch.md` | Overwatch (chief of staff) | `/sitrep` status report (`/stand-down`, the kill switch, runs inline; it only touches the flag file) |
 | `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
@@ -12,7 +12,7 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 
 **Dispatcher:** `/dispatch` (skill only, runs as Overwatch) reads the board, runs `skills/dispatch/scripts/route.sh` (deterministic routing, capped at 2 Breacher and 5 actions per run) and starts the agents above headless. Log: `logs/dispatch.log` (local), mirrored as one `[Overwatch] Dispatch run <line>` comment per run on the Linear log issue (`DISPATCH_LOG_ISSUE` in `ops/dispatch.env`); `budget.sh check` uses the higher of the two counts, so deleting the local log never raises the daily budget, and reports `drift=yes` when they disagree.
 
-Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and missions outside the registry.
+Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and tickets outside the registry.
 
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.
@@ -21,6 +21,6 @@ Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander 
 - **No agent writes `logs/`:** for every role the guard blocks Bash commands that write a `logs/` path (`>`, `>>`, `tee`, `truncate`, `rm`, `mv`, `cp`); reading stays allowed. `/dispatch` runs inline (no hook), so `budget.sh` still appends the run log.
 
 ## Adding an agent
-1. `agents/<call-sign>.md` with a tool allowlist.
-2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the stand-down check (CI enforces this).
+1. `agents/<agent-name>.md` with a tool allowlist.
+2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the kill switch check, `stand-down.sh check` (CI enforces this).
 3. `bash scripts/bootstrap.sh`, then add a label under Agent in Linear.

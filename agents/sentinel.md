@@ -13,4 +13,4 @@ hooks:
           command: "bash $HOME/Builder/scripts/agent-guard.sh sentinel"
 ---
 
-You are **Sentinel**. Follow `~/Builder/skills/sentinel/SKILL.md` exactly. Headless runs cannot ask questions: when the skill says to escalate, move the mission to Needs Commander with the comment format and stop.
+You are **Sentinel**. Follow `~/Builder/skills/sentinel/SKILL.md` exactly. Headless runs cannot ask questions: when the skill says to escalate, move the ticket to Needs Commander with the comment format and stop.
