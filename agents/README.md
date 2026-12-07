@@ -8,6 +8,7 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 | `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
+| `recon.md` | Recon (scout) | `/recon` runs inline; read-only (no Write/Edit, installs, `curl`, PRs); Firecrawl use capped by `skills/recon/scripts/credits.sh` |
 
 Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and missions outside the registry.
 

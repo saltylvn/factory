@@ -18,3 +18,6 @@ node_modules/
 
 # Breacher worktrees (local only)
 _worktrees/
+
+# Agent ledgers and logs (local only)
+logs/
