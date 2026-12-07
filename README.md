@@ -14,7 +14,7 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 |---|---|---|---|---|---|
 | **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
 | **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live |
-| **Planner** | Architect | Turns an idea into an **OPORD** (design note) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live |
+| **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live |
 | **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SLTY-N` | Touch `main`, take `human` missions, merge | Live |
 | **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel SLTY-N` | Edit the branch it reviews, merge | Live |
 | **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon SLTY-N` (missions labelled `needs-intel`) | Install or adopt anything | Live |
@@ -55,7 +55,7 @@ flowchart TB
   GH -. ships .-> APPS
 ```
 
-**Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design note · sitrep = status report · green light = my approval · Needs Commander = a Linear status where agents park a decision for me (`playbook/patterns/agent-comms.md`) · stand down = kill switch (`/stand-down`, every agent checks it first).
+**Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design doc · sitrep = status report · green light = my approval · Needs Commander = a Linear status where agents park a decision for me (`playbook/patterns/agent-comms.md`) · stand down = kill switch (`/stand-down`, every agent checks it first).
 
 Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 
