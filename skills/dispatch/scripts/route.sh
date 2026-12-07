@@ -3,15 +3,17 @@
 # Deterministic (jq only), no model judgment. Implements the routing table in
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
-# Snapshot: {missions: [{id, state, labels[], comments[], pr: null | {ci: green|red|pending|none,
+# Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], pr: null | {ci: green|red|pending|none,
 #            headAt, reviews: [{body, at}]}}]}
+# blockedBy: ids of blockers that are not Done. Required on Todo missions (fail closed): a Todo
+# mission with any open blocker is not built and is listed in "blocked" (caps don't apply).
 # Action: {mission, agent: breacher|sentinel|recon|none, action: build|fix|review|intel|escalate, reason}
 # Caps: at most 2 breacher actions and 5 actions per run, or the sprint ceiling from caps.sh
 # (ROUTE_MAX_BREACHER/ROUTE_MAX_ACTIONS may lower them); the rest are listed in deferred.
 # Exit 3 = stand down active (routes nothing), 2 = bad input.
 set -euo pipefail
 standdown="${FACTORY_ROOT:-$HOME/Builder}/.stand-down"
-if [ -e "$standdown" ]; then echo '{"actions":[],"deferred":[]}'; echo "route.sh: stand down active" >&2; exit 3; fi
+if [ -e "$standdown" ]; then echo '{"actions":[],"deferred":[],"blocked":[]}'; echo "route.sh: stand down active" >&2; exit 3; fi
 
 # Per-run caps can only be lowered (the daily budget passes what is left), never raised.
 read -r _ _ capb capall _ <<<"$(bash "$(dirname "$0")/caps.sh")"
@@ -21,7 +23,9 @@ maxb="${ROUTE_MAX_BREACHER:-$capb}"; maxall="${ROUTE_MAX_ACTIONS:-$capall}"
 
 jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
-             and (.state | type) == "string" and (.labels | type) == "array";
+             and (.state | type) == "string" and (.labels | type) == "array"
+             and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
+             and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"));
   def num: .id | split("-")[1] | tonumber;
   def has($l): (.labels | index($l)) != null;
   def last_sentinel: [(.pr.reviews // [])[]
@@ -34,6 +38,7 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
     | if $s != null and $s.round >= 3 and $s.verdict != "APPROVE" then act("none"; "escalate"; "round 3/3 without approval"; 0)
       elif has("needs-intel") then act("recon"; "intel"; "needs-intel"; 1)
       elif has("agent-ok") | not then empty
+      elif .state == "Todo" and ((.blockedBy // []) | length) > 0 then act("none"; "wait"; "blocked by \(.blockedBy | join(", "))"; 9)
       elif .state == "Todo" then act("breacher"; "build"; "green light"; 4)
       elif .state == "In Review" and .pr != null then
         if .pr.ci == "red" then act("breacher"; "fix"; "CI red"; 3)
@@ -46,8 +51,9 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
   if type != "object" or (.missions | type) != "array" then error("bad snapshot") else . end
   | if all(.missions[]; valid) then . else error("bad mission") end
   | [.missions[] | route] | sort_by(.rank, .n)
-  | reduce .[] as $a ({actions: [], deferred: [], b: 0};
-      if (.actions | length) >= $maxall or ($a.agent == "breacher" and .b >= $maxb)
+  | reduce .[] as $a ({actions: [], deferred: [], blocked: [], b: 0};
+      if $a.action == "wait" then .blocked += [$a.mission]
+      elif (.actions | length) >= $maxall or ($a.agent == "breacher" and .b >= $maxb)
       then .deferred += [$a.mission]
       else .actions += [$a | del(.rank, .n)] | .b += (if $a.agent == "breacher" then 1 else 0 end) end)
   | del(.b)' 2>/dev/null || { echo "route.sh: input must be a board snapshot {missions:[...]}" >&2; exit 2; }
