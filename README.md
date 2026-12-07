@@ -91,11 +91,19 @@ flowchart TB
 
 Operating rules and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 
-## How it works
-1. **Backlog:** Linear (team OPS, one project per repo). I move an issue to Todo when it is ready.
-2. **Build:** a Claude Code session takes the issue on its own branch: spec → code → tests → PR.
-3. **Review:** CI and `/steward` handle checks and review comments; the agent comments evidence on the issue.
-4. **Merge:** I approve and merge on GitHub. Nothing outward-facing happens without me.
+## How it works: the SDLC is the core method
+Every piece of work runs the **software development life cycle (SDLC)**, one ticket at a time. The build loop is the SDLC with agents doing the work and me holding the gates (approve, merge). War Room shows the same loop at the top of the page, with each stage's SDLC phase and live counts.
+
+| # | Stage | SDLC phase | Who | Gate / output |
+|---|---|---|---|---|
+| 1 | **Plan** | Planning · Requirements · Design | Commander (me), Planner, Recon | Design doc + tickets with acceptance criteria |
+| 2 | **Approve** | Approval (sign-off) | Commander (me) | Human approval: ticket moves Backlog → Todo |
+| 3 | **Build** | Implementation | Breacher (+ Team Alpha, Team Bravo) | Branch, tests first, PR with evidence |
+| 4 | **Review** | Testing · Code review | Sentinel (+ Team Alpha, Team Bravo); Breacher fixes | CI green + signed verdict, at most 3 rounds |
+| 5 | **Merge** | Release (deploy) | Commander (me) | I merge; Vercel deploys from `main` |
+| 6 | **Done** | Maintenance · Monitoring | Overwatch | Ticket closed, status report, next ticket dispatched |
+
+Overwatch dispatches every 20 minutes and watches all stages. No stage is skipped: no build without an approved ticket, no merge without green CI and a Sentinel approval. Lessons from each loop go to `playbook/lessons.md` ([decision](playbook/decisions/2026-12-07-sdlc-core-method.md)).
 
 Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fallback, limits, audit hooks, kill switch, evals). Full design: [`playbook/system-design.md`](playbook/system-design.md).
 
