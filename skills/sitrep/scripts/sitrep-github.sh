@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitHub half of the sitrep: open PRs and CI state across watched repos. Read-only (gh pr list only).
+# GitHub half of the status report: open PRs and CI state across watched repos. Read-only (gh pr list only).
 # Usage: sitrep-github.sh [registry]   (default: ~/Builder/ops/projects.tsv; column 2 = owner/repo)
 # Output: one line per open PR, "repo | unavailable" for repos gh can't read, then a totals line.
 set -euo pipefail

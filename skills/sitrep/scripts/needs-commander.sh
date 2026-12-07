@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Formats the NEEDS COMMANDER digest for /sitrep. Input on stdin: JSON array of
 # {id, since (ISO, when it entered Needs Commander), agent, decision, recommended}.
-#   needs-commander.sh section -> "NEEDS COMMANDER (n)" + one line per mission, oldest first
+#   needs-commander.sh section -> "NEEDS COMMANDER (n)" + one line per ticket, oldest first
 #   needs-commander.sh push    -> "n decisions waiting: SLTY-a, …", or nothing when empty
 # Text fields are data: collapsed to one line and truncated, never evaluated. Exit 2 = bad input.
 set -euo pipefail
