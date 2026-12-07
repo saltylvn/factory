@@ -25,6 +25,12 @@ t [ "$(code_of "$tmp/nolinear")" -eq 1 ]         # must declare linear: read|wri
 skill badvalue a $'---\nname: a\nmetadata:\n  team: special-ops\n  linear: sometimes\n---\nRun stand-down.sh check.'
 t [ "$(code_of "$tmp/badvalue")" -eq 1 ]
 
+sentinel_ok="$ok_write"$'\nTag every finding from ~/Builder/playbook/patterns/review-categories.md.'
+skill sentinelok sentinel "$sentinel_ok"
+t [ "$(code_of "$tmp/sentinelok")" -eq 0 ]
+skill nocats sentinel "$ok_write"
+t [ "$(code_of "$tmp/nocats")" -eq 1 ]           # Sentinel must tag findings from review-categories.md
+
 t [ "$(code_of "$tmp/missing")" -eq 2 ]          # no such directory
 # The real skills pass.
 t [ "$(code_of "$here/skills")" -eq 0 ]
