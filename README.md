@@ -4,20 +4,20 @@ My agentic software building system: the playbook, tools, skills and templates t
 
 Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its history and backup.
 
-**War Room:** https://war-room-salty17.vercel.app (live mission control; Vercel login required; repo `saltylvn/war-room`).
+**War Room:** https://war-room-salty17.vercel.app (live ops dashboard; Vercel login required; repo `saltylvn/war-room`).
 
 ## The team: Special Ops
 
 I am the **Commander**. Five named agents work for me; helpers spin up per task.
 
-| Call sign | Role | What it does | Command | Never does | Status |
+| Agent name | Role | What it does | Command | Never does | Status |
 |---|---|---|---|---|---|
-| **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
-| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live |
-| **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live |
-| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` missions, merge | Live |
-| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel OPS-N` | Edit the branch it reviews, merge | Live |
-| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon OPS-N` (missions labelled `needs-intel`) | Install or adopt anything | Live |
+| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
+| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **status report**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live |
+| **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (Linear issues) | `/plan <project> <idea>` | Write code, move tickets to Todo | Live |
+| **Breacher** | Builder | Takes one approved ticket → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` tickets, merge | Live |
+| **Sentinel** | Inspector | Independent review of every PR against the ticket and my quality bar | `/sentinel OPS-N` | Edit the branch it reviews, merge | Live |
+| **Recon** | Scout | Research (spikes), docs, tool audits, "does this already exist?" | `/recon OPS-N` (tickets labelled `needs-intel`) | Install or adopt anything | Live |
 | **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live |
 | **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot |
 
@@ -32,52 +32,45 @@ flowchart TB
     RC["Recon<br/>scout"]
     TM["Teams<br/>subagents"]
   end
-  LN[("Linear<br/>ops board")]
+  LN[("Linear<br/>backlog")]
   GH[("GitHub<br/>PRs + CI")]
   subgraph APPS["My apps"]
     OP["Operators<br/>Strands agents"]
   end
 
   CMD -->|"idea: /plan"| PL
-  PL -->|"OPORD + missions in Backlog"| LN
-  CMD -->|"green light: Todo"| LN
+  PL -->|"design doc + tickets in Backlog"| LN
+  CMD -->|"approval: Todo"| LN
   LN -->|"/breach OPS-N"| BR
   BR -->|sends| TM
-  RC -.->|intel| PL
-  RC -.->|intel| BR
+  RC -.->|research| PL
+  RC -.->|research| BR
   BR -->|"PR + evidence"| GH
   GH --> SE
   SE -->|verdict| GH
   OW -->|reads| LN
   OW -->|reads| GH
-  OW -->|sitrep| CMD
+  OW -->|"status report"| CMD
   CMD -->|merge| GH
   GH -. ships .-> APPS
 ```
 
-**Vocabulary**, in software development lifecycle (SDLC) order. Each Factory term sits beside the industry term, so the work maps to how teams everywhere build software:
+**Vocabulary**, in software development lifecycle (SDLC) order. The Factory uses standard SDLC terms; agent and role names (Commander, Overwatch, Planner, Breacher, Sentinel, Recon, Teams, Operators) stay. Commands, scripts, labels and the Needs Commander status keep their old names until their rename tickets land ([decision](playbook/decisions/2026-12-07-sdlc-wording.md)).
 
-| SDLC phase | Factory term | Industry term | What it is here |
-|---|---|---|---|
-| Requirements | idea | problem statement | The goal I hand Planner (`/plan`) |
-| Requirements | Recon intel | spike / technical research | Sourced findings and open-source audits before deciding |
-| Design | OPORD | design doc (RFC) | Approach, decisions with alternatives, open questions |
-| Design | registry audit | dependency review (supply-chain check) | `toolbox/registry.md`: pinned version, license, verdict |
-| Planning | mission | ticket / user story with acceptance criteria | One Linear issue, sized for one PR |
-| Planning | ops board | backlog / kanban board | Linear, also the agents' shared state (blackboard pattern) |
-| Planning | green light | approval gate (change control) | I move a mission to Todo; no agent can |
-| Build | dispatch | work scheduler (orchestrator) | `/dispatch` routes missions by rules in `route.sh` |
-| Build | worktree | feature branch, isolated checkout | One per mission; never the default branch |
-| Build | tests first | test-driven development (TDD) | Failing test, then code, then refactor |
-| Test | check command | CI pipeline / quality gate | Lint, typecheck and tests; required to merge |
-| Review | Sentinel verdict | code review | Criteria, quality and security, Round N/3 |
-| Review | Needs Commander | escalation / blocked status | A decision parked for me (`playbook/patterns/agent-comms.md`) |
-| Release | merge | integration to main (release) | Only I merge, only when CI is green |
-| Operate | sitrep | status report (daily standup) | Overwatch's summary of what needs me |
-| Operate | War Room | ops dashboard (observability) | Read-only view of agents, missions and PRs |
-| Operate | stand down | kill switch (circuit breaker) | `/stand-down`; every agent checks it first |
+| SDLC phase | term | formerly |
+|---|---|---|
+| Requirements | research (spike) | intel |
+| Design | design doc | OPORD |
+| Planning | ticket | mission |
+| Planning | backlog | ops board |
+| Planning | approval | green light |
+| Operate | status report | sitrep |
+| Operate | ops dashboard | mission control |
+| Operate | kill switch | stand down |
+| All phases | agent name | call sign |
+| All phases | operating rules | rules of engagement |
 
-Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
+Operating rules and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 
 ## How it works
 1. **Backlog:** Linear (team OPS, one project per repo). I move an issue to Todo when it is ready.

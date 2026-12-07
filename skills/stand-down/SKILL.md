@@ -1,6 +1,6 @@
 ---
 name: stand-down
-description: Factory kill switch. Use when the Commander says stand down, stop all agents, pause the team, or resume / lift stand down.
+description: Factory kill switch. Use when the Commander says kill switch, stand down, stop all agents, pause the team, or resume / turn the kill switch off.
 argument-hint: "[off | status | <reason>]"
 disable-model-invocation: true
 allowed-tools: Bash(bash ~/Builder/skills/stand-down/scripts/stand-down.sh:*)
@@ -22,4 +22,4 @@ Arguments: `$ARGUMENTS`
 3. Otherwise treat the whole argument as the reason: run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh on "<reason>"`.
 4. Reply with the script's output in one line. Do nothing else: no other commands, no Linear or GitHub changes.
 
-Stand down stops agents at their next check; it does not kill a step already running. Stop a running session from the app if needed.
+The kill switch stops agents at their next check; it does not kill a step already running. Stop a running session from the app if needed.
