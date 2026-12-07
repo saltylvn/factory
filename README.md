@@ -4,6 +4,8 @@ My agentic software building system: the playbook, tools, skills and templates t
 
 Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its history and backup.
 
+**War Room:** https://war-room-salty17.vercel.app (live mission control; Vercel login required; repo `saltylvn/war-room`).
+
 ## The team: Special Ops
 
 I am the **Commander**. Five named agents work for me; helpers spin up per task.
