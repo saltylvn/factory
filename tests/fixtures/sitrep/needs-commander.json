@@ -1,0 +1,23 @@
+[
+  {
+    "id": "SLTY-31",
+    "since": "2026-12-03T09:00:00Z",
+    "agent": "Sentinel",
+    "decision": "merge https://github.com/saltylvn/factory/pull/9",
+    "recommended": "merge"
+  },
+  {
+    "id": "SLTY-12",
+    "since": "2026-12-04T08:00:00Z",
+    "agent": "Breacher",
+    "decision": "scope: does the digest include\nbot PRs?",
+    "recommended": "no, keep it to decisions"
+  },
+  {
+    "id": "SLTY-20",
+    "since": "2026-12-05T10:00:00Z",
+    "agent": "Recon",
+    "decision": "adopt zod 4?",
+    "recommended": ""
+  }
+]
