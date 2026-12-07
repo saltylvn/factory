@@ -69,7 +69,7 @@ test_fix_counts_toward_breacher_cap() {
 # Stand-down and input
 test_stand_down_routes_nothing() { touch "$root/.stand-down"; t [ "$(code "$(m SLTY-70 Todo agent-ok | board)")" -eq 3 ]; rm -f "$root/.stand-down"; }
 test_bad_json()     { t [ "$(code 'nope')" -eq 2 ]; }
-# Blockers: a Todo mission waits until every blocker is Done (fail closed on a missing field)
+# Blockers: a Todo ticket waits until every blocker is Done (fail closed on a missing field)
 test_blocked_todo_waits()      { out="$(m OPS-79 Todo agent-ok null '["OPS-78"]' | board | route)"; t [ "$(jq -r '.actions | length' <<<"$out")" = 0 ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79" ]; }
 test_unblocked_todo_builds()   { t [ "$(m OPS-78 Todo agent-ok null '[]' | board | acts)" = "OPS-78 breacher build" ]; }
 test_chain_builds_head_only()  { out="$( { m OPS-78 Todo agent-ok; m OPS-79 Todo agent-ok null '["OPS-78"]'; m OPS-80 Todo agent-ok null '["OPS-79","OPS-78"]'; } | board | route)"; t [ "$(jq -r '[.actions[].mission] | join(",")' <<<"$out")" = "OPS-78" ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79,OPS-80" ]; t [ "$(jq -r '.deferred | length' <<<"$out")" = 0 ]; }
