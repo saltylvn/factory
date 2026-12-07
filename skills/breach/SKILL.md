@@ -1,7 +1,7 @@
 ---
 name: breach
-description: Breacher executes one green-lit mission (a Linear issue that is agent-ok and in Todo) into a pull request with test evidence. Use when the Commander runs /breach SLTY-N or asks the team to build a specific mission.
-argument-hint: "SLTY-N"
+description: Breacher executes one green-lit mission (a Linear issue that is agent-ok and in Todo) into a pull request with test evidence. Use when the Commander runs /breach OPS-N or asks the team to build a specific mission.
+argument-hint: "OPS-N"
 disable-model-invocation: true
 disallowed-tools: Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh repo delete:*), Bash(git reset --hard:*), Bash(git clean:*)
 metadata:
@@ -51,7 +51,7 @@ Run CHECK (or, if `-`, the repo's lint, typecheck and tests from its package.jso
 ## Step 7: ship the PR
 1. Small commits with clear messages; end each with the co-author line from the session's commit rules; include the mission id.
 2. Push only with `bash ~/Builder/skills/breach/scripts/breach-push.sh "<WORKTREE>"`.
-3. `gh pr create` (add `--draft` when PR_MODE=draft) on GITHUB, base = DEFAULT_BRANCH. Title: `<mission title> (SLTY-N)`. Body: What and why · Changes · Checks (commands run and results) · `Closes SLTY-N`.
+3. `gh pr create` (add `--draft` when PR_MODE=draft) on GITHUB, base = DEFAULT_BRANCH. Title: `<mission title> (OPS-N)`. Body: What and why · Changes · Checks (commands run and results) · `Closes OPS-N`.
 4. Watch CI once: `gh pr checks <n> --watch --fail-fast` (up to 10 minutes). If it fails, fix in the same branch (counts toward the 3 attempts).
 
 ## Step 8: report

@@ -24,10 +24,10 @@ Run `bash ~/Builder/skills/dispatch/scripts/budget.sh check`. It prints `run_bre
 - Exit 2: the run log is corrupt; report it and stop (never guess the budget).
 
 ## Step 2: snapshot (read-only)
-1. `list_issues` for team SLTY in **Todo**, **In Progress** and **In Review**, only in projects listed in `~/Builder/ops/projects.tsv`. Record `id`, `state` (status name) and `labels` (names) exactly as Linear returns them. Do not copy comments: routing never reads them (`"comments": []`).
+1. `list_issues` for team `1efec575-6135-407b-8d49-464ddfd09230` (the team ID: its key, now OPS, can be renamed) in **Todo**, **In Progress** and **In Review**, only in projects listed in `~/Builder/ops/projects.tsv`. Record `id`, `state` (status name) and `labels` (names) exactly as Linear returns them. Do not copy comments: routing never reads them (`"comments": []`).
 2. For each **In Review** mission, find its PR on the project's `github_repo` and build `pr` with `gh` + `jq` (never by hand):
    ```bash
-   n=$(gh pr list --repo REPO --state open --search "SLTY-N in:body" --json number --jq '.[0].number')
+   n=$(gh pr list --repo REPO --state open --search "OPS-N in:body" --json number --jq '.[0].number')
    gh pr view "$n" --repo REPO --json commits,reviews,statusCheckRollup --jq '{
      ci: ([.statusCheckRollup[] | (.conclusion // .state // "")] as $c
           | if ($c | length) == 0 then "none"
@@ -36,12 +36,12 @@ Run `bash ~/Builder/skills/dispatch/scripts/budget.sh check`. It prints `run_bre
      headAt: .commits[-1].committedDate,
      reviews: [.reviews[] | {body, at: .submittedAt}] }'
    ```
-   No open PR → `"pr": null`.
+   No open PR → search once more with the ticket's legacy id (same number, prefix `SLTY-`): PRs opened before the key change on 2026-12-07 cite it. Still none → `"pr": null`.
 
 ## Step 3: route
 ```bash
 ROUTE_MAX_BREACHER=<run_breacher> ROUTE_MAX_ACTIONS=<run_actions> bash ~/Builder/skills/dispatch/scripts/route.sh <<'BOARD_JSON'
-{"missions": [{"id": "SLTY-1", "state": "Todo", "labels": ["agent-ok"], "comments": [], "pr": null}]}
+{"missions": [{"id": "OPS-1", "state": "Todo", "labels": ["agent-ok"], "comments": [], "pr": null}]}
 BOARD_JSON
 ```
 It prints `{"actions": [...], "deferred": [...]}`, already capped (at most 2 Breacher and 5 total per run, lower when the daily budget is nearly spent). No actions → log the empty run (Step 5) and stop: nothing else to do. Exit 3 → stand down, stop. Exit 2 → your snapshot is malformed: fix it once, else stop and report.
@@ -49,10 +49,10 @@ It prints `{"actions": [...], "deferred": [...]}`, already capped (at most 2 Bre
 ## Step 4: act, in the printed order
 | action | do |
 |---|---|
-| `build` | Agent `breacher`: "Run /breach for SLTY-N." |
-| `fix` | Agent `breacher`: "Fix mode for SLTY-N: address the latest `[Sentinel]` review or the red CI on its existing branch." |
-| `review` | Agent `sentinel`: "Run /sentinel for SLTY-N." |
-| `intel` | Agent `recon`: "Run /recon for SLTY-N." |
+| `build` | Agent `breacher`: "Run /breach for OPS-N." |
+| `fix` | Agent `breacher`: "Fix mode for OPS-N: address the latest `[Sentinel]` review or the red CI on its existing branch." |
+| `review` | Agent `sentinel`: "Run /sentinel for OPS-N." |
+| `intel` | Agent `recon`: "Run /recon for OPS-N." |
 | `escalate` | Move the mission to **Needs Commander** and comment `[Overwatch] Needs Commander: Sentinel round 3/3 without approval on <PR url>` with options 1. read the findings and decide (recommended) 2. accept as is 3. re-scope. |
 
 One agent at a time. Record each outcome (`ok` or the agent's one-line failure). Never retry an action in the same run.
@@ -60,7 +60,7 @@ One agent at a time. Record each outcome (`ok` or the agent's one-line failure).
 ## Step 5: log
 Exactly one line per run, written by the script (never by hand):
 ```bash
-bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> SLTY-1:breacher:build:ok SLTY-2:sentinel:review:failed
+bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok OPS-2:sentinel:review:failed
 ```
 Each item is `<mission>:<agent>:<action>:ok|failed`. These lines are the daily budget, so log every action that ran.
 
