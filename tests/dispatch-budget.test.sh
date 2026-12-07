@@ -77,7 +77,7 @@ test_log_issue_from_config() { mkdir -p "$tmp/ops"; printf '# c\nDISPATCH_LOG_IS
 test_repo_config_has_log_issue() { t [ "$(FACTORY_ROOT="$here" bash "$bs" issue)" = "OPS-93" ]; }
 
 # route.sh honours the per-run caps the budget hands it
-board() { jq -cn '{missions: [range(1;5) | {id: "SLTY-\(.)", state: "Todo", labels: ["agent-ok"], comments: [], pr: null}]}'; }
+board() { jq -cn '{missions: [range(1;5) | {id: "SLTY-\(.)", state: "Todo", labels: ["agent-ok"], comments: [], blockedBy: [], pr: null}]}'; }
 rcount() { FACTORY_ROOT="$tmp" ROUTE_MAX_BREACHER="$1" ROUTE_MAX_ACTIONS="$2" bash "$rt" <<<"$(board)" | jq '.actions | length'; }
 test_route_respects_budget() { t [ "$(rcount 1 5)" -eq 1 ]; t [ "$(rcount 0 5)" -eq 0 ]; t [ "$(rcount 2 1)" -eq 1 ]; }
 test_route_defaults_unchanged() { t [ "$(FACTORY_ROOT="$tmp" bash "$rt" <<<"$(board)" | jq '.actions | length')" -eq 2 ]; }
