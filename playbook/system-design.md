@@ -38,7 +38,7 @@ flowchart LR
 | Skills | `new-project`, `update-index`, `audit-oss` | `~/Builder/skills` → `~/.claude/skills` | Done (lightly tested) |
 | Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
 | Scheduling + reports | Scheduled tasks, push notifications, Linear comments | `~/.claude/scheduled-tasks` | Not built |
-| Backlog | Linear: team SLTY, project per repo, Todo = Ready, `agent-ok` / `human` labels | Linear (free plan) | Set up 2026-12-04 |
+| Backlog | Linear: team OPS (ID `1efec575-6135-407b-8d49-464ddfd09230`; was SLTY until 2026-12-07), project per repo, Todo = Ready, `agent-ok` / `human` labels | Linear (free plan) | Set up 2026-12-04 |
 | Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
 | Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |

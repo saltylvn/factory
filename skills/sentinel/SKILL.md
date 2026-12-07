@@ -1,7 +1,7 @@
 ---
 name: sentinel
-description: Sentinel reviews one Breacher pull request against its mission's acceptance criteria, the quality bar and security, and posts a signed verdict. Use when the Commander runs /sentinel SLTY-N or a mission sits In Review with green CI and no Sentinel verdict.
-argument-hint: "SLTY-N"
+description: Sentinel reviews one Breacher pull request against its mission's acceptance criteria, the quality bar and security, and posts a signed verdict. Use when the Commander runs /sentinel OPS-N or a mission sits In Review with green CI and no Sentinel verdict.
+argument-hint: "OPS-N"
 disable-model-invocation: true
 disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(git checkout:*), Bash(git reset:*), Bash(git clean:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh pr edit:*), Bash(gh pr ready:*), Bash(gh api:*), Bash(gh repo:*)
 metadata:
@@ -25,7 +25,7 @@ Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exi
 `get_issue` the mission and confirm:
 - state is **In Review**, labels include **agent-ok** and not **human**;
 - its project is in `~/Builder/ops/projects.tsv` (its `github_repo` column is REPO);
-- one open PR on REPO closes it: `gh pr list --repo REPO --state open --search "SLTY-N in:body" --json number,headRefName,url`;
+- one open PR on REPO closes it: `gh pr list --repo REPO --state open --search "OPS-N in:body" --json number,headRefName,url` (none → retry with the legacy id `SLTY-N`, same number, for PRs opened before 2026-12-07);
 - CI is green: `gh pr checks <n> --repo REPO` shows no failing or pending check. Red or pending CI is Breacher's to fix; stop.
 
 ## Step 3: round

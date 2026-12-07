@@ -15,9 +15,9 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 | **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
 | **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live |
 | **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live |
-| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SLTY-N` | Touch `main`, take `human` missions, merge | Live |
-| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel SLTY-N` | Edit the branch it reviews, merge | Live |
-| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon SLTY-N` (missions labelled `needs-intel`) | Install or adopt anything | Live |
+| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` missions, merge | Live |
+| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel OPS-N` | Edit the branch it reviews, merge | Live |
+| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon OPS-N` (missions labelled `needs-intel`) | Install or adopt anything | Live |
 | **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live |
 | **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot |
 
@@ -41,7 +41,7 @@ flowchart TB
   CMD -->|"idea: /plan"| PL
   PL -->|"OPORD + missions in Backlog"| LN
   CMD -->|"green light: Todo"| LN
-  LN -->|"/breach SLTY-N"| BR
+  LN -->|"/breach OPS-N"| BR
   BR -->|sends| TM
   RC -.->|intel| PL
   RC -.->|intel| BR
@@ -80,7 +80,7 @@ flowchart TB
 Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 
 ## How it works
-1. **Backlog:** Linear (team SLTY, one project per repo). I move an issue to Todo when it is ready.
+1. **Backlog:** Linear (team OPS, one project per repo). I move an issue to Todo when it is ready.
 2. **Build:** a Claude Code session takes the issue on its own branch: spec → code → tests → PR.
 3. **Review:** CI and `/steward` handle checks and review comments; the agent comments evidence on the issue.
 4. **Merge:** I approve and merge on GitHub. Nothing outward-facing happens without me.
