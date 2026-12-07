@@ -4,7 +4,7 @@
 Factory	saltylvn/factory	.	bash scripts/check.sh	ready
 mesa	saltylvn/mesa	projects/mesa	-	draft
 frisco	saltylvn/frisco	projects/frisco	-	ready
-scope	saltylvn/scope	projects/scope	-	draft
+scope	saltylvn/scope	projects/scope	make check	draft
 atlas	saltylvn/atlas-optim	projects/atlas-flow	-	ready
 benchmark	saltylvn/benchmark	projects/benchmark-ai	-	ready
 handoff	saltylvn/handoff	projects/handoff-triage	-	ready
