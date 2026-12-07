@@ -13,12 +13,12 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 | Call sign | Role | What it does | Command | Never does | Status |
 |---|---|---|---|---|---|
 | **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
-| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down` | Code, merge, contact anyone | Live |
-| **Planner** | Architect | Turns an idea into an **OPORD** (design note) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Phase 2 |
-| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SLTY-N` | Touch `main`, take `human` missions, merge | Phase 2 |
-| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel <PR>` | Edit the branch it reviews | Phase 3 |
-| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon <topic>` | Install or adopt anything | Phase 3 |
-| **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Phase 2 |
+| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live |
+| **Planner** | Architect | Turns an idea into an **OPORD** (design note) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live |
+| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach SLTY-N` | Touch `main`, take `human` missions, merge | Live |
+| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel SLTY-N` | Edit the branch it reviews, merge | Live |
+| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon SLTY-N` (missions labelled `needs-intel`) | Install or adopt anything | Live |
+| **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live |
 | **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot |
 
 ```mermaid
