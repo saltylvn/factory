@@ -10,7 +10,7 @@ A small team of AI agents that plans, builds, reviews and reports on my projects
 |---|---|---|---|---|
 | **Overwatch** | Chief of staff | Triages the ops board (Linear), routes work to the team, writes the **sitrep**, asks me for decisions | Code, merge, contact anyone | Read: Linear, GitHub. Write: Linear comments |
 | **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues: goal, acceptance criteria, files/area) in Backlog | Write code; move issues to Todo | Read: repo, docs. Write: design docs, Linear issues |
-| **Breacher** | Builder | Takes one mission (`agent-ok` + Todo), works in its own worktree and branch, test-first, opens a PR, comments evidence | Touch `main`, take `human` missions, merge | Repo edit, git on its branch, `gh pr create`, Linear comments |
+| **Breacher** | Builder | Takes one mission (`agent-ok` + Todo), works in its own worktree and branch, test-first, opens a PR, comments evidence | Touch `main`, take `human` missions, merge | Repo edit, git on its branch, push and PR as the agent GitHub App (`breach-push.sh`, `breach-pr.sh`), Linear comments |
 | **Sentinel** | Inspector | Reviews each PR against the mission's acceptance criteria, my quality bar and security; posts a verdict | Edit the branch it reviews | Read-only repo, `gh pr review` |
 | **Recon** | Scout | Docs lookups (Context7), tool audits (`/audit-oss`), "does this already exist?" | Install or adopt anything | Read-only web/docs, write audit notes |
 | **Teams** | Subagents | Short-lived helpers Breacher and Sentinel send out per task (implement, write tests, security pass) | Outlive their task | Inherit their parent's limits |

@@ -12,6 +12,11 @@
 # Any cp/mv/rm/tee/truncate that names a logs/ path is blocked, even as a source (fail closed).
 # skills/dispatch/scripts/budget.sh is not affected: it only runs from /dispatch, which runs
 # inline (no agent hook), so it keeps appending to logs/dispatch.log.
+# Agent GitHub App key (OPS-51): no role may name ~/.config/factory/*.pem (or glob that folder,
+# or name agent-app.pem) in a command; only breach-push.sh / breach-pr.sh read it, via agent-token.sh,
+# in a child process the hook never sees. Breacher may not run raw `gh pr create` (breach-pr.sh only),
+# `gh auth` (the Commander's login), or print a token: printenv, env, export/declare -p, any
+# $GH_TOKEN / $GITHUB_TOKEN / $FACTORY_AGENT_TOKEN reference, or `security find-*-password`.
 set -euo pipefail
 role="${1:-}"
 block() { echo "agent-guard: $role may not run this: $1" >&2; exit 2; }
@@ -63,12 +68,15 @@ gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
+key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem")
 logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
             "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
 
 case "$role" in
   breacher) rules=("$(git_sub 'push')" "$(gh_sub 'pr'"$S"'+(merge|close)')" "$(gh_sub 'repo'"$S"'+delete')"
-                   "$(git_sub 'reset')${S}*--hard" "$(git_sub 'clean')") ;;
+                   "$(git_sub 'reset')${S}*--hard" "$(git_sub 'clean')" "$(gh_sub 'pr'"$S"'+create')" "$(gh_sub 'auth')"
+                   "$(word 'printenv|env')" "${B}(export|declare|typeset)${S}+-p" "\\\$\\{?(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|FACTORY_AGENT_TOKEN)"
+                   "${B}security${S}[^;&|]*find-(generic|internet)-password") ;;
   sentinel) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create)')" "$(gh_sub 'api|repo')" "breach-push") ;;
   recon)    rules=("$(git_sub 'push|commit|checkout|reset|clean')" "$(gh_sub 'pr|api|repo')"
@@ -76,7 +84,7 @@ case "$role" in
   *) block "unknown role" ;;
 esac
 
-for r in "${rules[@]}" "${logs_rules[@]}"; do
+for r in "${rules[@]}" "${key_rules[@]}" "${logs_rules[@]}"; do
   if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
 done
 exit 0
