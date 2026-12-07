@@ -55,7 +55,27 @@ flowchart TB
   GH -. ships .-> APPS
 ```
 
-**Vocabulary:** mission = Linear issue · ops board = backlog · OPORD = design doc · sitrep = status report · green light = my approval · Needs Commander = a Linear status where agents park a decision for me (`playbook/patterns/agent-comms.md`) · stand down = kill switch (`/stand-down`, every agent checks it first).
+**Vocabulary**, in software development lifecycle (SDLC) order. Each Factory term sits beside the industry term, so the work maps to how teams everywhere build software:
+
+| SDLC phase | Factory term | Industry term | What it is here |
+|---|---|---|---|
+| Requirements | idea | problem statement | The goal I hand Planner (`/plan`) |
+| Requirements | Recon intel | spike / technical research | Sourced findings and open-source audits before deciding |
+| Design | OPORD | design doc (RFC) | Approach, decisions with alternatives, open questions |
+| Design | registry audit | dependency review (supply-chain check) | `toolbox/registry.md`: pinned version, license, verdict |
+| Planning | mission | ticket / user story with acceptance criteria | One Linear issue, sized for one PR |
+| Planning | ops board | backlog / kanban board | Linear, also the agents' shared state (blackboard pattern) |
+| Planning | green light | approval gate (change control) | I move a mission to Todo; no agent can |
+| Build | dispatch | work scheduler (orchestrator) | `/dispatch` routes missions by rules in `route.sh` |
+| Build | worktree | feature branch, isolated checkout | One per mission; never the default branch |
+| Build | tests first | test-driven development (TDD) | Failing test, then code, then refactor |
+| Test | check command | CI pipeline / quality gate | Lint, typecheck and tests; required to merge |
+| Review | Sentinel verdict | code review | Criteria, quality and security, Round N/3 |
+| Review | Needs Commander | escalation / blocked status | A decision parked for me (`playbook/patterns/agent-comms.md`) |
+| Release | merge | integration to main (release) | Only I merge, only when CI is green |
+| Operate | sitrep | status report (daily standup) | Overwatch's summary of what needs me |
+| Operate | War Room | ops dashboard (observability) | Read-only view of agents, missions and PRs |
+| Operate | stand down | kill switch (circuit breaker) | `/stand-down`; every agent checks it first |
 
 Rules of engagement and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 

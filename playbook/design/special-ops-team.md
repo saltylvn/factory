@@ -19,7 +19,7 @@ A small team of AI agents that plans, builds, reviews and reports on my projects
 Why five call signs: scale comes from running **more Breacher sessions in parallel** (one worktree each), not more roles. Builder and inspector are separate (separation of duties).
 
 ## Vocabulary
-mission = Linear issue · ops board = backlog · OPORD = design doc · sitrep = report · green light = my approval · stand down = kill switch
+Factory terms beside their industry terms, in SDLC order: see the vocabulary table in [`README.md`](../../README.md).
 
 ## Flow
 ```mermaid
