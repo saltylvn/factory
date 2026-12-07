@@ -2,9 +2,12 @@
 import { tool } from '@strands-agents/sdk';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { z } from 'zod';
-import { createAgent, type ModelProfile } from './create-agent.ts';
+import { createAgent, type ModelProfile, type ModelSettings } from './create-agent.ts';
 
-export async function buildAnalyst(profile: ModelProfile = (process.env.AGENT_PROFILE ?? 'quality') as ModelProfile) {
+export async function buildAnalyst(
+  profile: ModelProfile = (process.env.AGENT_PROFILE ?? 'quality') as ModelProfile,
+  settings?: ModelSettings,
+) {
   // DuckDB in memory: load the CSV, then lock the database so model-written SQL can't touch files.
   const db = await DuckDBInstance.create(':memory:');
   const conn = await db.connect();
@@ -31,6 +34,7 @@ export async function buildAnalyst(profile: ModelProfile = (process.env.AGENT_PR
     name: 'build-analyst',
     profile, // build stats aren't sensitive, so 'quality' (Gemini first) by default
     tools: [querySql],
+    settings,
     systemPrompt:
       'You are a build-health analyst. Use query_builds to answer from data only. Reply in 3 bullets max, with numbers.',
   });

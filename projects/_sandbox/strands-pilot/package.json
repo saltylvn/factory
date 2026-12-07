@@ -8,7 +8,8 @@
   "scripts": {
     "start": "tsx --env-file-if-exists=.env agent.ts",
     "typecheck": "tsc --noEmit",
-    "evals": "tsx --env-file-if-exists=.env evals/run.ts"
+    "evals": "tsx --env-file-if-exists=.env evals/run.ts",
+    "test": "tsx --test '*.test.ts' 'evals/*.test.ts'"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",

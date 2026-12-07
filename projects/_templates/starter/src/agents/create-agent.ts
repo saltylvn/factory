@@ -13,16 +13,38 @@ export type ModelProfile = 'quality' | 'private';
 
 export const DEFAULT_LIMITS: InvokeLimits = { turns: 6, totalTokens: 40_000 };
 
-function gemini(): RoutingCandidate | undefined {
+/** Per-request cap for each provider. Free tiers answer 429/504 under load; fail fast so the
+ *  router falls back to the next provider instead of the SDK retrying for minutes. */
+export const PROVIDER_TIMEOUT_MS = 30_000;
+
+/** Gemini client: one attempt, bounded timeout (the SDK default is 5 attempts with up to 60s backoff). */
+export function geminiClientConfig() {
+  return { httpOptions: { timeout: PROVIDER_TIMEOUT_MS, retryOptions: { attempts: 1 } } };
+}
+
+/** Groq (OpenAI-compatible) client: no SDK retries, bounded timeout. */
+export function groqClientConfig() {
+  return { baseURL: 'https://api.groq.com/openai/v1', timeout: PROVIDER_TIMEOUT_MS, maxRetries: 0 };
+}
+
+/** Sampling settings. Leave unset in production (provider defaults); evals pass temperature 0. */
+export interface ModelSettings { temperature?: number }
+
+function gemini({ temperature }: ModelSettings = {}): RoutingCandidate | undefined {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return undefined;
   return new RoutingCandidate({
     name: 'gemini',
-    model: new GoogleModel({ apiKey, modelId: process.env.GEMINI_MODEL ?? 'gemini-3.8-flash' }),
+    model: new GoogleModel({
+      apiKey,
+      modelId: process.env.GEMINI_MODEL ?? 'gemini-3.8-flash',
+      clientConfig: geminiClientConfig(),
+      ...(temperature === undefined ? {} : { params: { temperature } }),
+    }),
   });
 }
 
-function groq(): RoutingCandidate | undefined {
+function groq({ temperature }: ModelSettings = {}): RoutingCandidate | undefined {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return undefined;
   return new RoutingCandidate({
@@ -31,14 +53,15 @@ function groq(): RoutingCandidate | undefined {
       api: 'chat',
       apiKey,
       modelId: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
-      clientConfig: { baseURL: 'https://api.groq.com/openai/v1' },
+      clientConfig: groqClientConfig(),
+      ...(temperature === undefined ? {} : { temperature }),
     }),
   });
 }
 
 /** Ordered candidates for a profile; providers without a key are skipped. Exported for tests. */
-export function modelChain(profile: ModelProfile): RoutingCandidate[] {
-  const order = profile === 'private' ? [groq(), gemini()] : [gemini(), groq()];
+export function modelChain(profile: ModelProfile, settings: ModelSettings = {}): RoutingCandidate[] {
+  const order = profile === 'private' ? [groq(settings), gemini(settings)] : [gemini(settings), groq(settings)];
   return order.filter((c): c is RoutingCandidate => c !== undefined);
 }
 
@@ -47,13 +70,15 @@ export interface CreateAgentOptions {
   profile: ModelProfile;
   systemPrompt: string;
   tools?: AgentConfig['tools'];
+  /** Evals only: pin sampling (e.g. temperature 0) so results repeat. */
+  settings?: ModelSettings;
 }
 
-export function createAgent({ name, profile, systemPrompt, tools }: CreateAgentOptions): Agent {
+export function createAgent({ name, profile, systemPrompt, tools, settings }: CreateAgentOptions): Agent {
   // Kill switch: one env flag pauses every agent.
   if (process.env.AGENTS_PAUSED === 'true') throw new Error(`[${name}] agents are paused (AGENTS_PAUSED=true)`);
 
-  const chain = modelChain(profile);
+  const chain = modelChain(profile, settings);
   if (chain.length === 0) throw new Error('Set GEMINI_API_KEY and/or GROQ_API_KEY (both have free tiers).');
 
   const agent = new Agent({
@@ -68,7 +93,7 @@ export function createAgent({ name, profile, systemPrompt, tools }: CreateAgentO
 
   // Audit trail: which model answered, and every tool call. Swap console.error for a Neon writer in projects.
   agent.addHook(AfterModelCallEvent, (e) => {
-    console.error(`[audit] ${name} model=${e.model.constructor.name}${e.error ? ` error=${e.error.message}` : ''}`);
+    console.error(`[audit] ${name} model=${e.model.constructor.name}${e.error ? ` error=${e.error.message.split("\n")[0]!.slice(0, 160)}` : ''}`);
   });
   agent.addHook(BeforeToolCallEvent, (e) => {
     console.error(`[audit] ${name} tool=${e.toolUse.name}`);
