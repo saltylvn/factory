@@ -10,16 +10,16 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its h
 
 I am the **Commander**. Five named agents work for me; helpers spin up per task.
 
-| Call sign | Role | What it does | Command | Never does | Status |
-|---|---|---|---|---|---|
-| **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — |
-| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live |
-| **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live |
-| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` missions, merge | Live |
-| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel OPS-N` | Edit the branch it reviews, merge | Live |
-| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon OPS-N` (missions labelled `needs-intel`) | Install or adopt anything | Live |
-| **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live |
-| **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot |
+| Call sign | Role | What it does | Command | Never does | Status | Color |
+|---|---|---|---|---|---|---|
+| **Commander** (me) | Human in charge | Green-lights missions (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — | green `#629c5b` |
+| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **sitrep**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live | black `#1d1d1d` |
+| **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues) | `/plan <project> <idea>` | Write code, move missions to Todo | Live | yellow `#ffac00` |
+| **Breacher** | Builder | Takes one green-lit mission → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` missions, merge | Live | blue `#78afd7` |
+| **Sentinel** | Inspector | Independent review of every PR against the mission and my quality bar | `/sentinel OPS-N` | Edit the branch it reviews, merge | Live | red `#e94826` |
+| **Recon** | Scout | Docs, tool audits, "does this already exist?" | `/recon OPS-N` (missions labelled `needs-intel`) | Install or adopt anything | Live | purple `#a98bd9` |
+| **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live | tint of lead: light blue `#cfe3f2` (Breacher), light red `#f8c8bc` (Sentinel) |
+| **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot | pink `#e58fb5` |
 
 ```mermaid
 flowchart TB
@@ -43,6 +43,7 @@ flowchart TB
   CMD -->|"green light: Todo"| LN
   LN -->|"/breach OPS-N"| BR
   BR -->|sends| TM
+  SE -->|sends| TM
   RC -.->|intel| PL
   RC -.->|intel| BR
   BR -->|"PR + evidence"| GH
@@ -53,6 +54,24 @@ flowchart TB
   OW -->|sitrep| CMD
   CMD -->|merge| GH
   GH -. ships .-> APPS
+
+  %% Agent colors: playbook/decisions/2026-12-07-agent-colors.md
+  classDef cmd fill:#629c5b,color:#0b0b0b,stroke:#629c5b
+  classDef ow fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
+  classDef pl fill:#ffac00,color:#0b0b0b,stroke:#ffac00
+  classDef rc fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
+  classDef br fill:#78afd7,color:#0b0b0b,stroke:#78afd7
+  classDef tm fill:#cfe3f2,color:#0b0b0b,stroke:#f8c8bc,stroke-width:3px
+  classDef se fill:#e94826,color:#0b0b0b,stroke:#e94826
+  classDef op fill:#e58fb5,color:#0b0b0b,stroke:#e58fb5
+  class CMD cmd
+  class OW ow
+  class PL pl
+  class RC rc
+  class BR br
+  class TM tm
+  class SE se
+  class OP op
 ```
 
 **Vocabulary**, in software development lifecycle (SDLC) order. Each Factory term sits beside the industry term, so the work maps to how teams everywhere build software:
