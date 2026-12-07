@@ -9,7 +9,7 @@ A small team of AI agents that plans, builds, reviews and reports on my projects
 | Call sign | Role | Does | Never does | Tools (least privilege) |
 |---|---|---|---|---|
 | **Overwatch** | Chief of staff | Triages the ops board (Linear), routes work to the team, writes the **sitrep**, asks me for decisions | Code, merge, contact anyone | Read: Linear, GitHub. Write: Linear comments |
-| **Planner** | Architect | Turns an idea into an **OPORD** (design note) and **missions** (Linear issues: goal, acceptance criteria, files/area) in Backlog | Write code; move issues to Todo | Read: repo, docs. Write: design notes, Linear issues |
+| **Planner** | Architect | Turns an idea into an **OPORD** (design doc) and **missions** (Linear issues: goal, acceptance criteria, files/area) in Backlog | Write code; move issues to Todo | Read: repo, docs. Write: design docs, Linear issues |
 | **Breacher** | Builder | Takes one mission (`agent-ok` + Todo), works in its own worktree and branch, test-first, opens a PR, comments evidence | Touch `main`, take `human` missions, merge | Repo edit, git on its branch, `gh pr create`, Linear comments |
 | **Sentinel** | Inspector | Reviews each PR against the mission's acceptance criteria, my quality bar and security; posts a verdict | Edit the branch it reviews | Read-only repo, `gh pr review` |
 | **Recon** | Scout | Docs lookups (Context7), tool audits (`/audit-oss`), "does this already exist?" | Install or adopt anything | Read-only web/docs, write audit notes |
@@ -19,7 +19,7 @@ A small team of AI agents that plans, builds, reviews and reports on my projects
 Why five call signs: scale comes from running **more Breacher sessions in parallel** (one worktree each), not more roles. Builder and inspector are separate (separation of duties).
 
 ## Vocabulary
-mission = Linear issue · ops board = backlog · OPORD = design note · sitrep = report · green light = my approval · stand down = kill switch
+Factory terms beside their industry terms, in SDLC order: see the vocabulary table in [`README.md`](../../README.md).
 
 ## Flow
 ```mermaid
