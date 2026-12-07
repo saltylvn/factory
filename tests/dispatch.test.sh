@@ -8,9 +8,9 @@ pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 route() { FACTORY_ROOT="$root" bash "$rt"; }
 code() { set +e; FACTORY_ROOT="$root" bash "$rt" <<<"$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
-# m <id> <state> <labels csv> [pr json]
-m() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --argjson pr "${4:-null}" \
-  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], pr:$pr}'; }
+# m <id> <state> <labels csv> [pr json] [blockedBy json]
+m() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --argjson pr "${4:-null}" --argjson b "${5:-[]}" \
+  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], pr:$pr, blockedBy:$b}'; }
 board() { jq -cs '{missions: .}'; }
 acts() { route | jq -r '.actions[] | "\(.mission) \(.agent) \(.action)"'; }
 pr() { # ci headAt [review body at]...
@@ -69,8 +69,16 @@ test_fix_counts_toward_breacher_cap() {
 # Stand-down and input
 test_stand_down_routes_nothing() { touch "$root/.stand-down"; t [ "$(code "$(m SLTY-70 Todo agent-ok | board)")" -eq 3 ]; rm -f "$root/.stand-down"; }
 test_bad_json()     { t [ "$(code 'nope')" -eq 2 ]; }
+# Blockers: a Todo mission waits until every blocker is Done (fail closed on a missing field)
+test_blocked_todo_waits()      { out="$(m OPS-79 Todo agent-ok null '["OPS-78"]' | board | route)"; t [ "$(jq -r '.actions | length' <<<"$out")" = 0 ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79" ]; }
+test_unblocked_todo_builds()   { t [ "$(m OPS-78 Todo agent-ok null '[]' | board | acts)" = "OPS-78 breacher build" ]; }
+test_chain_builds_head_only()  { out="$( { m OPS-78 Todo agent-ok; m OPS-79 Todo agent-ok null '["OPS-78"]'; m OPS-80 Todo agent-ok null '["OPS-79","OPS-78"]'; } | board | route)"; t [ "$(jq -r '[.actions[].mission] | join(",")' <<<"$out")" = "OPS-78" ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79,OPS-80" ]; t [ "$(jq -r '.deferred | length' <<<"$out")" = 0 ]; }
+test_todo_without_blockedby_is_bad() { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null}]}')" -eq 2 ]; }
+test_bad_blocker_id()          { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"blockedBy":["x; rm"]}]}')" -eq 2 ]; }
+test_blocked_in_review_still_reviewed() { t [ "$(m OPS-81 'In Review' agent-ok "$(pr green $T1)" '["OPS-80"]' | board | acts)" = "OPS-81 sentinel review" ]; }
+
 test_bad_id()       { t [ "$(code '{"missions":[{"id":"x; rm","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null}]}')" -eq 2 ]; }
-test_empty_board()  { t [ "$(board </dev/null | route | jq -c .)" = '{"actions":[],"deferred":[]}' ]; }
+test_empty_board()  { t [ "$(board </dev/null | route | jq -c .)" = '{"actions":[],"deferred":[],"blocked":[]}' ]; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "dispatch: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

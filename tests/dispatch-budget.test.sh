@@ -35,7 +35,7 @@ test_count_mismatch_fails_closed() { fresh n; printf '%s\tactions=3\tdeferred=0\
 test_bad_command()     { fresh m; t [ "$(code nope)" -eq 2 ]; }
 
 # route.sh honours the per-run caps the budget hands it
-board() { jq -cn '{missions: [range(1;5) | {id: "SLTY-\(.)", state: "Todo", labels: ["agent-ok"], comments: [], pr: null}]}'; }
+board() { jq -cn '{missions: [range(1;5) | {id: "SLTY-\(.)", state: "Todo", labels: ["agent-ok"], comments: [], blockedBy: [], pr: null}]}'; }
 rcount() { FACTORY_ROOT="$tmp" ROUTE_MAX_BREACHER="$1" ROUTE_MAX_ACTIONS="$2" bash "$rt" <<<"$(board)" | jq '.actions | length'; }
 test_route_respects_budget() { t [ "$(rcount 1 5)" -eq 1 ]; t [ "$(rcount 0 5)" -eq 0 ]; t [ "$(rcount 2 1)" -eq 1 ]; }
 test_route_defaults_unchanged() { t [ "$(FACTORY_ROOT="$tmp" bash "$rt" <<<"$(board)" | jq '.actions | length')" -eq 2 ]; }
