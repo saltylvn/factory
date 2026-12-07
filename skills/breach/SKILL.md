@@ -28,6 +28,8 @@ Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exi
 - its project is in `~/Builder/ops/projects.tsv`.
 If any fails, tell the Commander which and stop. Do not comment or change anything.
 
+**Fix mode** (the dispatcher's `fix` action): instead of Todo, the mission is **In Review** with an open PR whose CI is red or whose latest `[Sentinel] Round N/3` review says CHANGES (and N < 3). Skip Step 3's prepare: work in the existing worktree `~/Builder/_worktrees/<repo>/<branch with / as __>` (if it is missing, escalate and stop). Fix only the numbered findings or the failing check, then Steps 6–7 on the same branch and PR (no new PR), and comment `[Breacher] Round N/3 fixes pushed: <one line per finding>`. Leave the mission In Review.
+
 ## Step 3: prepare
 Run `bash ~/Builder/skills/breach/scripts/breach-prepare.sh "<project>" "<issue gitBranchName>"`.
 Non-zero exit → report the message and stop. Otherwise note WORKTREE, CHECK, PR_MODE, GITHUB. Do all work inside WORKTREE.
