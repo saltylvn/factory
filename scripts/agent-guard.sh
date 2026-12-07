@@ -5,19 +5,66 @@
 # Usage (agent frontmatter): command: "bash $HOME/Builder/scripts/agent-guard.sh <role>"
 # Input: hook JSON on stdin. Exit 0 = allow, 2 = block (reason on stderr).
 # Matching is deliberately broad (fails closed): a false block costs a retry, a miss could push or merge.
+#
+# Write, Edit, NotebookEdit: breacher may only write paths that resolve (after `..` and
+# symlinks) inside $HOME/Builder/_worktrees/. Unreadable or relative path = block.
+# logs/: no role may write it through Bash (redirect, tee, truncate, rm, mv, cp); reading is fine.
+# Any cp/mv/rm/tee/truncate that names a logs/ path is blocked, even as a source (fail closed).
+# skills/dispatch/scripts/budget.sh is not affected: it only runs from /dispatch, which runs
+# inline (no agent hook), so it keeps appending to logs/dispatch.log.
 set -euo pipefail
 role="${1:-}"
 block() { echo "agent-guard: $role may not run this: $1" >&2; exit 2; }
 
 input="$(cat)"
 tool="$(jq -er '.tool_name' <<<"$input" 2>/dev/null)" || block "unreadable hook input"
-[ "$tool" = "Bash" ] || exit 0
+case "$role" in breacher|sentinel|recon) ;; *) block "unknown role" ;; esac
+
+# resolve <path> -> prints the physical path, or fails if it cannot be resolved safely.
+# Existing part: the kernel resolves `..` and symlinks (cd -P). A not-yet-existing tail may
+# not contain `.` or `..`. A symlink as the last component is followed (up to 40 hops).
+resolve() {
+  local p="$1" dir tail="" base hops=0 link
+  [[ "$p" == /* ]] || return 1
+  while [ -L "$p" ]; do
+    hops=$((hops+1)); [ "$hops" -le 40 ] || return 1
+    link="$(readlink "$p")" || return 1
+    [[ "$link" == /* ]] || link="$(dirname "$p")/$link"
+    p="$link"
+  done
+  dir="$p"
+  while [ ! -d "$dir" ]; do
+    base="$(basename "$dir")"
+    case "$base" in .|..) return 1 ;; esac
+    tail="/$base$tail"; dir="$(dirname "$dir")"
+  done
+  dir="$(cd -P -- "$dir" 2>/dev/null && pwd -P)" || return 1
+  printf '%s%s\n' "${dir%/}" "$tail"
+}
+
+case "$tool" in
+  Write|Edit|NotebookEdit)
+    [ "$role" = "breacher" ] || exit 0
+    key=file_path; [ "$tool" = "NotebookEdit" ] && key=notebook_path
+    path="$(jq -er --arg k "$key" '.tool_input[$k] | select(type == "string" and length > 0)' <<<"$input" 2>/dev/null)" \
+      || block "$tool with unreadable path"
+    root="$(resolve "$HOME/Builder/_worktrees")" && [ -d "$root" ] || block "$tool: no worktrees folder"
+    real="$(resolve "$path")" || block "$tool outside its worktree: $(head -c 120 <<<"$path")"
+    [[ "$real" == "$root"/?* ]] || block "$tool outside its worktree: $(head -c 120 <<<"$path")"
+    exit 0 ;;
+  Bash) ;;
+  *) exit 0 ;;
+esac
 cmd="$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null)" || block "unreadable command"
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
 git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
+# A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
+LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs$LOGS_END"
+logs_rules=("[0-9]?>[>|]?$S*[\"']?([^[:space:];&|<>\"']*/)?logs$LOGS_END"
+            "${B}(tee|truncate|rm|mv|cp)$S[^;&|]*$LOGS")
 
 case "$role" in
   breacher) rules=("$(git_sub 'push')" "$(gh_sub 'pr'"$S"'+(merge|close)')" "$(gh_sub 'repo'"$S"'+delete')"
@@ -29,7 +76,7 @@ case "$role" in
   *) block "unknown role" ;;
 esac
 
-for r in "${rules[@]}"; do
+for r in "${rules[@]}" "${logs_rules[@]}"; do
   if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
 done
 exit 0

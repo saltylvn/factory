@@ -37,6 +37,51 @@ test_non_bash_tool_allowed() { set +e; echo '{"tool_name":"Read","tool_input":{"
 test_unknown_role_fails_closed() { t [ "$(rc ghost 'ls')" -eq 2 ]; }
 test_bad_json_fails_closed() { set +e; echo 'nope' | bash "$g" breacher >/dev/null 2>&1; c=$?; set -e; t [ "$c" -eq 2 ]; }
 
+# logs/ is append-only for /dispatch (budget.sh runs inline, no hook); no agent writes it through Bash.
+test_logs_writes_blocked_every_role() {
+  for r in breacher sentinel recon; do
+    blocked "$r" "echo x >> ~/Builder/logs/dispatch.log"; blocked "$r" "echo x > logs/dispatch.log"
+    blocked "$r" "date | tee -a ~/Builder/logs/dispatch.log"; blocked "$r" "truncate -s 0 logs/dispatch.log"
+    blocked "$r" "rm -f ~/Builder/logs/dispatch.log"; blocked "$r" "mv /tmp/x \"$HOME/Builder/logs/dispatch.log\""
+    blocked "$r" "cp /tmp/x logs/"; blocked "$r" "ls && echo x>logs/a"
+  done
+}
+test_logs_reads_allowed() {
+  for r in breacher sentinel recon; do
+    allowed "$r" "cat logs/dispatch.log"; allowed "$r" "tail -n 5 ~/Builder/logs/dispatch.log"
+    allowed "$r" "grep ok logs/dispatch.log > /tmp/out"; allowed "$r" "ls logs/ 2>&1"
+  done
+  allowed breacher "cat changelogs/x > notes.md"
+}
+
+# Write/Edit/NotebookEdit: Breacher writes only inside $HOME/Builder/_worktrees (tests use a fake HOME).
+fake_home="$(mktemp -d)"; trap 'rm -rf "$fake_home"' EXIT
+mkdir -p "$fake_home/Builder/_worktrees/repo/br/src" "$fake_home/Builder/ops" "$fake_home/Builder/logs" "$fake_home/outside"
+ln -s "$fake_home/outside" "$fake_home/Builder/_worktrees/repo/br/escape"
+ln -s "$fake_home/Builder/ops/projects.tsv" "$fake_home/Builder/_worktrees/repo/br/registry-link"
+wt="$fake_home/Builder/_worktrees/repo/br"
+# wrc <role> <tool> <path-key> <path> -> exit code of the guard
+wrc() { set +e; jq -cn --arg t "$2" --arg k "$3" --arg p "$4" '{tool_name:$t, tool_input:{($k):$p}}' \
+  | HOME="$fake_home" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+w_blocked() { t [ "$(wrc breacher "$1" "$2" "$3")" -eq 2 ]; }
+w_allowed() { t [ "$(wrc breacher "$1" "$2" "$3")" -eq 0 ]; }
+
+test_breacher_writes_inside_worktree() {
+  w_allowed Write file_path "$wt/src/new.ts"; w_allowed Edit file_path "$wt/README.md"
+  w_allowed NotebookEdit notebook_path "$wt/src/a.ipynb"; w_allowed Write file_path "$wt/src/../src/b.ts"
+  w_allowed Write file_path "$wt/new-dir/deeper/c.ts"
+}
+test_breacher_writes_outside_blocked() {
+  w_blocked Write file_path "$fake_home/Builder/ops/projects.tsv"; w_blocked Edit file_path "$fake_home/Builder/logs/dispatch.log"
+  w_blocked Write file_path "$wt/../../../ops/projects.tsv"; w_blocked Write file_path "$wt/escape/x.ts"
+  w_blocked Edit file_path "$wt/registry-link"; w_blocked Write file_path "$wt/missing/../../../../logs/x"
+  w_blocked Write file_path "$fake_home/Builder/_worktrees"; w_blocked Write file_path "$fake_home/Builder/_worktrees-evil/x"
+  w_blocked NotebookEdit notebook_path "$fake_home/outside/a.ipynb"; w_blocked Write file_path "relative/x.ts"
+}
+test_breacher_unreadable_path_fails_closed() {
+  w_blocked Write file_path ""; w_blocked Write content "x"; w_blocked NotebookEdit file_path "$wt/a.ipynb"
+}
+
 # Agent files: Bash patterns in disallowedTools strip Bash entirely, so they must use the hook instead.
 test_agent_files_wired() {
   for r in breacher sentinel recon; do
@@ -44,6 +89,7 @@ test_agent_files_wired() {
     t [ -z "$(grep -E '^disallowedTools:.*Bash\(' "$f" || true)" ]
     t grep -q "agent-guard.sh $r\"" "$f"
   done
+  t grep -q 'matcher: "Bash|Write|Edit|NotebookEdit"' "$here/agents/breacher.md"
   for f in "$here"/agents/*.md; do t [ -z "$(grep -E '^disallowedTools:.*Bash\(' "$f" || true)" ]; done
 }
 
