@@ -7,7 +7,7 @@ disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:
 metadata:
   team: special-ops
   linear: write
-  call-sign: commander
+  agent-name: commander
 ---
 
 # /approve

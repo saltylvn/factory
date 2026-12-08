@@ -7,7 +7,7 @@ disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*
 metadata:
   team: special-ops
   linear: write
-  call-sign: recon
+  agent-name: recon
 ---
 
 # /recon

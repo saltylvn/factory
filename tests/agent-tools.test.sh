@@ -10,7 +10,7 @@ pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 
 # skill -> agent that runs it headless
-SKILL_AGENT="sitrep:overwatch plan:planner breach:breacher sentinel:sentinel recon:recon"
+SKILL_AGENT="status-report:overwatch plan:planner breach:breacher sentinel:sentinel recon:recon"
 MCP='list_issues|get_issue|save_issue|save_comment|list_comments|list_projects|list_issue_statuses|list_issue_labels|save_document|get_document|list_documents|resolve-library-id|query-docs|firecrawl_search|firecrawl_scrape|PushNotification'
 
 # uses <skill.md> -> tool short names the skill needs, one per line

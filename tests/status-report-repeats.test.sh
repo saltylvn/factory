@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests for skills/sitrep/scripts/repeats.sh with a stubbed gh. Usage: bash tests/sitrep-repeats.test.sh
+# Tests for skills/status-report/scripts/repeats.sh with a stubbed gh. Usage: bash tests/status-report-repeats.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-script="$here/skills/sitrep/scripts/repeats.sh"
+script="$here/skills/status-report/scripts/repeats.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/fx"
 pass=0; fail=0

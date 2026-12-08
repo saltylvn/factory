@@ -7,7 +7,7 @@ disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr:*)
 metadata:
   team: special-ops
   linear: write
-  call-sign: planner
+  agent-name: planner
 ---
 
 # /plan

@@ -31,6 +31,13 @@ t [ "$(code_of "$tmp/sentinelok")" -eq 0 ]
 skill nocats sentinel "$ok_write"
 t [ "$(code_of "$tmp/nocats")" -eq 1 ]           # Sentinel must tag findings from review-categories.md
 
+skill oldkey a "${ok_write/  linear: write/  linear: write
+  call-sign: a}"
+t [ "$(code_of "$tmp/oldkey")" -eq 1 ]           # metadata key is agent-name:, not call-sign:
+skill newkey a "${ok_write/  linear: write/  linear: write
+  agent-name: a}"
+t [ "$(code_of "$tmp/newkey")" -eq 0 ]
+
 t [ "$(code_of "$tmp/missing")" -eq 2 ]          # no such directory
 # The real skills pass.
 t [ "$(code_of "$here/skills")" -eq 0 ]
