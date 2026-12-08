@@ -49,6 +49,12 @@ Each override prints a one-line note on stderr. Changing a locked rule is a Comm
 - **Off (any mode):** `route.sh` gives a repo set to `off` no actions at all. With Factory-first on, a product repo set to `express` or `prototype` reads as `off`, so it gets no dispatch actions either. Every snapshot mission must carry `project` (route.sh exits 2 without it).
 - The kill switch and the daily caps hold in both modes. The schedule itself (hourly vs every 20 minutes) is a Commander step on the scheduled task.
 
+## Merge gate (OPS-88)
+`skills/dispatch/scripts/merge-gate.sh <owner/repo> <pr>` (dispatch Step 4c; no agent judges a merge) merges a PR only when all 5 checks pass, in order: `ci` (green on the head commit), `sentinel` (the latest `[Sentinel] Round N/3` verdict is APPROVE and was posted on the head commit, so a new push voids it), `labels` (ticket agent-ok, not human; PR not `customer-facing`), `settings` (repo express with mode express, or prototype; held while `logs/express-paused` exists), `risk` (`risk-check.sh` exits 0; prototype lane for prototype repos).
+- **Merge:** a squash merge pinned to the checked head commit (`--match-head-commit`) with the body `Merged-by: merge-gate`, the line `[Overwatch] Auto-merged <repo>#<n>` in `logs/dispatch.log` (skipped by `budget.sh` and `metrics.sh`; not mirrored to Linear), a row in `logs/merge-gate.tsv`, and the ticket set to Done.
+- **Hold:** `GATE=hold REASON=<check>`; the ticket goes to Needs Commander with the reason, once per head commit and reason. Anything missing or unreadable is a hold (fail closed). A merged or closed PR is skipped (idempotent).
+- **Watch:** every run, `merge-gate.sh watch` checks the base branch CI on each auto-merge commit. Red → `logs/express-paused` (the gate holds every PR until the Commander deletes it; the settings doc has no write path yet, so also set the mode to guarded there), the exact `git revert` command, and Needs Commander. It never reverts.
+
 ## Seed document
 The seed "Factory settings" doc holds the block above (mode guarded; factory and war-room guarded). Linear: [Factory settings](https://linear.app/saltylvn/document/factory-settings-98355a6462a6) (Factory project → Documents).
 

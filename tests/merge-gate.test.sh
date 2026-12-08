@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Tests for skills/dispatch/scripts/merge-gate.sh with a stubbed gh, a stubbed risk-check.sh and the real
+# settings.sh. Linear is mocked by the script's contract: it never calls Linear, it prints ACTIONS=<json>
+# for dispatch to apply, and the tests assert on that. No network.
+# Usage: bash tests/merge-gate.test.sh
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/scripts"
+cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/"
+script="$tmp/scripts/merge-gate.sh"
+
+cat > "$tmp/scripts/risk-check.sh" <<'STUB'
+#!/usr/bin/env bash
+# Stub: exits $RISK_EXIT (default 0) and logs its arguments.
+echo "$*" >> "$RISK_LOG"
+if [ "${RISK_EXIT:-0}" = 0 ]; then printf 'RISK=low\nREASON=no risky paths, 3 lines\n'; exit 0; fi
+printf 'RISK=risky\nREASON=scripts/check.sh matches scripts/*\n'; exit "$RISK_EXIT"
+STUB
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+# Stub: "pr view" prints $FIX_PR (as merged once "pr merge" ran), "pr merge" succeeds unless MERGE_FAIL=1,
+# "run list" prints $FIX_RUNS. GH_FAIL=1 fails every call. Every call is logged.
+echo "$*" >> "$GH_LOG"
+[ "${GH_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }
+case "$1 $2" in
+  "pr view")  if [ -e "$MERGED_MARK" ]; then jq '.state = "MERGED" | .mergeCommit = {oid: "feedface00000000000000000000000000000000"}' "$FIX_PR"; else cat "$FIX_PR"; fi ;;
+  "pr merge") [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
+  "run list") cat "$FIX_RUNS" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh" "$tmp/scripts/risk-check.sh"
+export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" RISK_LOG="$tmp/risk.log" FIX_PR="$tmp/pr.json" FIX_RUNS="$tmp/runs.json"
+export MERGED_MARK="$tmp/merged" DISPATCH_NOW=2026-12-08T10:00:00-0800
+
+pass=0; fail=0
+t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
+
+R=saltylvn/factory; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
+# reset: a fresh root, log dir and an all-passing PR (CI green, Sentinel APPROVE on the head, no labels).
+reset() {
+  rm -rf "$tmp/root" "$MERGED_MARK"; mkdir -p "$tmp/root/ops" "$tmp/root/logs"
+  printf '# registry\nFactory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
+  export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
+  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL
+  MODE=express; REPOS="{\"$R\": \"express\"}"; LABELS='["agent-ok","Feature"]'
+  pr_fix '[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","state":"SUCCESS"}]' \
+    "[$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z)]" '[]'
+  printf '[{"status":"completed","conclusion":"success"}]\n' > "$FIX_RUNS"
+}
+review() { jq -cn --arg v "$1" --arg c "$2" --arg at "$3" '{body: "[Sentinel] Round 1/3 · \($v)\nHead: x", submittedAt: $at, commit: {oid: $c}}'; }
+pr_fix() { jq -n --arg h "$HEAD" --argjson ci "$1" --argjson rv "$2" --argjson lb "$3" \
+  '{state: "OPEN", headRefOid: $h, baseRefName: "main", labels: $lb, reviews: $rv, statusCheckRollup: $ci, mergeCommit: null}' > "$FIX_PR"; }
+set_pr() { jq "$1" "$FIX_PR" > "$tmp/x" && mv "$tmp/x" "$FIX_PR"; }
+doc() { printf 'Factory settings\n\n```json\n%s\n```\n' "$(jq -cn --arg m "$MODE" --argjson r "$REPOS" '{version: 1, mode: $m, repos: $r, updatedAt: "2026-12-08T00:00:00Z"}')"; }
+input() { jq -cn --arg d "$(doc)" --argjson l "$LABELS" '{doc: $d, ticket: {id: "OPS-7", labels: $l}}'; }
+automerged() { [ -e "$DISPATCH_LOG" ] && grep -c 'Auto-merged' "$DISPATCH_LOG" || echo 0; }
+gate() { m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
+watch() { out="$(bash "$script" watch </dev/null 2>"$tmp/err")" && code=0 || code=$?; }
+actions() { grep '^ACTIONS=' <<<"$out" | cut -d= -f2-; }
+merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
+hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs Commander with the reason
+  t [ "$code" -eq 1 ]; t grep -qx "GATE=hold REASON=$1" <<<"$out"; t [ "$(merged_calls)" -eq "$m0" ]
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
+  t grep -q "^\[Overwatch\] Needs Commander: merge gate held $R#7: $1" < <(actions | jq -r '.[0].comment')
+  t [ "$(automerged)" -eq "$a0" ]; }
+
+# --- all checks pass ---
+test_all_pass_merges() { reset; gate
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"
+  t grep -qx "pr merge 7 --repo $R --squash --match-head-commit $HEAD --body Merged-by: merge-gate" "$GH_LOG"
+  t grep -qxF "$DISPATCH_NOW	[Overwatch] Auto-merged $R#7" "$DISPATCH_LOG"
+  t [ "$(actions | jq -r '.[0].state')" = Done ]
+  t grep -q "^\[Overwatch\] Auto-merged $R#7" < <(actions | jq -r '.[0].comment')
+  t grep -q "	merged	$R	7	$HEAD	feedface00000000000000000000000000000000	OPS-7	main$" "$tmp/root/logs/merge-gate.tsv"; }
+test_log_line_passes_budget() { reset; gate; local c=0; printf '[]' | bash "$here/skills/dispatch/scripts/budget.sh" check >/dev/null 2>&1 || c=$?
+  t [ "$c" -eq 0 ]; }
+test_prototype_exempt_from_mode() { reset; MODE=guarded; REPOS='{"saltylvn/proto-p1": "prototype"}'; gate saltylvn/proto-p1 7
+  t [ "$code" -eq 0 ]; t grep -qx 'saltylvn/proto-p1 7 prototype' "$RISK_LOG"; }
+test_express_risk_default_lane() { reset; gate; t grep -qx "$R 7" "$RISK_LOG"; }
+
+# --- each check failing alone, in order ---
+test_ci_red()       { reset; set_pr '.statusCheckRollup[0].conclusion = "FAILURE"'; gate; hold ci; }
+test_ci_pending()   { reset; set_pr '.statusCheckRollup[0] = {__typename: "CheckRun", status: "IN_PROGRESS", conclusion: ""}'; gate; hold ci; }
+test_ci_none()      { reset; set_pr '.statusCheckRollup = []'; gate; hold ci; }
+test_no_sentinel()  { reset; set_pr '.reviews = []'; gate; hold sentinel; }
+test_sentinel_changes() { reset; set_pr ".reviews = [$(review CHANGES "$HEAD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel; }
+test_latest_verdict_wins() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T08:00:00Z), $(review CHANGES "$HEAD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel; }
+test_stale_approval_after_push() { reset; set_pr ".reviews = [$(review APPROVE "$OLD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel
+  t grep -q "approval is on 0000000, head is 1111111" < <(actions | jq -r '.[0].comment'); }
+test_non_sentinel_review_ignored() { reset; set_pr '.reviews = [{body: "LGTM, APPROVE", submittedAt: "2026-12-08T09:00:00Z", commit: {oid: "'"$HEAD"'"}}]'; gate; hold sentinel; }
+test_ticket_not_agent_ok() { reset; LABELS='["Feature"]'; gate; hold labels; }
+test_ticket_human()   { reset; LABELS='["agent-ok","human"]'; gate; hold labels; }
+test_pr_customer_facing() { reset; set_pr '.labels = [{name: "customer-facing"}]'; gate; hold labels; }
+test_mode_guarded()   { reset; MODE=guarded; gate; hold settings; }
+test_repo_guarded()   { reset; REPOS="{\"$R\": \"guarded\"}"; gate; hold settings; }
+test_repo_unlisted()  { reset; REPOS='{}'; gate; hold settings; }
+test_repo_off()       { reset; REPOS="{\"$R\": \"off\"}"; gate; hold settings; }
+test_bad_settings_doc() { reset; out="$(jq -cn --argjson l "$LABELS" '{doc: "no json here", ticket: {id: "OPS-7", labels: $l}}' | bash "$script" "$R" 7 2>/dev/null)" && code=0 || code=$?; hold settings; }
+test_express_paused() { reset; echo "main CI red" > "$tmp/root/logs/express-paused"; gate; hold settings; }
+test_risky()          { reset; export RISK_EXIT=1; gate; hold risk; t grep -q 'scripts/check.sh matches' < <(actions | jq -r '.[0].comment'); }
+test_risk_error()     { reset; export RISK_EXIT=2; gate; hold risk; }
+test_order_first_failure_named() { reset; set_pr '.statusCheckRollup[0].conclusion = "FAILURE"'; MODE=guarded; export RISK_EXIT=1; gate; hold ci
+  t [ ! -s "$RISK_LOG" ]; }
+test_merge_refused() { reset; export MERGE_FAIL=1; gate; t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=merge' <<<"$out"
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ ! -e "$DISPATCH_LOG" ]; }
+
+# --- fail closed on missing or unreadable input ---
+test_gh_unreadable() { reset; export GH_FAIL=1; gate; t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=ci' <<<"$out"; t [ ! -e "$MERGED_MARK" ]; }
+test_malformed_pr_json() { reset; echo '{"state":"OPEN"}' > "$FIX_PR"; gate; t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=ci' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+test_bad_stdin() { reset; out="$(echo 'not json' | bash "$script" "$R" 7 2>/dev/null)" && code=0 || code=$?
+  t [ "$code" -eq 2 ]; t grep -qx 'GATE=hold REASON=input' <<<"$out"; t [ "$(actions)" = '[]' ]; t [ ! -s "$GH_LOG" ]; }
+test_missing_stdin_ticket() { reset; out="$(jq -cn --arg d "$(doc)" '{doc: $d}' | bash "$script" "$R" 7 2>/dev/null)" && code=0 || code=$?
+  t [ "$code" -eq 2 ]; t grep -qx 'GATE=hold REASON=input' <<<"$out"; }
+test_bad_args() { reset; out="$(input | bash "$script" 'not a repo' 7 2>/dev/null)" && code=0 || code=$?; t [ "$code" -eq 2 ]
+  out="$(input | bash "$script" "$R" 7x 2>/dev/null)" && code=0 || code=$?; t [ "$code" -eq 2 ]; t [ ! -s "$GH_LOG" ]; }
+test_kill_switch() { reset; touch "$tmp/root/.kill-switch"; gate; t [ "$code" -eq 3 ]; t [ ! -s "$GH_LOG" ]; t [ "$(actions)" = '[]' ]; }
+
+# --- holds are reported once per head and reason; idempotent after a merge ---
+test_same_hold_reported_once() { reset; MODE=guarded; gate; hold settings; gate
+  t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=settings' <<<"$out"; t [ "$(actions)" = '[]' ]; }
+test_new_head_reports_again() { reset; MODE=guarded; gate; HEAD=2222222222222222222222222222222222222222; set_pr ".headRefOid = \"$HEAD\""; gate
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; HEAD=1111111111111111111111111111111111111111; }
+test_run_after_merge_does_nothing() { reset; gate; t [ "$code" -eq 0 ]; cp "$DISPATCH_LOG" "$tmp/log1"; cp "$tmp/root/logs/merge-gate.tsv" "$tmp/state1"; gate
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=skip REASON=merged' <<<"$out"; t [ "$(merged_calls)" -eq 1 ]; t [ "$(actions)" = '[]' ]
+  t cmp -s "$DISPATCH_LOG" "$tmp/log1"; t cmp -s "$tmp/root/logs/merge-gate.tsv" "$tmp/state1"; }
+test_closed_pr_skipped() { reset; set_pr '.state = "CLOSED"'; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=skip REASON=closed' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+
+# --- watch main CI on the next run ---
+test_watch_green() { reset; gate; watch; t [ "$code" -eq 0 ]; t grep -qx "WATCH=green REPO=$R PR=7 SHA=feedface00000000000000000000000000000000" <<<"$out"
+  t grep -qx "run list --repo $R --branch main --commit feedface00000000000000000000000000000000 --json status,conclusion" "$GH_LOG"
+  t [ "$(actions)" = '[]' ]; t [ ! -e "$tmp/root/logs/express-paused" ]
+  watch; t [ "$(grep -c '^WATCH=' <<<"$out" || true)" -eq 0 ]; }
+test_watch_red() { reset; gate; printf '[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"failure"}]\n' > "$FIX_RUNS"; watch
+  t [ "$code" -eq 0 ]; t grep -qx "WATCH=red REPO=$R PR=7 SHA=feedface00000000000000000000000000000000" <<<"$out"
+  t [ -s "$tmp/root/logs/express-paused" ]; t grep -qx 'FLAG=express-paused' <<<"$out"
+  t grep -qx 'REVERT=git fetch origin && git switch -c revert-pr-7 origin/main && git revert --no-edit feedface00000000000000000000000000000000' <<<"$out"
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
+  t grep -qF 'git revert --no-edit feedface00000000000000000000000000000000' < <(actions | jq -r '.[0].comment')
+  t [ "$(grep -c '^pr merge' "$GH_LOG")" -eq 1 ]; t [ "$(grep -c 'revert' "$GH_LOG" || true)" -eq 0 ]
+  watch; t [ "$(actions)" = '[]' ]
+  rm -f "$MERGED_MARK"; gate; hold settings; }
+test_watch_pending_retries() { reset; gate; printf '[{"status":"in_progress","conclusion":""}]\n' > "$FIX_RUNS"; watch
+  t grep -qx "WATCH=pending REPO=$R PR=7 SHA=feedface00000000000000000000000000000000" <<<"$out"; t [ "$(actions)" = '[]' ]
+  printf '[]\n' > "$FIX_RUNS"; watch; t grep -q '^WATCH=pending' <<<"$out"
+  printf '[{"status":"completed","conclusion":"success"}]\n' > "$FIX_RUNS"; watch; t grep -q '^WATCH=green' <<<"$out"; }
+test_watch_gh_error_not_green() { reset; gate; export GH_FAIL=1; watch; t grep -q '^WATCH=error' <<<"$out"; unset GH_FAIL
+  watch; t grep -q '^WATCH=green' <<<"$out"; }
+test_watch_nothing_merged() { reset; watch; t [ "$code" -eq 0 ]; t [ "$(actions)" = '[]' ]; t [ ! -s "$GH_LOG" ]; }
+
+for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
+echo "merge-gate: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

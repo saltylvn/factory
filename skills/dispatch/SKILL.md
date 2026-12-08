@@ -11,7 +11,7 @@ metadata:
 
 # /dispatch
 
-You run the dispatch for **Overwatch**. Routing is decided by `route.sh`, never by you: you gather facts, run the script, and carry out exactly the actions it prints. You never merge, pick work the script did not print, or move a ticket to Todo except the ones `auto-approve.sh` prints in Express (Step 1c).
+You run the dispatch for **Overwatch**. Routing is decided by `route.sh`, never by you: you gather facts, run the script, and carry out exactly the actions it prints. You never merge yourself (only `merge-gate.sh` merges, Step 4c), pick work the script did not print, or move a ticket to Todo except the ones `auto-approve.sh` prints in Express (Step 1c).
 
 On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comment with `[Overwatch]`, and escalate only by moving the ticket to **Needs Commander** with the comment format there.
 
@@ -46,6 +46,9 @@ It prints `run_breacher`, `run_actions` (this run's caps, from the daily limits:
 1. `list_issues` for the team in **Backlog**, only in registry projects. For each, `get_issue` with `includeRelations`, then `get_issue` each `blockedBy` issue for its status.
 2. Build with `jq` (never by hand) `{doc, tickets: [{id, state, labels, project, blockers: [{id, state}]}]}`: `doc` is the same settings markdown as Step 1a, `project` the Linear project name, statuses and labels exactly as Linear returns them. Pipe it into `bash ~/Builder/skills/dispatch/scripts/auto-approve.sh`.
 3. For each id under `approve`, in order: `save_issue` with `state: Todo` (nothing else), then comment exactly the printed `comment` (`[Overwatch] Auto-approved (Express)`). Never touch ids under `skip`. Exit 3 → kill switch on, stop. Exit 2 or a failed Linear call → report it and continue without auto-approval.
+
+## Step 1d: post-merge watch (every run, any mode)
+Run `bash ~/Builder/skills/dispatch/scripts/merge-gate.sh watch`. For each auto-merge from an earlier run it checks the base branch CI on the merge commit (`WATCH=green|red|pending|error`; pending and error are retried next run). Apply its last line `ACTIONS=[{id, state, comment}]` exactly: `save_issue` with that `state`, then `save_comment` with that `comment`, unchanged. On `WATCH=red` it has already paused the gate (`logs/express-paused`) and printed `REVERT=<command>`; send one PushNotification `Main CI red after an auto-merge: see <ticket>.` Never revert and never edit the settings doc. Exit 3 → kill switch on, stop.
 
 ## Step 2: snapshot (read-only)
 1. `list_issues` for team `1efec575-6135-407b-8d49-464ddfd09230` (the team ID: its key, now OPS, can be renamed) in **Todo**, **In Progress** and **In Review**, only in projects listed in `~/Builder/ops/projects.tsv`. Record `id`, `state` (status name), `labels` (names) and `project` (the project name; required on every mission, route.sh exits 2 without it) exactly as Linear returns them. Do not copy comments: routing never reads them (`"comments": []`).
@@ -113,6 +116,17 @@ Both passes share one run: Step 5 logs every action from both in the single `bud
 - `fix`: from Breacher's report line `fix_attempts=<n>` (`build`, `fix`); else `-`.
 - `round`: `<r>` from Sentinel's round line `[Sentinel] Round <r>/3` (`review`); else `-`.
 An `escalate` action has `dur` from the Linear calls and `tok=-:fix=-:round=-`. A Team `check` action has its own `dur` and `tok` and always `fix=-:round=-` (Teams only report; Sentinel owns the round).
+
+## Step 4c: merge gate (only when `MODE=express` or a repo is `prototype`)
+1. `list_issues` in **Needs Commander** (where Sentinel's APPROVE puts a ticket), only in registry projects whose repo `logs/dispatch-settings` lists as `express` (with `MODE=express`) or `prototype`, labeled `agent-ok`. Find each one's open PR as in Step 2 (none → skip it).
+2. Once per ticket per run, build the input with `jq` (never by hand): `doc` = the Step 1a settings markdown, `ticket` = `{id, labels}` exactly as Linear returns them:
+   ```bash
+   jq -n --arg doc "$DOC" --argjson labels "$LABELS" '{doc: $doc, ticket: {id: "OPS-N", labels: $labels}}' \
+     | bash ~/Builder/skills/dispatch/scripts/merge-gate.sh <owner/repo> <pr>
+   ```
+3. It prints `GATE=merge|hold|skip REASON=<check>`, `DETAIL=`, and last `ACTIONS=[{id, state, comment}]`. Apply `ACTIONS` exactly as in Step 1d (`Done` after a merge, `Needs Commander` with the reason on a new hold, `[]` = nothing). The script merges only when all 5 checks pass (CI and Sentinel APPROVE on the head commit, labels, settings, `risk-check.sh`); a hold already reported for the same head commit prints `ACTIONS=[]`. Never retry a hold in the same run. Exit 3 → kill switch on, stop. Exit 2 → report it and go on.
+
+The gate is not an agent action and not a `budget.sh log` item. Its `[Overwatch] Auto-merged <repo>#<n>` line in `logs/dispatch.log` is skipped by `budget.sh` and `metrics.sh` and is not mirrored to the Linear log issue (the ticket comment is the Linear record). Report merges and holds in Step 6.
 
 ## Step 5: log
 Exactly one line per run, written by the script (never by hand). It appends the line to the local log and prints it:
