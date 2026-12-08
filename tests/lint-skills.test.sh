@@ -1,45 +1,122 @@
 #!/usr/bin/env bash
-# Tests for scripts/lint-skills.sh with fixture skills. Usage: bash tests/lint-skills.test.sh
+# Tests for scripts/lint-skills.sh. Spec rules use tests/fixtures/lint-skills/: pass/ is a valid
+# repo; each fail/<rule>.md is dropped into a copy of it as skills/<rule>/SKILL.md (fail/agents/<x>.md
+# as agents/<x>.md) and must fail. Size limits are generated here. Usage: bash tests/lint-skills.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 lint="$here/scripts/lint-skills.sh"
+fx="$here/tests/fixtures/lint-skills"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
-skill() { mkdir -p "$tmp/$1/$2"; printf '%s\n' "$3" > "$tmp/$1/$2/SKILL.md"; }
-code_of() { set +e; bash "$lint" "$1" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
+# code_of <skills-dir>: exit code of the linter; its output goes to $tmp/out.
+code_of() { set +e; bash "$lint" "$1" >"$tmp/out" 2>&1; local c=$?; set -e; echo "$c"; }
+said() { grep -qF -- "$1" "$tmp/out" || { echo "  output lacked: $1"; cat "$tmp/out"; false; }; }
+# case_from <case>: a fresh copy of the passing fixture repo.
+case_from() { cp -R "$fx/pass" "$tmp/$1"; }
+drop_skill() { mkdir -p "$tmp/$1/skills/$2"; cp "$3" "$tmp/$1/skills/$2/SKILL.md"; }
+# expect_fail <case> <message>: the case fails (exit 1) and names the problem.
+expect_fail() { t [ "$(code_of "$tmp/$1/skills")" -eq 1 ]; t said "$2"; }
 
-ok_write=$'---\nname: a\nmetadata:\n  team: special-ops\n  linear: write\n---\nRun kill-switch.sh check. Follow ~/Builder/playbook/patterns/agent-comms.md.'
-ok_read=$'---\nname: b\nmetadata:\n  team: special-ops\n  linear: read\n---\nRun kill-switch.sh check.'
-other=$'---\nname: c\n---\nNot special ops; no rules apply.'
+# --- Agent Skills spec (agentskills.io/specification) -------------------------------------
+case_from ok
+t [ "$(code_of "$tmp/ok/skills")" -eq 0 ]
+t [ ! -s "$tmp/out" ]                                          # clean run prints nothing
+
+for f in "$fx"/fail/*.md; do
+  rule="$(basename "$f" .md)"; case_from "$rule"; drop_skill "$rule" "$rule" "$f"
+done
+expect_fail no-frontmatter 'no frontmatter: skills/no-frontmatter/SKILL.md'
+expect_fail bad-yaml 'invalid YAML frontmatter: skills/bad-yaml/SKILL.md'
+expect_fail no-name 'skills/no-name/SKILL.md: missing name'
+expect_fail no-description 'skills/no-description/SKILL.md: missing description'
+expect_fail empty-description 'skills/empty-description/SKILL.md: description is empty'
+expect_fail name-mismatch "name 'some-other-name' does not match its folder 'name-mismatch'"
+expect_fail name-chars "name 'Name--Chars' must be lowercase letters, digits and single hyphens"
+expect_fail metadata-non-string "metadata.version must be a string"
+expect_fail unknown-key "unknown frontmatter key 'tags'"
+expect_fail missing-script 'skills/missing-script/SKILL.md: references missing file scripts/nope.sh'
+expect_fail missing-link 'references missing file references/NOPE.md'
+expect_fail missing-repo-ref 'references missing file ~/Builder/playbook/patterns/nope.md'
+
+# metadata must be a map at all.
+case_from meta-scalar
+printf -- '---\nname: meta-scalar\ndescription: d\nmetadata: just-a-string\n---\n' > "$tmp/x.md"
+drop_skill meta-scalar meta-scalar "$tmp/x.md"
+expect_fail meta-scalar 'metadata must be a map'
+
+# Length limits: name 64, description 1024, compatibility 500 (characters).
+long() { printf "%${1}s" '' | tr ' ' "$2"; }
+n64="$(long 64 a)"; n65="$(long 65 a)"
+case_from name64; printf -- '---\nname: %s\ndescription: d\n---\n' "$n64" > "$tmp/x.md"; drop_skill name64 "$n64" "$tmp/x.md"
+t [ "$(code_of "$tmp/name64/skills")" -eq 0 ]
+case_from name65; printf -- '---\nname: %s\ndescription: d\n---\n' "$n65" > "$tmp/x.md"; drop_skill name65 "$n65" "$tmp/x.md"
+expect_fail name65 'name is 65 characters (spec: 1-64)'
+case_from desc1024; printf -- '---\nname: desc1024\ndescription: %s\n---\n' "$(long 1024 d)" > "$tmp/x.md"; drop_skill desc1024 desc1024 "$tmp/x.md"
+t [ "$(code_of "$tmp/desc1024/skills")" -eq 0 ]
+case_from desc1025; printf -- '---\nname: desc1025\ndescription: %s\n---\n' "$(long 1025 d)" > "$tmp/x.md"; drop_skill desc1025 desc1025 "$tmp/x.md"
+expect_fail desc1025 'description is 1025 characters (spec: max 1024)'
+case_from compat; printf -- '---\nname: compat\ndescription: d\ncompatibility: %s\n---\n' "$(long 501 c)" > "$tmp/x.md"; drop_skill compat compat "$tmp/x.md"
+expect_fail compat 'compatibility is 501 characters (spec: 1-500)'
+
+# Body size: under 500 lines (spec), warning (exit 0) from 400 (80%).
+body() { printf -- '---\nname: %s\ndescription: d\n---\n' "$1"; for ((i = 0; i < $2; i++)); do echo "line $i"; done; }
+case_from b399; body b399 399 > "$tmp/x.md"; drop_skill b399 b399 "$tmp/x.md"
+t [ "$(code_of "$tmp/b399/skills")" -eq 0 ]; t [ ! -s "$tmp/out" ]
+case_from b400; body b400 400 > "$tmp/x.md"; drop_skill b400 b400 "$tmp/x.md"
+t [ "$(code_of "$tmp/b400/skills")" -eq 0 ]; t said 'warning: skills/b400/SKILL.md: body is 400 lines'
+case_from b500; body b500 500 > "$tmp/x.md"; drop_skill b500 b500 "$tmp/x.md"
+expect_fail b500 'skills/b500/SKILL.md: body is 500 lines (spec: keep under 500'
+
+# Every documented Claude Code extension key is allowed.
+case_from ext
+printf -- '---\nname: ext\ndescription: d\nwhen_to_use: w\nargument-hint: "[x]"\narguments: [a, b]\ndisable-model-invocation: true\nuser-invocable: false\nallowed-tools: Read\ndisallowed-tools: Write\nmodel: inherit\neffort: low\ncontext: fork\nagent: overwatch\nbackground: false\nhooks: {}\npaths: "*.md"\nshell: bash\n---\n' > "$tmp/x.md"
+drop_skill ext ext "$tmp/x.md"
+t [ "$(code_of "$tmp/ext/skills")" -eq 0 ]
+
+# Agents: strict YAML with name and description.
+for f in "$fx"/fail/agents/*.md; do
+  a="agent-$(basename "$f" .md)"; case_from "$a"; cp "$f" "$tmp/$a/agents/"
+done
+expect_fail agent-no-description 'agents/no-description.md: missing description'
+expect_fail agent-bad-yaml 'agents/bad-yaml.md'
+
+# --- Factory conventions (Special Ops skills) -------------------------------------------
+# skill <case> <name> <body>: a special-ops skill in a fresh copy of the passing repo.
+skill() {
+  [[ -d "$tmp/$1" ]] || { case_from "$1"; printf 'x\n' > "$tmp/$1/playbook/patterns/agent-comms.md"; printf 'x\n' > "$tmp/$1/playbook/patterns/review-categories.md"; }
+  mkdir -p "$tmp/$1/skills/$2"; printf -- '---\nname: %s\ndescription: d\n%s\n' "$2" "$3" > "$tmp/$1/skills/$2/SKILL.md"
+}
+ok_write=$'metadata:\n  team: special-ops\n  linear: write\n---\nRun kill-switch.sh check. Follow ~/Builder/playbook/patterns/agent-comms.md.'
+ok_read=$'metadata:\n  team: special-ops\n  linear: read\n---\nRun kill-switch.sh check.'
+other=$'---\nNot special ops; no rules apply.'
 
 skill good a "$ok_write"; skill good b "$ok_read"; skill good c "$other"
-t [ "$(code_of "$tmp/good")" -eq 0 ]
+t [ "$(code_of "$tmp/good/skills")" -eq 0 ]
 
 skill nocomms a "${ok_write/Follow ~\/Builder\/playbook\/patterns\/agent-comms.md./}"
-t [ "$(code_of "$tmp/nocomms")" -eq 1 ]          # writes to Linear without the protocol
+t [ "$(code_of "$tmp/nocomms/skills")" -eq 1 ]               # writes to Linear without the protocol
 
-skill nolinear a $'---\nname: a\nmetadata:\n  team: special-ops\n---\nRun kill-switch.sh check.'
-t [ "$(code_of "$tmp/nolinear")" -eq 1 ]         # must declare linear: read|write|none
+skill nolinear a $'metadata:\n  team: special-ops\n---\nRun kill-switch.sh check.'
+t [ "$(code_of "$tmp/nolinear/skills")" -eq 1 ]              # must declare linear: read|write|none
 
-skill badvalue a $'---\nname: a\nmetadata:\n  team: special-ops\n  linear: sometimes\n---\nRun kill-switch.sh check.'
-t [ "$(code_of "$tmp/badvalue")" -eq 1 ]
+skill badvalue a $'metadata:\n  team: special-ops\n  linear: sometimes\n---\nRun kill-switch.sh check.'
+t [ "$(code_of "$tmp/badvalue/skills")" -eq 1 ]
 
-sentinel_ok="$ok_write"$'\nTag every finding from ~/Builder/playbook/patterns/review-categories.md.'
-skill sentinelok sentinel "$sentinel_ok"
-t [ "$(code_of "$tmp/sentinelok")" -eq 0 ]
+skill sentinelok sentinel "$ok_write"$'\nTag every finding from ~/Builder/playbook/patterns/review-categories.md.'
+t [ "$(code_of "$tmp/sentinelok/skills")" -eq 0 ]
 skill nocats sentinel "$ok_write"
-t [ "$(code_of "$tmp/nocats")" -eq 1 ]           # Sentinel must tag findings from review-categories.md
+t [ "$(code_of "$tmp/nocats/skills")" -eq 1 ]                # Sentinel must tag findings from review-categories.md
 
 skill oldkey a "${ok_write/  linear: write/  linear: write
   call-sign: a}"
-t [ "$(code_of "$tmp/oldkey")" -eq 1 ]           # metadata key is agent-name:, not call-sign:
+t [ "$(code_of "$tmp/oldkey/skills")" -eq 1 ]                # metadata key is agent-name:, not call-sign:
 skill newkey a "${ok_write/  linear: write/  linear: write
   agent-name: a}"
-t [ "$(code_of "$tmp/newkey")" -eq 0 ]
+t [ "$(code_of "$tmp/newkey/skills")" -eq 0 ]
 
-t [ "$(code_of "$tmp/missing")" -eq 2 ]          # no such directory
-# The real skills pass.
+t [ "$(code_of "$tmp/missing")" -eq 2 ]                      # no such directory
+# The real skills and agents pass.
 t [ "$(code_of "$here/skills")" -eq 0 ]
 
 echo "lint-skills: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
