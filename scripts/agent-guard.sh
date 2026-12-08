@@ -16,7 +16,9 @@
 # or name agent-app.pem) or agent-token (the script that reads the key and prints a live token) in a
 # command, so no role can run or capture agent-token.sh directly. breach-push.sh / breach-pr.sh call it
 # in a child process the hook never sees, so they still work. (Reading the script is still possible
-# with the Read tool; the hook only checks Bash.) Breacher may not run raw `gh pr create` (breach-pr.sh only),
+# with the Read tool; the hook only checks Bash.) This is a text match (wildcards or quotes can dodge it),
+# so agent-token.sh also refuses any caller but breach-push.sh / breach-pr.sh beside it (OPS-100).
+# Only breacher may name breach-push.sh or breach-pr.sh (OPS-100). Breacher may not run raw `gh pr create` (breach-pr.sh only),
 # `gh auth` (the Commander's login), or print a token: printenv, env, export/declare -p, any
 # $GH_TOKEN / $GITHUB_TOKEN / $FACTORY_AGENT_TOKEN reference, or `security find-*-password`.
 set -euo pipefail
@@ -70,6 +72,14 @@ gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
+# Breacher's ship scripts (breach-push.sh, breach-pr.sh; not breach-prepare.sh): every other role is blocked (OPS-100).
+BREACH_SHIP='breach-(push|pr)([^e]|$)'
+# Spoofs of the token script's caller check (OPS-100): a fake argv0 (exec -a, also split as exec -l -a) and
+# start-up variables that run or trace caller code inside a real ship script (BASH_ENV, ENV, SHELLOPTS,
+# BASHOPTS, PS4, BASH_XTRACEFD) or load a library into bash (LD_*, DYLD_*). Read-only roles never need them.
+spoof_rules=("${B}exec(${S}+-[[:alnum:]]+)*${S}+-[[:alnum:]]*a"
+             "BASH_ENV|SHELLOPTS|BASHOPTS|BASH_XTRACEFD|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_"
+             "(^|[^[:alnum:]_])ENV=" "(^|[^[:alnum:]_])PS4([^[:alnum:]_]|$)")
 key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem" "agent-token")
 logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
             "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
@@ -80,20 +90,21 @@ case "$role" in
                    "$(word 'printenv|env')" "${B}(export|declare|typeset)${S}+-p" "\\\$\\{?(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|FACTORY_AGENT_TOKEN)"
                    "${B}security${S}[^;&|]*find-(generic|internet)-password") ;;
   sentinel) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
-                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create)')" "$(gh_sub 'api|repo')" "breach-push") ;;
+                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create)')" "$(gh_sub 'api|repo')" "$BREACH_SHIP") ;;
   # Sentinel Teams report to Sentinel only: no PR review or comment, no issue writes.
   sentinel-team) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
-                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue')" "breach-push") ;;
+                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue')" "$BREACH_SHIP") ;;
   recon)    rules=("$(git_sub 'push|commit|checkout|reset|clean')" "$(gh_sub 'pr|api|repo')"
-                   "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "breach-push") ;;
+                   "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "$BREACH_SHIP") ;;
   # Read-only on code and git: Overwatch reports, Planner plans. gh pr list/view and git log stay allowed.
   overwatch|planner)
             rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge|tag')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue|release')"
-                   "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "breach-push") ;;
+                   "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "$BREACH_SHIP") ;;
   *) block "unknown role" ;;
 esac
 
+[ "$role" = "breacher" ] || rules+=("${spoof_rules[@]}")
 for r in "${rules[@]}" "${key_rules[@]}" "${logs_rules[@]}"; do
   if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
 done
