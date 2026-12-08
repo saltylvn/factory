@@ -9,8 +9,8 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); 
 skill() { mkdir -p "$tmp/$1/$2"; printf '%s\n' "$3" > "$tmp/$1/$2/SKILL.md"; }
 code_of() { set +e; bash "$lint" "$1" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 
-ok_write=$'---\nname: a\nmetadata:\n  team: special-ops\n  linear: write\n---\nRun stand-down.sh check. Follow ~/Builder/playbook/patterns/agent-comms.md.'
-ok_read=$'---\nname: b\nmetadata:\n  team: special-ops\n  linear: read\n---\nRun stand-down.sh check.'
+ok_write=$'---\nname: a\nmetadata:\n  team: special-ops\n  linear: write\n---\nRun kill-switch.sh check. Follow ~/Builder/playbook/patterns/agent-comms.md.'
+ok_read=$'---\nname: b\nmetadata:\n  team: special-ops\n  linear: read\n---\nRun kill-switch.sh check.'
 other=$'---\nname: c\n---\nNot special ops; no rules apply.'
 
 skill good a "$ok_write"; skill good b "$ok_read"; skill good c "$other"
@@ -19,10 +19,10 @@ t [ "$(code_of "$tmp/good")" -eq 0 ]
 skill nocomms a "${ok_write/Follow ~\/Builder\/playbook\/patterns\/agent-comms.md./}"
 t [ "$(code_of "$tmp/nocomms")" -eq 1 ]          # writes to Linear without the protocol
 
-skill nolinear a $'---\nname: a\nmetadata:\n  team: special-ops\n---\nRun stand-down.sh check.'
+skill nolinear a $'---\nname: a\nmetadata:\n  team: special-ops\n---\nRun kill-switch.sh check.'
 t [ "$(code_of "$tmp/nolinear")" -eq 1 ]         # must declare linear: read|write|none
 
-skill badvalue a $'---\nname: a\nmetadata:\n  team: special-ops\n  linear: sometimes\n---\nRun stand-down.sh check.'
+skill badvalue a $'---\nname: a\nmetadata:\n  team: special-ops\n  linear: sometimes\n---\nRun kill-switch.sh check.'
 t [ "$(code_of "$tmp/badvalue")" -eq 1 ]
 
 sentinel_ok="$ok_write"$'\nTag every finding from ~/Builder/playbook/patterns/review-categories.md.'

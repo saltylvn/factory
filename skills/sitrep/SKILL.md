@@ -15,4 +15,4 @@ metadata:
 
 `/sitrep` is now `/status-report`. This alias stays for one release, then is removed.
 
-Follow `~/Builder/skills/status-report/SKILL.md` exactly, every step, starting with its kill switch check (`bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`). Use the scripts in `~/Builder/skills/status-report/scripts/`. The report is the same as `/status-report`'s.
+Follow `~/Builder/skills/status-report/SKILL.md` exactly, every step, starting with its kill switch check (`bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`). Use the scripts in `~/Builder/skills/status-report/scripts/`. The report is the same as `/status-report`'s.

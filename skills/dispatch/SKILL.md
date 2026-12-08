@@ -16,7 +16,7 @@ You run the dispatch for **Overwatch**. Routing is decided by `route.sh`, never 
 On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comment with `[Overwatch]`, and escalate only by moving the ticket to **Needs Commander** with the comment format there.
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 1b: daily budget
 The budget counts runs in the local log **and** on the Linear log issue, and uses the higher count, so a lost or truncated `logs/dispatch.log` can never raise it.
@@ -67,6 +67,21 @@ It prints `{"actions": [...], "deferred": [...], "blocked": [...]}`, already cap
 | `escalate` | Move the ticket to **Needs Commander** and comment `[Overwatch] Needs Commander: Sentinel round 3/3 without approval on <PR url>` with options 1. read the findings and decide (recommended) 2. accept as is 3. re-scope. |
 
 One agent at a time. Record each outcome (`ok` or the agent's one-line failure). Never retry an action in the same run.
+
+## Step 4b: same-run review handoff (at most once per run)
+Only if at least one `build` or `fix` finished `ok` in Step 4; otherwise go to Step 5.
+1. Take a second snapshot (Step 2 rules) of **only** those missions.
+2. Route it once with the **same** `ROUTE_MAX_*` as Step 3, plus every action Step 4 ran (ok or failed) as `<mission>:<action>`:
+   ```bash
+   ROUTE_MAX_BREACHER=<run_breacher> ROUTE_MAX_ACTIONS=<run_actions> ROUTE_EXCLUDE=OPS-1:build,OPS-2:fix ROUTE_ONLY=review \
+     bash ~/Builder/skills/dispatch/scripts/route.sh <<'BOARD_JSON'
+   {"missions": [...]}
+   BOARD_JSON
+   ```
+   `route.sh` drops the excluded actions (never acted on twice) and subtracts them from the caps, so this pass only gets what is left; `ROUTE_ONLY=review` drops everything but reviews. Do not subtract by hand.
+3. Carry out the `review` actions it prints (Step 4 table). CI still `pending` routes nothing: no waiting, no third pass; the next run picks it up.
+
+Both passes share one run: Step 5 logs every action from both in the single `budget.sh log` line, with deferred = Step 3's count plus this pass's.
 
 ## Step 5: log
 Exactly one line per run, written by the script (never by hand). It appends the line to the local log and prints it:

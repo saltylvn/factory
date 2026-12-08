@@ -19,7 +19,7 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comm
 Input: `$ARGUMENTS` (first word: Linear project, e.g. `Factory`, `scope`; the rest: the idea).
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: understand
 - Confirm the project exists in `~/Builder/ops/projects.tsv` (column 1). If not, ask which project.
@@ -36,6 +36,7 @@ Create a Linear **document** on the project titled `Design doc: <idea>` with:
 3. **Concept**: the approach, named pattern if any; 1–2 alternatives with the trade-off in a line.
 4. **Not doing**.
 5. **Risks and guardrails**: security, data (no client or personal data to free-tier models), cost, reversibility.
+   For any LLM feature, the model is only one choice: say what the plan does (or doesn't need) for each layer: context engineering, embeddings, RAG, tool calling, MCP, agents; and for guardrails, evaluations and observability, which ship from the first ticket, not later.
 6. **Tickets**: the list from Step 5, in order.
 
 ## Step 5: tickets

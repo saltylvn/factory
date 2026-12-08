@@ -25,4 +25,11 @@ t [ "$(grep -c '(linked)' <<<"$second" || true)" -eq 0 ]
 t grep -qE '^  ok +status-report$' <<<"$second"
 t grep -qE '^  ok +sitrep$' <<<"$second"
 
+# kill-switch and its stand-down alias are linked, and the alias resolves through the links.
+for s in kill-switch stand-down; do
+  t [ "$(readlink "$skills/$s")" = "$here/skills/$s" ]
+  t grep -qE "^  ok +$s\$" <<<"$second"
+done
+t [ -f "$skills/stand-down/../kill-switch/scripts/kill-switch.sh" ]
+
 echo "bootstrap: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

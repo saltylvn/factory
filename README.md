@@ -12,7 +12,7 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 
 | Agent name | Role | What it does | Command | Never does | Status | Color |
 |---|---|---|---|---|---|---|
-| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs, owns anything outward-facing | — | — | — | green `#629c5b` |
+| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs, owns anything outward-facing | `/approve OPS-N` or `/approve all` | — | — | green `#629c5b` |
 | **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **status report**, flags what needs me | `/sitrep`, `/stand-down`, `/dispatch` | Code, merge, contact anyone | Live | black `#1d1d1d` |
 | **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (Linear issues) | `/plan <project> <idea>` | Write code, move tickets to Todo | Live | yellow `#ffac00` |
 | **Breacher** | Builder | Takes one approved ticket → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` tickets, merge | Live | blue `#78afd7` |
@@ -82,7 +82,7 @@ flowchart TB
 | Design | design doc | OPORD |
 | Planning | ticket | mission |
 | Planning | backlog | ops board |
-| Planning | approval | green light |
+| Planning | human approval | green light |
 | Operate | status report | sitrep |
 | Operate | ops dashboard | mission control |
 | Operate | kill switch | stand down |

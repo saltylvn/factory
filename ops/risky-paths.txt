@@ -1,0 +1,112 @@
+# Risky-change list: a PR that touches any path below is risky and never auto-merges.
+# Read by skills/dispatch/scripts/risk-check.sh (the only judge of risk; no agent decides it).
+#
+# Format: one glob per line; blank lines and lines starting with # are ignored.
+#   - A glob with no "/" matches the file name at any depth (like .gitignore): "package.json".
+#   - A glob with "/" matches the whole repo-relative path; "*" also crosses "/": ".github/*".
+#   - "#@ <category>" starts a category. Only "deps" is special: the prototype lane may pass
+#     dependency files when every added package is in toolbox/registry.md.
+# Order matters only for the REASON line: the first matching glob is reported.
+#
+# Label rule (not a path, so not checked here): a mission or PR labelled `customer-facing`
+# is always risky. Enforced by the merge gate (Modes step 4, merge-gate.sh).
+
+#@ list
+# This list itself: weakening it must go through the Commander.
+ops/risky-paths.txt
+
+#@ rails
+# Factory safety rails: guards, checks, dispatch caps, stand-down, agent permissions.
+scripts/agent-guard.sh
+scripts/check.sh
+scripts/lint-skills.sh
+scripts/bootstrap.sh
+skills/stand-down/*
+skills/dispatch/*
+skills/breach/scripts/*
+skills/sentinel/scripts/*
+skills/*/SKILL.md
+agents/*.md
+ops/projects.tsv
+ops/sprint.env
+# The prototype lane's dependency allowlist: adding a tool is a Commander decision.
+toolbox/registry.md
+CLAUDE.md
+AGENTS.md
+.claude/*
+*/.claude/*
+.mcp.json
+
+#@ ci
+# CI and deploy.
+.github/*
+*/.github/*
+.gitlab-ci.yml
+Makefile
+Dockerfile
+*.Dockerfile
+docker-compose*.yml
+docker-compose*.yaml
+compose*.yml
+compose*.yaml
+vercel.json
+vercel.ts
+netlify.toml
+amplify.yml
+fly.toml
+wrangler.toml
+wrangler.jsonc
+render.yaml
+Procfile
+inngest.config.*
+
+#@ deps
+# Dependency manifests and lockfiles.
+package.json
+package-lock.json
+npm-shrinkwrap.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+yarn.lock
+bun.lock
+bun.lockb
+.npmrc
+.yarnrc.yml
+requirements*.txt
+pyproject.toml
+uv.lock
+poetry.lock
+Pipfile
+Pipfile.lock
+go.mod
+go.sum
+Cargo.toml
+Cargo.lock
+Gemfile
+Gemfile.lock
+
+#@ secrets
+# Env files and key material.
+.env*
+*.pem
+*.key
+
+#@ auth
+# Authentication and request gating.
+auth.*
+auth/*
+*/auth/*
+middleware.*
+proxy.ts
+
+#@ migrations
+# Schema and data migrations.
+migrations/*
+*/migrations/*
+drizzle/*
+*/drizzle/*
+drizzle.config.*
+alembic/*
+*/alembic/*
+schema.prisma
+*.sql
