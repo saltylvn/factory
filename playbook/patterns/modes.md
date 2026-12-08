@@ -51,3 +51,13 @@ Each override prints a one-line note on stderr. Changing a locked rule is a Comm
 
 ## Seed document
 The seed "Factory settings" doc holds the block above (mode guarded; factory and war-room guarded). Linear: [Factory settings](https://linear.app/saltylvn/document/factory-settings-98355a6462a6) (Factory project → Documents).
+
+## Steering the order (OPS-105)
+Dispatch works the board in a fixed order, computed by `route.sh` (never agent judgment), before the per-run caps cut the rest:
+1. Repos set to `off` get nothing.
+2. **Project priority** in Linear: Urgent, High, Medium, Low, then No priority.
+3. **Ticket due date**: nearest first; no due date last.
+4. **Ticket priority**: Urgent → No priority.
+5. Ties: in-flight work first (escalate, intel, review, fix, build), then the oldest ticket.
+
+To steer the team, set the project's priority and the tickets' due dates (and priority) in Linear; Linear is the one place to set them. Each logged action carries its key (`:ord=p2.d20261210.t1`, `-` = not set) in `logs/dispatch.log`, so the order can be audited.

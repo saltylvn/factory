@@ -8,7 +8,7 @@
 #                                    log never raises the budget. drift=yes when the two disagree.
 #                                    Missing or invalid stdin -> exit 2 (no Linear, no dispatch).
 #                                    exit 4 when no actions are left today (stop; escalate once)
-#   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->] ...]
+#   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->][:ord=<key>] ...]
 #                                 -> appends this run's line and prints it; a malformed item or metric -> exit 2
 #   budget.sh escalated           -> records that today's cap was escalated (once per day)
 #   budget.sh issue               -> prints the Linear log issue id (DISPATCH_LOG_ISSUE in ops/dispatch.env)

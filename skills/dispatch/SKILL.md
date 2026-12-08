@@ -49,6 +49,7 @@ It prints `run_breacher`, `run_actions` (this run's caps, from the daily limits:
 
 ## Step 2: snapshot (read-only)
 1. `list_issues` for team `1efec575-6135-407b-8d49-464ddfd09230` (the team ID: its key, now OPS, can be renamed) in **Todo**, **In Progress** and **In Review**, only in projects listed in `~/Builder/ops/projects.tsv`. Record `id`, `state` (status name), `labels` (names) and `project` (the project name; required on every mission, route.sh exits 2 without it) exactly as Linear returns them. Do not copy comments: routing never reads them (`"comments": []`).
+   For the priority order, also record each ticket's `priority` and `dueDate` exactly as `list_issues` returns them, and `projectPriority`: the `priority` of its project from one `list_projects` call per run. A value Linear does not return → leave the field out (it sorts last; route.sh never fails on these).
    For each **Todo** ticket, set `blockedBy` (required: route.sh rejects a Todo ticket without it): `get_issue` with `includeRelations`, then `get_issue` each `blockedBy` issue and keep the ids whose status is not **Done** or **Canceled**. No blockers → `"blockedBy": []`.
 2. For each **In Review** ticket, find its PR on the project's `github_repo` and build `pr` with `gh` + `jq` (never by hand):
    ```bash
@@ -66,9 +67,11 @@ It prints `run_breacher`, `run_actions` (this run's caps, from the daily limits:
 ## Step 3: route
 ```bash
 ROUTE_MAX_BREACHER=<run_breacher> ROUTE_MAX_ACTIONS=<run_actions> bash ~/Builder/skills/dispatch/scripts/route.sh <<'BOARD_JSON'
-{"missions": [{"id": "OPS-1", "state": "Todo", "labels": ["agent-ok"], "comments": [], "blockedBy": [], "project": "Factory", "pr": null}]}
+{"missions": [{"id": "OPS-1", "state": "Todo", "labels": ["agent-ok"], "comments": [], "blockedBy": [], "project": "Factory", "projectPriority": 2, "dueDate": "2026-12-10", "priority": {"value": 1, "name": "Urgent"}, "pr": null}]}
 BOARD_JSON
 ```
+**Priority order (OPS-105):** route.sh sorts every action before the caps, so caps cut the lowest-priority work: project priority (Urgent → Low → No priority), nearest due date (none last), ticket priority (Urgent → No priority), the action rank (escalate, intel, review, fix, build), then oldest ticket (lowest number). Each action carries its `order` key (`p2.d20261210.t1`; `-` = missing). The Commander steers by setting project priority and due dates in Linear (`playbook/patterns/modes.md`); never reorder by hand.
+
 It prints `{"actions": [...], "deferred": [...], "blocked": [...]}`, already capped (at most 2 Breacher and 5 total per run (3 Breacher in Express; 4 and 8 in a sprint), lower when the daily budget is nearly spent). Missions in a repo set to `off` are dropped: no action, not deferred. A review is three actions in order: `team-alpha` and `team-bravo` `check`, then `sentinel` `review`; it runs whole or is deferred whole. No actions → log the empty run (Step 5) and stop: nothing else to do. Exit 3 → kill switch on, stop. Exit 2 → your snapshot is malformed: fix it once, else stop and report.
 
 ## Step 4: act, in the printed order
@@ -108,9 +111,9 @@ An `escalate` action has `dur` from the Linear calls and `tok=-:fix=-:round=-`. 
 ## Step 5: log
 Exactly one line per run, written by the script (never by hand). It appends the line to the local log and prints it:
 ```bash
-line=$(bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=- OPS-2:sentinel:review:failed:dur=95:tok=-:fix=-:round=2)
+line=$(bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=-:ord=p2.d20261210.t1 OPS-2:sentinel:review:failed:dur=95:tok=-:fix=-:round=2:ord=p-.d-.t-)
 ```
-Each item is `<ticket>:<agent>:<action>:<ok|failed>:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->` (the metrics from Step 4), e.g. `OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=-`; a Team is `OPS-N:team-alpha:check:ok:dur=<s>:tok=<n|->:fix=-:round=-`. Old items without the metrics suffix stay valid; a malformed metric exits 2. These lines are the daily budget (each Team run is one action), so log every action that ran. `bash ~/Builder/skills/dispatch/scripts/metrics.sh summary [days]` summarises them per agent and action (Teams as `team-alpha check`, `team-bravo check`).
+Each item is `<ticket>:<agent>:<action>:<ok|failed>:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->:ord=<order>` (the metrics from Step 4, then the action's `order` from route.sh, for audit), e.g. `OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=-:ord=p2.d20261210.t1`; a Team is `OPS-N:team-alpha:check:ok:dur=<s>:tok=<n|->:fix=-:round=-`. Old items without the metrics or `ord` suffix stay valid; a malformed metric exits 2. These lines are the daily budget (each Team run is one action), so log every action that ran. `bash ~/Builder/skills/dispatch/scripts/metrics.sh summary [days]` summarises them per agent and action (Teams as `team-alpha check`, `team-bravo check`).
 
 Then mirror it: `save_comment` on the log issue (`budget.sh issue`) with body exactly `[Overwatch] Dispatch run <line>` (the printed line, unchanged). If the post fails, say so in the run summary (`Linear mirror failed: <error>`); never retry by hand-editing the line and never skip reporting it.
 
