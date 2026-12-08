@@ -31,7 +31,18 @@ Move the ticket to **Needs Commander** and post one comment in this format:
 Options:
 1. <option> (recommended): <why, one line>
 2. <option>: <trade-off, one line>
+Suggested reason: <slug>
 ```
+
+The last line names why the Commander is needed, one slug from `playbook/patterns/accountability.md`. Default by escalation kind (use another slug only when it fits better, e.g. `missing-context`):
+
+| Escalation kind | Suggested reason |
+|---|---|
+| Approval, Merge, Outward or risky | `deliberate-approval` |
+| Scope question | `ambiguous-scope` |
+| Stalemate | `failed-verification` |
+
+The Commander overrides it only when he disagrees, with `/reason` (a `[Commander] Reason:` line).
 
 The Commander answers with a comment ("1", "approve") or a status move. Agents pick it up on their next run and never act on the escalated point before that.
 
