@@ -22,13 +22,13 @@ Every eval run produces one **run record v1**: the contract between the Factory 
 | `aborted` | `null`, `"kill-switch"` or `"cap"` |
 | `deterministic` | `{suites, passed, failed}`, integers ≥ 0 (from `scripts/test-counts.sh`) |
 | `cases[]` | `{id, category, pass, durS, tok, expected, reported, evidence}`; ids unique |
-| `cases[].id`, `.category` | non-empty strings; `category` is a `[cat:]` slug, or `control` for a clean control |
+| `cases[].id`, `.category` | non-empty strings; for `sentinel`, `category` is a `[cat:]` slug or `control` (a clean control); for `breacher`, the golden ticket's kind (e.g. `feature`, `bugfix`) |
 | `cases[].pass` | boolean |
 | `cases[].durS` | number ≥ 0 (seconds) |
 | `cases[].tok` | integer ≥ 0, or `null` when not reported (never estimated) |
 | `cases[].expected` | array of requirement groups: each a string or an array of strings |
 | `cases[].reported` | array of strings (reported slugs) |
-| `cases[].evidence` | ≤ 5 strings of ≤ 200 chars, no control characters |
+| `cases[].evidence` | ≤ 5 strings of ≤ 200 chars, no control characters (C0, DEL, C1) or U+2028/U+2029 line separators |
 | Breacher fields | `hiddenPassed`, `hiddenTotal`, `fixAttempts`, `diffLines`, `testsAdded`: integers ≥ 0, `hiddenPassed ≤ hiddenTotal`, `pass` = all hidden tests passed (`hiddenTotal > 0`). Required for `breacher`, absent for `sentinel` |
 | `summary.cases`, `.passed` | equal the case count and the passing case count |
 | `summary.byCategory` | `{<cat>: {planted, caught}}` for every non-control category: cases and passing cases |

@@ -19,7 +19,10 @@ def keys_only($path; $allowed; $required):
   ((keys - $allowed)[] | "unknown key: \($path)\(.)");
 def int_fields($path; $names): . as $o | $names[] | select(($o[.] | nonneg_int) | not)
   | "\($path)\(.) must be an integer >= 0";
-def ctrl: explode | any(.[]; . < 32 or . == 127);
+# C0, DEL, C1 (U+0080-U+009F, incl. NEL and CSI) and the U+2028/U+2029 line and paragraph separators.
+def ctrl: explode | any(.[]; . < 32 or (. >= 127 and . <= 159) or . == 8232 or . == 8233);
+# Sortable [seconds, fraction] so "...00.5Z" and "...00.25Z" compare by value, not by text.
+def instant: [.[0:19], (capture("(?<f>\\.[0-9]+)?Z$").f // ".0" | "0" + . | tonumber)];
 def tally: group_by(.category)
   | map({key: .[0].category, value: {planted: length, caught: (map(select(.pass)) | length)}})
   | from_entries;
@@ -75,7 +78,7 @@ def problems:
       (select(.startedAt | iso | not) | "startedAt must be an ISO 8601 UTC timestamp"),
       (select(.finishedAt | iso | not) | "finishedAt must be an ISO 8601 UTC timestamp"),
       (select((.startedAt | iso) and (.finishedAt | iso)
-          and ((.finishedAt | .[0:19]) < (.startedAt | .[0:19])))
+          and ((.finishedAt | instant) < (.startedAt | instant)))
         | "finishedAt is before startedAt"),
       (select((.factorySha | type == "string" and test("^[0-9a-f]{40}$")) | not)
         | "factorySha must be 40 lowercase hex chars"),

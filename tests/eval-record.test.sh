@@ -70,6 +70,10 @@ test_timestamps() {
   t S '.finishedAt = "2026-13-14T07:00:00Z"' 'finishedAt must be an ISO 8601 UTC timestamp'
   t S '.finishedAt = "2026-12-14T06:59:59Z"' 'finishedAt is before startedAt'
   t [ "$(v "$(jq -c '.finishedAt = "2026-12-14T07:06:40.250Z"' <<<"$sentinel")")" = "0|" ]
+  t S '.startedAt = "2026-12-14T07:00:00.900Z" | .finishedAt = "2026-12-14T07:00:00.100Z"' 'finishedAt is before startedAt'
+  t S '.startedAt = "2026-12-14T07:00:00.5Z" | .finishedAt = "2026-12-14T07:00:00.25Z"' 'finishedAt is before startedAt'
+  t [ "$(v "$(jq -c '.startedAt = "2026-12-14T07:00:00.25Z" | .finishedAt = "2026-12-14T07:00:00.5Z"' <<<"$sentinel")")" = "0|" ]
+  t [ "$(v "$(jq -c '.startedAt = "2026-12-14T07:00:00.1Z" | .finishedAt = "2026-12-14T07:00:00Z"' <<<"$sentinel")")" != "0|" ]
 }
 test_sha() {
   t S '.factorySha = "068fd8a"' 'factorySha must be 40 lowercase hex chars'
@@ -89,6 +93,12 @@ test_evidence() {
   t [ "$(v "$(jq -c ".cases[0].evidence = [\"$(printf 'x%.0s' {1..200})\"]" <<<"$sentinel")")" = "0|" ]
   t S '.cases[0].evidence = ["a\u001b[31mred"]' 'cases[0].evidence[0] has a control character'
   t S '.cases[0].evidence = ["two\nlines"]' 'cases[0].evidence[0] has a control character'
+  t S '.cases[0].evidence = ["a\u0085b"]' 'cases[0].evidence[0] has a control character'
+  t S '.cases[0].evidence = ["a\u009b31mred"]' 'cases[0].evidence[0] has a control character'
+  t S '.cases[0].evidence = ["a\u007fb"]' 'cases[0].evidence[0] has a control character'
+  t S '.cases[0].evidence = ["a\u2028b"]' 'cases[0].evidence[0] has a control character'
+  t S '.cases[0].evidence = ["a\u2029b"]' 'cases[0].evidence[0] has a control character'
+  t [ "$(v "$(jq -c '.cases[0].evidence = ["caf\u00e9 \u00a0ok"]' <<<"$sentinel")")" = "0|" ]
   t S '.cases[0].evidence = [3]' 'cases[0].evidence[0] must be a string'
 }
 test_breacher_fields() {
@@ -146,6 +156,19 @@ test_counts_crash_after_green_line() {
   printf '#!/usr/bin/env bash\necho "delta: 4 passed, 0 failed"\nexit 3\n' >"$d/delta.test.sh"
   local out; out="$(TEST_COUNTS_DIR="$d" bash "$tc" 2>/dev/null)"
   t [ "$(jq -c '.bySuite.delta' <<<"$out")" = '{"passed":4,"failed":1}' ]
+}
+test_counts_hung_suite() {
+  local d="$tmp/hung"; mkdir -p "$d"
+  printf '#!/usr/bin/env bash\necho "echo: 2 passed, 0 failed"\n' >"$d/echo.test.sh"
+  printf '#!/usr/bin/env bash\nsleep 5\necho "hang: 1 passed, 0 failed"\n' >"$d/hang.test.sh"
+  local out; out="$(TEST_COUNTS_DIR="$d" TEST_COUNTS_TIMEOUT=1 bash "$tc" 2>"$tmp/hung.err")"
+  t [ "$(jq -c '[.suites, .passed, .failed, .bySuite.hang]' <<<"$out")" = '[2,2,1,{"passed":0,"failed":1}]' ]
+  t grep -q 'hang.test.sh: timed out after 1s' "$tmp/hung.err"
+}
+test_counts_bad_timeout() {
+  local d; d="$(stubs bt)"
+  set +e; TEST_COUNTS_DIR="$d" TEST_COUNTS_TIMEOUT=0 bash "$tc" >/dev/null 2>&1; local c=$?; set -e
+  t [ "$c" -eq 2 ]
 }
 test_counts_empty_dir() {
   mkdir -p "$tmp/empty"
