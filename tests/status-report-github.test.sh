@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests for skills/sitrep/scripts/sitrep-github.sh with a stubbed gh. Usage: bash tests/sitrep-github.test.sh
+# Tests for skills/status-report/scripts/status-report-github.sh with a stubbed gh. Usage: bash tests/status-report-github.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-script="$here/skills/sitrep/scripts/sitrep-github.sh"
+script="$here/skills/status-report/scripts/status-report-github.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
@@ -40,4 +40,4 @@ t has "open PRs: 5 · CI failing: 2 · repos unavailable: 1"
 # read-only: every gh call is a "pr list"
 t [ "$(grep -vc '^pr list ' "$STUB_LOG" || true)" -eq 0 ]
 set +e; bash "$script" "$tmp/missing.txt" >/dev/null 2>&1; t [ $? -eq 2 ]; set -e
-echo "sitrep-github: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
+echo "status-report-github: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

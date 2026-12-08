@@ -12,8 +12,9 @@ die() { echo "metrics.sh: $*" >&2; exit 2; }
 log="${DISPATCH_LOG:-$HOME/Builder/logs/dispatch.log}"
 now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
 TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$'
-# Same item rule as budget.sh.
-ITEM='^[A-Z]+-[0-9]+:(breacher|sentinel|recon|none):(build|fix|review|intel|escalate):(ok|failed)(:dur=[0-9]+:tok=([0-9]+|-):fix=([0-9]+|-):round=([0-9]+|-))?$'
+# Same item rule as budget.sh (one shared file).
+# shellcheck source=item-rule.sh
+source "$(dirname "$0")/item-rule.sh"
 [[ "$now" =~ $TS ]] || die "DISPATCH_NOW must be ISO with offset"
 
 [ "${1:-}" = summary ] || die "usage: metrics.sh summary [days]"
@@ -24,7 +25,7 @@ since="$(jq -nr --arg d "${now:0:10}" --argjson n "$days" '($d + "T00:00:00Z" | 
 empty="metrics: no actions in the last $days days"
 [ -f "$log" ] || { echo "$empty"; exit 0; }
 
-# Portable awk (mawk/bwk): no asort, no length(array).
+# Portable awk (mawk/bwk): no asort, no length(array). TS/ITEM use ERE intervals ({4}); very old mawk lacks them.
 out="$(awk -F'\t' -v since="$since" -v ts="$TS" -v item="$ITEM" '
   function fmt(x,  s) { s = sprintf("%.1f", x); sub(/\.0$/, "", s); return s }
   $0 == "" { next }

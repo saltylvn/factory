@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Breacher's only way to push: the current feature branch, no force, clean tree, never the default branch.
 # Usage: breach-push.sh <worktree>
-# Exit: 2 bad input · 3 stand down · 6 protected or detached branch · 7 uncommitted changes
+# Exit: 2 bad input · 3 kill switch on · 6 protected or detached branch · 7 uncommitted changes
 set -euo pipefail
 
 root="${FACTORY_ROOT:-$HOME/Builder}"
 wt="${1:-}"; [[ -d "$wt" ]] || { echo "usage: breach-push.sh <worktree>" >&2; exit 2; }
 
-bash "$root/skills/stand-down/scripts/stand-down.sh" check || exit 3
+bash "$root/skills/kill-switch/scripts/kill-switch.sh" check || exit 3
 
 branch="$(git -C "$wt" branch --show-current)"
 [[ -n "$branch" ]] || { echo "detached HEAD: refusing to push" >&2; exit 6; }

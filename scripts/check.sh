@@ -24,11 +24,12 @@ if git grep -nIE '(AIza[0-9A-Za-z_-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9]{20
   echo "  possible secret above"; fail=1
 fi
 
-echo "4. Special Ops skills check stand-down first"
+echo "4. Special Ops skills check the kill switch first"
 for f in skills/*/SKILL.md; do
   grep -q '^  team: special-ops' "$f" || continue
-  grep -q 'exempt-from-stand-down-check: "true"' "$f" && continue
-  grep -q 'stand-down.sh check' "$f" || { echo "  missing stand-down check: $f"; fail=1; }
+  # The old marker is still accepted during the /stand-down alias release.
+  grep -qE 'exempt-from-(kill-switch|stand-down)-check: "true"' "$f" && continue
+  grep -q 'kill-switch.sh check' "$f" || { echo "  missing kill switch check: $f"; fail=1; }
 done
 
 echo "5. Special Ops skills follow the comms protocol"

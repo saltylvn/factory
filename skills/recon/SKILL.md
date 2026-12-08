@@ -7,7 +7,7 @@ disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*
 metadata:
   team: special-ops
   linear: write
-  call-sign: recon
+  agent-name: recon
 ---
 
 # /recon
@@ -19,7 +19,7 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comm
 Ticket: `$ARGUMENTS`
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: gate
 `get_issue` the ticket: it must carry **needs-intel** and not **human**, in a project listed in `~/Builder/ops/projects.tsv`. Otherwise stop with no changes. The question is the latest comment that asks for research, or the description if none does. Restate it in one line for yourself.

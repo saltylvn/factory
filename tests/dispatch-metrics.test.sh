@@ -45,5 +45,28 @@ test_bad_input_exit_2() { fresh i; line "$D" 1 'OPS-1:breacher:build:ok:dur=x:to
   fresh j; printf 'garbage\n' > "$L"; t [ "$(code summary)" -eq 2 ]
   fresh k; t [ "$(code summary 0)" -eq 2 ]; t [ "$(code summary x)" -eq 2 ]; t [ "$(code nope)" -eq 2 ]; t [ "$(code)" -eq 2 ]; }
 
+test_team_items_old_and_new_formats() { fresh tm
+  line "$D" 3 'OPS-1:team-alpha:check:ok,OPS-1:team-bravo:check:failed,OPS-1:sentinel:review:ok'
+  line "$D" 3 'OPS-2:team-alpha:check:ok:dur=40:tok=900:fix=-:round=-,OPS-2:team-bravo:check:ok:dur=50:tok=-:fix=-:round=-,OPS-2:sentinel:review:ok:dur=60:tok=-:fix=-:round=1'
+  out="$(m summary)"; t [ "$(code summary)" -eq 0 ]
+  t [ "$(sed -n 3p <<<"$out")" = "$(printf 'team-alpha\tcheck\t2\t2\t0\t40\t40\t900\t-\t-')" ]
+  t [ "$(sed -n 4p <<<"$out")" = "$(printf 'team-bravo\tcheck\t2\t1\t1\t50\t50\t-\t-\t-')" ]
+  t [ "$(wc -l <<<"$out" | tr -d ' ')" -eq 4 ]; }
+
+test_bad_team_items_exit_2() { fresh tn; line "$D" 1 'OPS-1:team-charlie:check:ok'; t [ "$(code summary)" -eq 2 ]
+  fresh to; line "$D" 1 'OPS-1:team-alpha:review:ok:dur=1:tok=-:fix=-:round=-'; t [ "$(code summary)" -eq 2 ]; }
+
+# One item rule: metrics.sh and budget.sh must accept exactly the same items.
+test_item_rule_shared_with_budget() { local b="$here/skills/dispatch/scripts/budget.sh" i bc mc
+  for i in OPS-1:team-alpha:check:ok OPS-1:team-bravo:check:failed:dur=3:tok=-:fix=-:round=- OPS-1:breacher:build:ok \
+           OPS-1:recon:intel:ok:dur=1:tok=2:fix=-:round=- OPS-1:team-charlie:check:ok OPS-1:team-alpha:build:ok OPS-1:breacher:check:ok \
+           OPS-1:sentinel:review:ok:dur=1 OPS-1:sentinel:review:ok:dur=1:tok=x:fix=-:round=-; do
+    fresh ir; set +e; DISPATCH_LOG="$L" DISPATCH_NOW="$NOW" DISPATCH_DAILY_BREACHER=6 DISPATCH_DAILY_ACTIONS=20 bash "$b" log 0 "$i" >/dev/null 2>&1; bc=$?; set -e
+    fresh ir; line "$D" 1 "$i"; mc="$(code summary)"
+    t [ "$i:$bc" = "$i:$mc" ]
+  done
+  t grep -q 'item-rule.sh' "$here/skills/dispatch/scripts/budget.sh"; t grep -q 'item-rule.sh' "$ms"
+  t [ "$(grep -c "^ITEM=" "$ms" "$b" | awk -F: '{s += $2} END {print s}')" -eq 0 ]; }
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "dispatch-metrics: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -22,9 +22,9 @@ now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
 read -r cdb cda crb cra mode <<<"$(DISPATCH_NOW="$now" bash "$(dirname "$0")/caps.sh")"
 maxb="${DISPATCH_DAILY_BREACHER:-$cdb}"; maxa="${DISPATCH_DAILY_ACTIONS:-$cda}"
 TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$'
-# Item: <ticket>:<agent>:<action>:<ok|failed>, optionally followed by all four per-run metrics
-# :dur=<s>:tok=<n|->:fix=<n|->:round=<n|-> (OPS-58). Old 4-field items stay valid.
-ITEM='^[A-Z]+-[0-9]+:(breacher|sentinel|recon|none):(build|fix|review|intel|escalate):(ok|failed)(:dur=[0-9]+:tok=([0-9]+|-):fix=([0-9]+|-):round=([0-9]+|-))?$'
+# Item rule (with Team checks and optional metrics) lives in item-rule.sh, shared with metrics.sh.
+# shellcheck source=item-rule.sh
+source "$(dirname "$0")/item-rule.sh"
 [[ "$maxb" =~ ^[0-9]+$ && "$maxa" =~ ^[0-9]+$ ]] || die "daily caps must be integers"
 [[ "$now" =~ $TS ]] || die "DISPATCH_NOW must be ISO with offset"
 today="${now:0:10}"

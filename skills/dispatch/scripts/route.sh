@@ -7,13 +7,23 @@
 #            headAt, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
-# Action: {mission, agent: breacher|sentinel|recon|none, action: build|fix|review|intel|escalate, reason}
+# Action: {mission, agent: breacher|sentinel|team-alpha|team-bravo|recon|none,
+#          action: build|fix|review|check|intel|escalate, reason}
+# A review is three actions, in order: team-alpha check, team-bravo check (read-only Sentinel
+# Teams, run in parallel), then sentinel review (merges their findings into one verdict).
 # Caps: at most 2 breacher actions and 5 actions per run, or the sprint ceiling from caps.sh
 # (ROUTE_MAX_BREACHER/ROUTE_MAX_ACTIONS may lower them); the rest are listed in deferred.
-# Exit 3 = stand down active (routes nothing), 2 = bad input.
+# Each Team run counts as one action; a review that does not fit whole is deferred whole.
+# Second pass in the same run: ROUTE_EXCLUDE=<mission:action,...> lists the actions already taken this
+# run; each one is never routed again and counts against the caps (build/fix as Breacher).
+# ROUTE_ONLY=<action,...> keeps only those actions (others are dropped, not deferred: next run).
+# Exit 3 = kill switch on (routes nothing), 2 = bad input.
 set -euo pipefail
-standdown="${FACTORY_ROOT:-$HOME/Builder}/.stand-down"
-if [ -e "$standdown" ]; then echo '{"actions":[],"deferred":[],"blocked":[]}'; echo "route.sh: stand down active" >&2; exit 3; fi
+# Fail closed: the legacy .stand-down flag counts as on too (alias release).
+froot="${FACTORY_ROOT:-$HOME/Builder}"
+if [ -e "$froot/.kill-switch" ] || [ -e "$froot/.stand-down" ]; then
+  echo '{"actions":[],"deferred":[],"blocked":[]}'; echo "route.sh: kill switch on" >&2; exit 3
+fi
 
 # Per-run caps can only be lowered (the daily budget passes what is left), never raised.
 read -r _ _ capb capall _ <<<"$(bash "$(dirname "$0")/caps.sh")"
@@ -21,7 +31,19 @@ maxb="${ROUTE_MAX_BREACHER:-$capb}"; maxall="${ROUTE_MAX_ACTIONS:-$capall}"
 [[ "$maxb" =~ ^[0-9]+$ && "$maxall" =~ ^[0-9]+$ ]] || { echo "route.sh: ROUTE_MAX_* must be integers" >&2; exit 2; }
 [ "$maxb" -le "$capb" ] || maxb=$capb; [ "$maxall" -le "$capall" ] || maxall=$capall
 
-jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
+ACT='(build|fix|review|check|intel|escalate)'   # check: a Team's part of a review group
+excl="${ROUTE_EXCLUDE:-}"; only="${ROUTE_ONLY:-}"
+[[ -z "$excl" || "$excl" =~ ^[A-Z]+-[0-9]+:$ACT(,[A-Z]+-[0-9]+:$ACT)*$ ]] \
+  || { echo "route.sh: ROUTE_EXCLUDE must be <mission:action,...>" >&2; exit 2; }
+[[ -z "$only" || "$only" =~ ^$ACT(,$ACT)*$ ]] || { echo "route.sh: ROUTE_ONLY must be <action,...>" >&2; exit 2; }
+taken=0; takenb=0
+if [ -n "$excl" ]; then
+  IFS=, read -ra items <<<"$excl"
+  for i in "${items[@]}"; do taken=$((taken+1)); case "${i#*:}" in build|fix) takenb=$((takenb+1)) ;; esac; done
+fi
+maxb=$(( maxb > takenb ? maxb - takenb : 0 )); maxall=$(( maxall > taken ? maxall - taken : 0 ))
+
+jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
              and (.state | type) == "string" and (.labels | type) == "array"
              and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
@@ -32,6 +54,8 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
       | (.body | capture("^\\[Sentinel\\] Round (?<r>[0-9]+)/3 · (?<v>APPROVE|CHANGES|ESCALATE)")) as $m
       | {round: ($m.r | tonumber), verdict: $m.v, at}] | sort_by(.at) | last;
   def act($agent; $action; $reason; $rank): {mission: .id, agent: $agent, action: $action, reason: $reason, rank: $rank, n: num};
+  def review($reason): act("sentinel"; "review"; $reason; 2)
+      | .group = [(.agent = "team-alpha" | .action = "check"), (.agent = "team-bravo" | .action = "check"), .];
   def route:
     if (.state | IN("Todo", "In Progress", "In Review") | not) or has("human") then empty
     else last_sentinel as $s
@@ -39,21 +63,27 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
       elif has("needs-intel") then act("recon"; "intel"; "needs-intel"; 1)
       elif has("agent-ok") | not then empty
       elif .state == "Todo" and ((.blockedBy // []) | length) > 0 then act("none"; "wait"; "blocked by \(.blockedBy | join(", "))"; 9)
-      elif .state == "Todo" then act("breacher"; "build"; "green light"; 4)
+      elif .state == "Todo" then act("breacher"; "build"; "human approval"; 4)
       elif .state == "In Review" and .pr != null then
         if .pr.ci == "red" then act("breacher"; "fix"; "CI red"; 3)
         elif .pr.ci != "green" then empty
-        elif $s == null or (.pr.headAt > $s.at) then act("sentinel"; "review"; "CI green, no verdict on head"; 2)
+        elif $s == null or (.pr.headAt > $s.at) then review("CI green, no verdict on head")
         elif $s.verdict == "CHANGES" then act("breacher"; "fix"; "Sentinel round \($s.round)/3: changes"; 3)
         else empty end
       else empty end
     end;
   if type != "object" or (.missions | type) != "array" then error("bad snapshot") else . end
   | if all(.missions[]; valid) then . else error("bad mission") end
-  | [.missions[] | route] | sort_by(.rank, .n)
+  | ($excl | split(",")) as $ex | ($only | split(",")) as $on
+  | [.missions[] | route
+     | "\(.mission):\(.action)" as $key | .action as $act
+     | select(($ex | index([$key])) == null)
+     | select($act == "wait" or ($on | length) == 0 or ($on | index([$act])) != null)]
+  | sort_by(.rank, .n)
   | reduce .[] as $a ({actions: [], deferred: [], blocked: [], b: 0};
-      if $a.action == "wait" then .blocked += [$a.mission]
-      elif (.actions | length) >= $maxall or ($a.agent == "breacher" and .b >= $maxb)
+      ($a.group // [$a] | map(del(.rank, .n, .group))) as $g
+      | if $a.action == "wait" then .blocked += [$a.mission]
+      elif (.actions | length) + ($g | length) > $maxall or ($a.agent == "breacher" and .b >= $maxb)
       then .deferred += [$a.mission]
-      else .actions += [$a | del(.rank, .n)] | .b += (if $a.agent == "breacher" then 1 else 0 end) end)
+      else .actions += $g | .b += (if $a.agent == "breacher" then 1 else 0 end) end)
   | del(.b)' 2>/dev/null || { echo "route.sh: input must be a board snapshot {missions:[...]}" >&2; exit 2; }
