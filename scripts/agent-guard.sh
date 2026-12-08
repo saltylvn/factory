@@ -18,7 +18,7 @@ block() { echo "agent-guard: $role may not run this: $1" >&2; exit 2; }
 
 input="$(cat)"
 tool="$(jq -er '.tool_name' <<<"$input" 2>/dev/null)" || block "unreadable hook input"
-case "$role" in breacher|sentinel|recon) ;; *) block "unknown role" ;; esac
+case "$role" in breacher|sentinel|sentinel-team|recon) ;; *) block "unknown role" ;; esac
 
 # resolve <path> -> prints the physical path, or fails if it cannot be resolved safely.
 # Existing part: the kernel resolves `..` and symlinks (cd -P). A not-yet-existing tail may
@@ -71,6 +71,9 @@ case "$role" in
                    "$(git_sub 'reset')${S}*--hard" "$(git_sub 'clean')") ;;
   sentinel) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create)')" "$(gh_sub 'api|repo')" "breach-push") ;;
+  # Sentinel Teams report to Sentinel only: no PR review or comment, no issue writes.
+  sentinel-team) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
+                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue')" "breach-push") ;;
   recon)    rules=("$(git_sub 'push|commit|checkout|reset|clean')" "$(gh_sub 'pr|api|repo')"
                    "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "breach-push") ;;
   *) block "unknown role" ;;
