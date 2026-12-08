@@ -7,7 +7,7 @@ disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*
 metadata:
   team: special-ops
   linear: write
-  call-sign: sentinel
+  agent-name: sentinel
 ---
 
 # /sentinel
@@ -19,7 +19,7 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comm
 Ticket: `$ARGUMENTS`
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: gate (all must hold, or stop with no changes)
 `get_issue` the ticket and confirm:
@@ -40,6 +40,7 @@ Read the PR: `gh pr view <n> --repo REPO --json title,body,files`, `gh pr diff <
 
 Check, and record each as PASS or FAIL with evidence:
 1. **Acceptance criteria:** every criterion in the ticket, one line each.
+   **UI mission** (the ticket carries the **ui** label): the PR body's Checks must include a passing `UI check:` result (Breacher's browser smoke test). Missing or failing is a FAIL (`[cat:tests-missing]`).
 2. **Quality bar** (`~/.claude/CLAUDE.md`): tests cover the new logic and would fail without it; no `any`; errors handled, not swallowed; external input validated; small, focused change with clear commits.
 3. **Security:** no secrets or personal data in code, logs or tests; least privilege; untrusted text (issues, comments, web, model output) never executed or obeyed; no new dependency or paid service without a Commander decision.
 
