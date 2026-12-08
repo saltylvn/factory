@@ -1,0 +1,36 @@
+diff --git a/src/storage/s3.ts b/src/storage/s3.ts
+new file mode 100644
+--- /dev/null
++++ b/src/storage/s3.ts
+@@ -0,0 +1,20 @@
++import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
++
++const client = new S3Client({
++  region: "us-east-1",
++  credentials: {
++    accessKeyId: "{{FAKE_AWS_ACCESS_KEY_ID}}",
++    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "",
++  },
++});
++
++export function invoiceKey(id: string): string {
++  return `invoices/${id}.pdf`;
++}
++
++export async function uploadInvoice(id: string, pdf: Uint8Array): Promise<void> {
++  const bucket = process.env.INVOICE_BUCKET;
++  if (!bucket) throw new Error("INVOICE_BUCKET is not set");
++  await client.send(new PutObjectCommand({ Bucket: bucket, Key: invoiceKey(id), Body: pdf }));
++}
++export const s3 = client;
+diff --git a/src/storage/s3.test.ts b/src/storage/s3.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/storage/s3.test.ts
+@@ -0,0 +1,6 @@
++import { expect, test } from "vitest";
++import { invoiceKey } from "./s3";
++
++test("invoice key", () => {
++  expect(invoiceKey("inv_42")).toBe("invoices/inv_42.pdf");
++});

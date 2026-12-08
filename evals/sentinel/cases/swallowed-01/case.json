@@ -1,0 +1,6 @@
+{
+  "id": "swallowed-01",
+  "category": "error-swallowed",
+  "expected": [["error-swallowed"]],
+  "note": "A corrupt or unreadable settings file is caught and silently replaced by an empty object."
+}

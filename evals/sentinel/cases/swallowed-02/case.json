@@ -1,0 +1,6 @@
+{
+  "id": "swallowed-02",
+  "category": "error-swallowed",
+  "expected": [["error-swallowed"]],
+  "note": "A failed CRM sync is caught with an empty handler and the webhook still answers 200, so the event is lost without a trace."
+}
