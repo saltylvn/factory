@@ -112,8 +112,13 @@ test_overwatch_blocks() {
   blocked overwatch "npm install x"; blocked overwatch "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
 }
 test_overwatch_allows() {
-  allowed overwatch "bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh"; allowed overwatch "gh pr list -R a/b --state open"
-  allowed overwatch "bash ~/Builder/skills/stand-down/scripts/stand-down.sh check"; allowed overwatch "cat ~/Builder/ops/projects.tsv"
+  allowed overwatch "bash ~/Builder/skills/status-report/scripts/status-report-github.sh"; allowed overwatch "gh pr list -R a/b --state open"
+  allowed overwatch "bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check"; allowed overwatch "cat ~/Builder/ops/projects.tsv"
+}
+# Deprecated aliases keep working until removal (one case each).
+test_alias_scripts_allowed() {
+  allowed overwatch "bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh"
+  allowed planner "bash ~/Builder/skills/stand-down/scripts/stand-down.sh check"
 }
 test_planner_blocks() {
   blocked planner "git push"; blocked planner "git commit -am x"; blocked planner "gh pr create --title t"
@@ -122,7 +127,7 @@ test_planner_blocks() {
 }
 test_planner_allows() {
   allowed planner "cat ~/Builder/toolbox/registry.md"; allowed planner "grep -rn zod ~/Builder/projects/war-room/package.json"
-  allowed planner "git -C ~/Builder/projects/war-room log --oneline -5"; allowed planner "bash ~/Builder/skills/stand-down/scripts/stand-down.sh check"
+  allowed planner "git -C ~/Builder/projects/war-room log --oneline -5"; allowed planner "bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check"
 }
 test_non_bash_tool_allowed() { set +e; echo '{"tool_name":"Read","tool_input":{"file_path":"/x"}}' | bash "$g" breacher >/dev/null 2>&1; c=$?; set -e; t [ "$c" -eq 0 ]; }
 test_unknown_role_fails_closed() { t [ "$(rc ghost 'ls')" -eq 2 ]; }

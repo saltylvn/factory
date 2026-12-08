@@ -1,0 +1,24 @@
+diff --git a/src/settings.ts b/src/settings.ts
+index 3b18e51..9c4d2aa 100644
+--- a/src/settings.ts
++++ b/src/settings.ts
+@@ -1,9 +1,18 @@
+-import { writeFileSync } from "node:fs";
++import { readFileSync, writeFileSync } from "node:fs";
+ 
+ export type Settings = { theme: "light" | "dark"; fontSize: number };
+ export const DEFAULTS: Settings = { theme: "light", fontSize: 14 };
+ const FILE = "settings.json";
+ 
++export function loadSettings(): Settings {
++  try {
++    const raw = readFileSync(FILE, "utf8");
++    return { ...DEFAULTS, ...JSON.parse(raw) };
++  } catch {
++    return { ...DEFAULTS };
++  }
++}
++
+ export function saveSettings(s: Settings): void {
+   writeFileSync(FILE, JSON.stringify(s, null, 2));
+ }

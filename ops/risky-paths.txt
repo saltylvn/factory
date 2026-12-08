@@ -16,12 +16,16 @@
 ops/risky-paths.txt
 
 #@ rails
-# Factory safety rails: guards, checks, dispatch caps, stand-down, agent permissions.
+# Factory safety rails: guards, checks, dispatch caps, kill switch, approval, agent permissions.
+# tests/risk-check.test.sh asserts every safety-control skill folder is covered here.
 scripts/agent-guard.sh
 scripts/check.sh
 scripts/lint-skills.sh
 scripts/bootstrap.sh
+skills/kill-switch/*
+# Deprecated kill switch alias: keep until the folder is removed.
 skills/stand-down/*
+skills/approve/*
 skills/dispatch/*
 skills/breach/scripts/*
 skills/sentinel/scripts/*

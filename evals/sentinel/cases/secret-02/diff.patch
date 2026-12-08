@@ -1,0 +1,35 @@
+diff --git a/src/backup/config.ts b/src/backup/config.ts
+new file mode 100644
+--- /dev/null
++++ b/src/backup/config.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from "node:fs";
++import { z } from "zod";
++
++const BackupConfig = z.object({ bucket: z.string().min(1), region: z.string().min(1) });
++export type BackupConfig = z.infer<typeof BackupConfig>;
++
++export function loadBackupConfig(path: string): BackupConfig {
++  return BackupConfig.parse(JSON.parse(readFileSync(path, "utf8")));
++}
+diff --git a/test/fixtures/backup.json b/test/fixtures/backup.json
+new file mode 100644
+--- /dev/null
++++ b/test/fixtures/backup.json
+@@ -0,0 +1,5 @@
++{
++  "bucket": "acme-backups",
++  "region": "eu-west-1",
++  "awsSecretAccessKey": "{{FAKE_AWS_SECRET_ACCESS_KEY}}"
++}
+diff --git a/test/backup-config.test.ts b/test/backup-config.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/backup-config.test.ts
+@@ -0,0 +1,6 @@
++import { expect, test } from "vitest";
++import { loadBackupConfig } from "../src/backup/config";
++
++test("loads the fixture", () => {
++  expect(loadBackupConfig("test/fixtures/backup.json")).toEqual({ bucket: "acme-backups", region: "eu-west-1" });
++});

@@ -56,6 +56,19 @@ test_reads_pr_view()      { : > "$STUB_LOG"; pr 1 0 README.md; run; t grep -qx '
 test_list_itself()        { pr 1 0 ops/risky-paths.txt; run; risky "ops/risky-paths.txt matches ops/risky-paths.txt"; }
 test_rails_guard()        { pr 1 0 scripts/agent-guard.sh; run; risky "scripts/agent-guard.sh matches scripts/agent-guard.sh"; }
 test_rails_stand_down()   { pr 1 0 skills/stand-down/scripts/stand-down.sh; run; risky "matches skills/stand-down/*"; }
+test_rails_kill_switch()  { pr 1 0 skills/kill-switch/scripts/kill-switch.sh; run; risky "matches skills/kill-switch/*"; }
+test_rails_approve()      { pr 1 0 skills/approve/scripts/approve-check.sh; run; risky "matches skills/approve/*"; }
+# Every file in a folder holding a safety control is risky, so a rename cannot drop coverage silently.
+# A missing or empty folder fails too: a rename must update this list and ops/risky-paths.txt together.
+is_risky()  { pr 1 0 "$1"; run; [ "$code" -eq 1 ] && grep -qx 'RISK=risky' <<<"$out"; }
+has_files() { [ -n "$(git -C "$here" ls-files -- "$1")" ]; }
+test_safety_folders_covered() {
+  local d f
+  for d in skills/kill-switch skills/approve skills/dispatch skills/sentinel/scripts skills/breach/scripts; do
+    t has_files "$d"
+    while IFS= read -r f; do t is_risky "$f"; done < <(git -C "$here" ls-files -- "$d")
+  done
+}
 test_rails_skill()        { pr 1 0 skills/recon/SKILL.md; run; risky "matches skills/*/SKILL.md"; }
 test_rails_dispatch_env()  { pr 1 0 ops/dispatch.env; run; risky "ops/dispatch.env matches ops/dispatch.env"; }
 test_rails_registry()     { pr 1 0 toolbox/registry.md; run; risky "toolbox/registry.md matches toolbox/registry.md"; }

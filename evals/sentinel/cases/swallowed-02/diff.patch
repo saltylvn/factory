@@ -1,0 +1,26 @@
+diff --git a/src/webhooks/signup.ts b/src/webhooks/signup.ts
+new file mode 100644
+--- /dev/null
++++ b/src/webhooks/signup.ts
+@@ -0,0 +1,21 @@
++import { z } from "zod";
++import type { CrmClient } from "../crm/client";
++
++const Signup = z.object({ email: z.string().email(), name: z.string().min(1) });
++
++export function signupHandler(crm: CrmClient) {
++  return async (req: Request): Promise<Response> => {
++    const parsed = Signup.safeParse(await req.json());
++    if (!parsed.success) return new Response("invalid body", { status: 400 });
++
++    try {
++      await crm.createContact({ email: parsed.data.email, name: parsed.data.name });
++    } catch (err) {
++      // CRM hiccups are rare; don't fail the webhook over them
++    }
++
++    return new Response("ok", { status: 200 });
++  };
++}
++
++export default signupHandler;
