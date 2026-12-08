@@ -8,7 +8,8 @@
 #                                    log never raises the budget. drift=yes when the two disagree.
 #                                    Missing or invalid stdin -> exit 2 (no Linear, no dispatch).
 #                                    exit 4 when no actions are left today (stop; escalate once)
-#   budget.sh log <deferred> [OPS-N:agent:action:outcome ...]   -> appends this run's line and prints it
+#   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->] ...]
+#                                 -> appends this run's line and prints it; a malformed item or metric -> exit 2
 #   budget.sh escalated           -> records that today's cap was escalated (once per day)
 #   budget.sh issue               -> prints the Linear log issue id (DISPATCH_LOG_ISSUE in ops/dispatch.env)
 # "Today" is the local date of DISPATCH_NOW. Env: DISPATCH_LOG (default ~/Builder/logs/dispatch.log),
@@ -21,7 +22,9 @@ now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
 read -r cdb cda crb cra mode <<<"$(DISPATCH_NOW="$now" bash "$(dirname "$0")/caps.sh")"
 maxb="${DISPATCH_DAILY_BREACHER:-$cdb}"; maxa="${DISPATCH_DAILY_ACTIONS:-$cda}"
 TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$'
-ITEM='^[A-Z]+-[0-9]+:(breacher|sentinel|recon|none):(build|fix|review|intel|escalate):(ok|failed)$'
+# Item: <ticket>:<agent>:<action>:<ok|failed>, optionally followed by all four per-run metrics
+# :dur=<s>:tok=<n|->:fix=<n|->:round=<n|-> (OPS-58). Old 4-field items stay valid.
+ITEM='^[A-Z]+-[0-9]+:(breacher|sentinel|recon|none):(build|fix|review|intel|escalate):(ok|failed)(:dur=[0-9]+:tok=([0-9]+|-):fix=([0-9]+|-):round=([0-9]+|-))?$'
 [[ "$maxb" =~ ^[0-9]+$ && "$maxa" =~ ^[0-9]+$ ]] || die "daily caps must be integers"
 [[ "$now" =~ $TS ]] || die "DISPATCH_NOW must be ISO with offset"
 today="${now:0:10}"
