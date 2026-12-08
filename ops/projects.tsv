@@ -4,7 +4,7 @@
 Factory	saltylvn/factory	.	bash scripts/check.sh	ready	-
 frisco	saltylvn/frisco	projects/frisco	-	ready	-
 scope	saltylvn/scope	projects/scope	make check	draft	-
-atlas	saltylvn/atlas-optim	projects/atlas-flow	-	ready	-
+atlas	saltylvn/atlas-optim	projects/atlas-flow	npm run check	ready	-
 benchmark	saltylvn/benchmark	projects/benchmark-ai	-	ready	-
-handoff	saltylvn/handoff	projects/handoff-triage	-	ready	-
-War Room	saltylvn/war-room	projects/war-room	-	ready	-
+handoff	saltylvn/handoff	projects/handoff-triage	make check	ready	-
+War Room	saltylvn/war-room	projects/war-room	npm run check	ready	-

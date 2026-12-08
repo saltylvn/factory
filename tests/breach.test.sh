@@ -45,6 +45,15 @@ bash "$ks" off >/dev/null
 touch "$tmp/.stand-down"
 t [ "$(code_of bash "$prep" demo b3)" -eq 3 ]                      # legacy flag still stops
 rm -f "$tmp/.stand-down"
+# prepare: the real registry's check commands come through as CHECK (OPS-67).
+# Fixture = the real rows for these projects, pointed at the demo checkout.
+cp "$tmp/ops/projects.tsv" "$tmp/ops/projects.tsv.orig"
+grep -v '^#' "$here/ops/projects.tsv" | awk -F'\t' 'BEGIN{OFS="\t"} tolower($1)~/^(war room|atlas|handoff)$/ {$3="projects/demo"; print}' > "$tmp/ops/projects.tsv"
+expect_check() { local o; o="$(bash "$prep" "$1" "saltylvn/check-$2")"; grep -qx "CHECK=$3" <<<"$o"; }
+t expect_check "War Room" war-room "npm run check"
+t expect_check atlas atlas "npm run check"
+t expect_check handoff handoff "make check"
+mv "$tmp/ops/projects.tsv.orig" "$tmp/ops/projects.tsv"
 
 # push: refuses dirty tree, pushes the branch, never main
 echo change > "$wt/x.txt"
