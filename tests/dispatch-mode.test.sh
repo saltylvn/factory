@@ -32,7 +32,7 @@ rc() { cat "$tmp/rc"; }
 caps() { DISPATCH_NOW="${1:-$NOW}" bash "$S/caps.sh" 2>/dev/null; }
 check() { DISPATCH_NOW="$NOW" bash "$S/budget.sh" check <<<'[]' 2>/dev/null | sed 's/ drift=yes$//'; }
 logrun() { DISPATCH_NOW="$NOW" bash "$S/budget.sh" log 0 "$@" >/dev/null; }
-todo() { jq -cn --arg id "$1" '{id:$id, state:"Todo", labels:["agent-ok"], comments:[], blockedBy:[], pr:null}'; }
+todo() { jq -cn --arg id "$1" '{id:$id, state:"Todo", labels:["agent-ok"], comments:[], blockedBy:[], pr:null, project:"Factory"}'; }
 route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
 # tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
 tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
@@ -135,6 +135,13 @@ test_off_repo_no_actions() { for d in "$GUARDED" "$EXPRESS"; do fresh; mode "$d"
 test_off_saved_each_run() { fresh; mode "$EXPRESS" >/dev/null; mode "$(doc guarded '"saltylvn/factory":"off"')" 2026-12-08T09:30:00-0700 >/dev/null
   t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[]] | unique')" = '["OPS-1","OPS-2","OPS-3","OPS-4"]' ]; }
 test_no_settings_file_routes_all() { fresh; t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[]] | unique')" = '["OPS-1","OPS-2","OPS-3","OPS-4","OPS-5"]' ]; }
+
+# project is required on every mission (Sentinel round 1): a snapshot without it could route an off repo.
+rcode() { local r=0; DISPATCH_NOW="$NOW" bash "$S/route.sh" <<<"$1" >/dev/null 2>&1 || r=$?; echo "$r"; }
+test_mission_without_project_is_bad() { fresh; mode "$EXPRESS" >/dev/null
+  t [ "$(rcode '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"blockedBy":[],"pr":null}]}')" = 2 ]
+  t [ "$(rcode '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"blockedBy":[],"pr":null,"project":null}]}')" = 2 ]
+  t [ "$(rcode '{"missions":[{"id":"OPS-2","state":"In Review","labels":["agent-ok"],"comments":[],"pr":null,"project":7}]}')" = 2 ]; }
 
 test_no_external_calls() { t [ ! -e "$tmp/external-calls" ]; }
 

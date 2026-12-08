@@ -10,7 +10,7 @@ route() { FACTORY_ROOT="$root" bash "$rt"; }
 code() { set +e; FACTORY_ROOT="$root" bash "$rt" <<<"$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
 # m <id> <state> <labels csv> [pr json] [blockedBy json]
 m() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --argjson pr "${4:-null}" --argjson b "${5:-[]}" \
-  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], pr:$pr, blockedBy:$b}'; }
+  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], pr:$pr, blockedBy:$b, project:"Factory"}'; }
 board() { jq -cs '{missions: .}'; }
 acts() { route | jq -r '.actions[] | "\(.mission) \(.agent) \(.action)"'; }
 pr() { # ci headAt [review body at]...
@@ -92,8 +92,8 @@ test_bad_json()     { t [ "$(code 'nope')" -eq 2 ]; }
 test_blocked_todo_waits()      { out="$(m OPS-79 Todo agent-ok null '["OPS-78"]' | board | route)"; t [ "$(jq -r '.actions | length' <<<"$out")" = 0 ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79" ]; }
 test_unblocked_todo_builds()   { t [ "$(m OPS-78 Todo agent-ok null '[]' | board | acts)" = "OPS-78 breacher build" ]; }
 test_chain_builds_head_only()  { out="$( { m OPS-78 Todo agent-ok; m OPS-79 Todo agent-ok null '["OPS-78"]'; m OPS-80 Todo agent-ok null '["OPS-79","OPS-78"]'; } | board | route)"; t [ "$(jq -r '[.actions[].mission] | join(",")' <<<"$out")" = "OPS-78" ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79,OPS-80" ]; t [ "$(jq -r '.deferred | length' <<<"$out")" = 0 ]; }
-test_todo_without_blockedby_is_bad() { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null}]}')" -eq 2 ]; }
-test_bad_blocker_id()          { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"blockedBy":["x; rm"]}]}')" -eq 2 ]; }
+test_todo_without_blockedby_is_bad() { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"project":"Factory"}]}')" -eq 2 ]; }
+test_bad_blocker_id()          { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"blockedBy":["x; rm"],"project":"Factory"}]}')" -eq 2 ]; }
 test_blocked_in_review_still_reviewed() { t [ "$(m OPS-81 'In Review' agent-ok "$(pr green $T1)" '["OPS-80"]' | board | acts)" = "$(rev OPS-81)" ]; }
 
 # Second pass (same-run review handoff): ROUTE_EXCLUDE=<mission:action,...> drops actions already
@@ -148,7 +148,7 @@ test_bad_exclude_and_only() {
   t [ "$(code2 '' '' "$b")" -eq 0 ]
 }
 
-test_bad_id()       { t [ "$(code '{"missions":[{"id":"x; rm","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null}]}')" -eq 2 ]; }
+test_bad_id()       { t [ "$(code '{"missions":[{"id":"x; rm","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"project":"Factory"}]}')" -eq 2 ]; }
 test_empty_board()  { t [ "$(board </dev/null | route | jq -c .)" = '{"actions":[],"deferred":[],"blocked":[]}' ]; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done

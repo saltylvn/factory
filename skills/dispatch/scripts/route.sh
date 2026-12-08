@@ -3,7 +3,7 @@
 # Deterministic (jq only), no model judgment. Implements the routing table in
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
-# Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], pr: null | {ci: green|red|pending|none,
+# Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
 #            headAt, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
@@ -17,7 +17,7 @@
 # Second pass in the same run: ROUTE_EXCLUDE=<mission:action,...> lists the actions already taken this
 # run; each one is never routed again and counts against the caps (build/fix as Breacher).
 # ROUTE_ONLY=<action,...> keeps only those actions (others are dropped, not deferred: next run).
-# Off repos (OPS-85): a mission whose optional "project" maps (ops/projects.tsv) to a repo set to off in
+# Off repos (OPS-85): every mission needs "project" (the Linear project name; missing -> exit 2). One that maps (ops/projects.tsv) to a repo set to off in
 # logs/dispatch-settings (written by mode.sh at the start of each run) gets no action at all: not routed,
 # deferred or blocked. No settings file -> nothing is dropped.
 # Exit 3 = kill switch on (routes nothing), 2 = bad input.
@@ -57,7 +57,7 @@ jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --
              and (.state | type) == "string" and (.labels | type) == "array"
              and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
              and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"))
-             and ((.project | type) | IN("string", "null"));
+             and (.project | type) == "string";
   def num: .id | split("-")[1] | tonumber;
   def has($l): (.labels | index($l)) != null;
   def last_sentinel: [(.pr.reviews // [])[]
@@ -85,7 +85,7 @@ jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --
   if type != "object" or (.missions | type) != "array" then error("bad snapshot") else . end
   | if all(.missions[]; valid) then . else error("bad mission") end
   | ($excl | split(",")) as $ex | ($only | split(",")) as $on
-  | [.missions[] | select((.project // null) as $p | $off | index([$p]) | not) | route
+  | [.missions[] | select(.project as $p | $off | index([$p]) | not) | route
      | "\(.mission):\(.action)" as $key | .action as $act
      | select(($ex | index([$key])) == null)
      | select($act == "wait" or ($on | length) == 0 or ($on | index([$act])) != null)]
