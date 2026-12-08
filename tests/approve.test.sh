@@ -53,5 +53,10 @@ test_skill_comment_has_scope() { t grep -qF 'Comment exactly: `[Commander] Human
   # Untrusted description never sits raw in a fixed-marker heredoc (Sentinel Round 1, OPS-140).
   t grep -qF "<<'SCOPE_JSON'" "$skill"; ! grep -qF 'SCOPE_DESCRIPTION_END' "$skill" || t false; }
 
+# AC4 (OPS-140): accountability.md documents the approved scope revision.
+acc="$here/playbook/patterns/accountability.md"
+test_accountability_scope_section() { t grep -qx '## Approved scope revision' "$acc"; t grep -qF '32 hex' "$acc"
+  t grep -qF 'whole description minus the Readiness block' "$acc"; t grep -qF '**holds**' "$acc"; }
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "approve: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
