@@ -33,6 +33,11 @@ test_old_and_new_lines() { fresh e
 test_missing_tokens_never_estimated() { fresh f; line "$D" 2 'OPS-1:recon:intel:ok:dur=40:tok=-:fix=-:round=-,OPS-2:recon:intel:ok:dur=20:tok=-:fix=-:round=-'
   t [ "$(m summary | sed -n 2p)" = "$(printf 'recon\tintel\t2\t2\t0\t30\t40\t-\t-\t-')" ]; }
 
+# OPS-72: research is the new action name; old intel lines stay valid and are summarised under their own name.
+test_research_items_valid() { fresh r; line "$D" 2 'OPS-1:recon:research:ok:dur=40:tok=-:fix=-:round=-:ord=p2.d-.t-,OPS-2:recon:intel:ok'
+  out="$(m summary)"; t [ "$(code summary)" -eq 0 ]
+  t [ "$(sed -n 3p <<<"$out")" = "$(printf 'recon\tresearch\t1\t1\t0\t40\t40\t-\t-\t-')" ]; }
+
 test_window_in_days() { fresh g; line 2026-12-01T10:00:00-0800 1 'OPS-1:recon:intel:ok:dur=999:tok=-:fix=-:round=-'
   line 2026-12-07T10:00:00-0800 1 'OPS-2:recon:intel:ok:dur=10:tok=-:fix=-:round=-'
   t [ "$(m summary 2 | sed -n 2p)" = "$(printf 'recon\tintel\t1\t1\t0\t10\t10\t-\t-\t-')" ]

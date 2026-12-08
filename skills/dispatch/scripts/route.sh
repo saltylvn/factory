@@ -8,7 +8,12 @@
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
 # Action: {mission, agent: breacher|sentinel|team-alpha|team-bravo|recon|none,
-#          action: build|fix|review|check|intel|escalate, reason}
+#          action: build|fix|review|check|research|escalate, reason}
+# Research (OPS-72): a ticket labelled needs-research or needs-intel (the old name, kept until the label is
+# renamed; both -> one action) goes to recon with action research; reason is the label found.
+# ROUTE_RESEARCH_LABELS=<csv>: the research labels that exist in the workspace (the dispatcher's preflight;
+# unset = both). Only those route. Set but empty -> no research at all (fail closed): one line on stderr and
+# "<now>\tevent=no-research-label" in logs/dispatch-events.log; all other routing continues.
 # A review is three actions, in order: team-alpha check, team-bravo check (read-only Sentinel
 # Teams, run in parallel), then sentinel review (merges their findings into one verdict).
 # Caps: at most 2 breacher actions and 5 actions per run, or the sprint ceiling from caps.sh
@@ -22,7 +27,7 @@
 # deferred or blocked. No settings file -> nothing is dropped.
 # Priority order (OPS-105), applied to every action before the caps, so caps cut the lowest-priority work:
 # projectPriority (Linear project priority), then the nearest dueDate (YYYY-MM-DD...), then priority (ticket),
-# then the action rank (escalate, intel, review, fix, build), then the oldest ticket (lowest number).
+# then the action rank (escalate, research, review, fix, build), then the oldest ticket (lowest number).
 # Priorities are 1 Urgent .. 4 Low, as a number or Linear's {value, name}; 0, missing or malformed = No
 # priority, which sorts last, as does a missing or malformed due date (never exit 2 for these fields).
 # Each action carries "order": p<1-4|->.d<YYYYMMDD|->.t<1-4|-> (Team checks carry their review's key);
@@ -47,11 +52,21 @@ if [ -f "$sf" ] && [ -f "$froot/ops/projects.tsv" ]; then
   off="$(awk -F'\t' 'FNR == NR { if ($0 ~ /^REPO / && split($0, w, " ") == 3 && w[3] == "off") o[tolower(w[2])] = 1; next }
     !/^#/ && tolower($2) in o { print $1 }' "$sf" "$froot/ops/projects.tsv" | jq -Rnc '[inputs]')"
 fi
-ACT='(build|fix|review|check|intel|escalate)'   # check: a Team's part of a review group
+ACT='(build|fix|review|check|research|intel|escalate)'   # check: a Team's part of a review group; intel: old name of research
+rl="${ROUTE_RESEARCH_LABELS-needs-research,needs-intel}"
+[[ -z "$rl" || "$rl" =~ ^needs-(research|intel)(,needs-(research|intel))?$ ]] \
+  || { echo "route.sh: ROUTE_RESEARCH_LABELS must be needs-research and/or needs-intel" >&2; exit 2; }
+if [ -z "$rl" ]; then
+  elog="$(dirname "${DISPATCH_LOG:-$froot/logs/dispatch.log}")/dispatch-events.log"
+  mkdir -p "$(dirname "$elog")"
+  printf '%s\tevent=no-research-label\n' "${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}" >> "$elog"
+  echo "route.sh: neither needs-research nor needs-intel exists in the workspace; no research routed" >&2
+fi
 excl="${ROUTE_EXCLUDE:-}"; only="${ROUTE_ONLY:-}"
 [[ -z "$excl" || "$excl" =~ ^[A-Z]+-[0-9]+:$ACT(,[A-Z]+-[0-9]+:$ACT)*$ ]] \
   || { echo "route.sh: ROUTE_EXCLUDE must be <mission:action,...>" >&2; exit 2; }
 [[ -z "$only" || "$only" =~ ^$ACT(,$ACT)*$ ]] || { echo "route.sh: ROUTE_ONLY must be <action,...>" >&2; exit 2; }
+excl="$(sed -E 's/:intel(,|$)/:research\1/g' <<<"$excl")"; only="$(sed -E 's/(^|,)intel(,|$)/\1research\2/g' <<<"$only")"
 taken=0; takenb=0
 if [ -n "$excl" ]; then
   IFS=, read -ra items <<<"$excl"
@@ -59,7 +74,7 @@ if [ -n "$excl" ]; then
 fi
 maxb=$(( maxb > takenb ? maxb - takenb : 0 )); maxall=$(( maxall > taken ? maxall - taken : 0 ))
 
-jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
+jq -ec --arg rl "$rl" --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
              and (.state | type) == "string" and (.labels | type) == "array"
              and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
@@ -67,6 +82,8 @@ jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --
              and (.project | type) == "string";
   def num: .id | split("-")[1] | tonumber;
   def has($l): (.labels | index($l)) != null;
+  def research_label: first(("needs-research", "needs-intel") as $l
+      | select(has($l) and (($rl | split(",") | index([$l])) != null)) | $l) // null;
   def last_sentinel: [(.pr.reviews // [])[]
       | (.body | capture("^\\[Sentinel\\] Round (?<r>[0-9]+)/3 · (?<v>APPROVE|CHANGES|ESCALATE)")) as $m
       | {round: ($m.r | tonumber), verdict: $m.v, at}] | sort_by(.at) | last;
@@ -83,7 +100,7 @@ jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --
     if (.state | IN("Todo", "In Progress", "In Review") | not) or has("human") then empty
     else last_sentinel as $s
     | if $s != null and $s.round >= 3 and $s.verdict != "APPROVE" then act("none"; "escalate"; "round 3/3 without approval"; 0)
-      elif has("needs-intel") then act("recon"; "intel"; "needs-intel"; 1)
+      elif research_label != null then act("recon"; "research"; research_label; 1)
       elif has("agent-ok") | not then empty
       elif .state == "Todo" and ((.blockedBy // []) | length) > 0 then act("none"; "wait"; "blocked by \(.blockedBy | join(", "))"; 9)
       elif .state == "Todo" then act("breacher"; "build"; "human approval"; 4)

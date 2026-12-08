@@ -58,6 +58,6 @@ Dispatch works the board in a fixed order, computed by `route.sh` (never agent j
 2. **Project priority** in Linear: Urgent, High, Medium, Low, then No priority.
 3. **Ticket due date**: nearest first; no due date last.
 4. **Ticket priority**: Urgent → No priority.
-5. Ties: in-flight work first (escalate, intel, review, fix, build), then the oldest ticket.
+5. Ties: in-flight work first (escalate, research, review, fix, build), then the oldest ticket.
 
 To steer the team, set the project's priority and the tickets' due dates (and priority) in Linear; Linear is the one place to set them. Each logged action carries its key (`:ord=p2.d20261210.t1`, `-` = not set) in `logs/dispatch.log`, so the order can be audited.
