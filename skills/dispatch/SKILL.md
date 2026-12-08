@@ -124,7 +124,7 @@ An `escalate` action has `dur` from the Linear calls and `tok=-:fix=-:round=-`. 
    jq -n --arg doc "$DOC" --argjson labels "$LABELS" '{doc: $doc, ticket: {id: "OPS-N", labels: $labels}}' \
      | bash ~/Builder/skills/dispatch/scripts/merge-gate.sh <owner/repo> <pr>
    ```
-3. It prints `GATE=merge|hold|skip REASON=<check>`, `DETAIL=`, and last `ACTIONS=[{id, state, comment}]`. Apply `ACTIONS` exactly as in Step 1d (`Done` after a merge, `Needs Commander` with the reason on a new hold, `[]` = nothing). The script merges only when all 5 checks pass (CI and Sentinel APPROVE on the head commit, labels, settings, `risk-check.sh`); a hold already reported for the same head commit prints `ACTIONS=[]`. Never retry a hold in the same run. Exit 3 → kill switch on, stop. Exit 2 → report it and go on.
+3. It prints `GATE=merge|hold|skip REASON=<check>`, `DETAIL=`, and last `ACTIONS=[{id, state, comment}]`. Apply `ACTIONS` exactly as in Step 1d (`Done` after a merge, `Needs Commander` with the reason on a new hold, `[]` = nothing). The script merges only when all 5 checks pass (CI and Sentinel APPROVE on the head commit, labels, settings, `risk-check.sh`) and `MERGE_GATE_ENABLED=1` is set in `ops/dispatch.env` (unset until OPS-165 merges, so today every PR is held); a hold already reported for the same head commit prints `ACTIONS=[]`. Never retry a hold in the same run. Exit 3 → kill switch on, stop. Exit 2 → report it and go on.
 
 The gate is not an agent action and not a `budget.sh log` item. Its `[Overwatch] Auto-merged <repo>#<n>` line in `logs/dispatch.log` is skipped by `budget.sh` and `metrics.sh` and is not mirrored to the Linear log issue (the ticket comment is the Linear record). Report merges and holds in Step 6.
 

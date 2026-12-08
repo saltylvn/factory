@@ -12,8 +12,9 @@ script="$tmp/scripts/merge-gate.sh"
 
 cat > "$tmp/scripts/risk-check.sh" <<'STUB'
 #!/usr/bin/env bash
-# Stub: exits $RISK_EXIT (default 0) and logs its arguments.
+# Stub: exits $RISK_EXIT (default 0) and logs its arguments. RISK_MOVE_HEAD=1 simulates a push during the check.
 echo "$*" >> "$RISK_LOG"
+if [ "${RISK_MOVE_HEAD:-0}" = 1 ]; then jq '.headRefOid = "3333333333333333333333333333333333333333"' "$FIX_PR" > "$FIX_PR.x" && mv "$FIX_PR.x" "$FIX_PR"; fi
 if [ "${RISK_EXIT:-0}" = 0 ]; then printf 'RISK=low\nREASON=no risky paths, 3 lines\n'; exit 0; fi
 printf 'RISK=risky\nREASON=scripts/check.sh matches scripts/*\n'; exit "$RISK_EXIT"
 STUB
@@ -43,15 +44,19 @@ reset() {
   rm -rf "$tmp/root" "$MERGED_MARK"; mkdir -p "$tmp/root/ops" "$tmp/root/logs"
   printf '# registry\nFactory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
   export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
-  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL
+  printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\n' > "$tmp/root/ops/dispatch.env"
+  cp "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/settings.sh"
+  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL RISK_MOVE_HEAD
   MODE=express; REPOS="{\"$R\": \"express\"}"; LABELS='["agent-ok","Feature"]'
   pr_fix '[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","state":"SUCCESS"}]' \
     "[$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z)]" '[]'
   printf '[{"status":"completed","conclusion":"success"}]\n' > "$FIX_RUNS"
 }
-review() { jq -cn --arg v "$1" --arg c "$2" --arg at "$3" '{body: "[Sentinel] Round 1/3 · \($v)\nHead: x", submittedAt: $at, commit: {oid: $c}}'; }
+# review <verdict> <commit> <at> [author] [state] [body]: a Sentinel review (author saltylvn, state COMMENTED by default)
+review() { jq -cn --arg v "$1" --arg c "$2" --arg at "$3" --arg a "${4:-saltylvn}" --arg s "${5:-COMMENTED}" --arg b "${6:-}" \
+  '{author: {login: $a}, state: $s, body: (if $b == "" then "[Sentinel] Round 1/3 · \($v)\nHead: x" else $b end), submittedAt: $at, commit: {oid: $c}}'; }
 pr_fix() { jq -n --arg h "$HEAD" --argjson ci "$1" --argjson rv "$2" --argjson lb "$3" \
-  '{state: "OPEN", headRefOid: $h, baseRefName: "main", labels: $lb, reviews: $rv, statusCheckRollup: $ci, mergeCommit: null}' > "$FIX_PR"; }
+  '{state: "OPEN", headRefOid: $h, baseRefName: "main", body: "What and why\n\nCloses OPS-7\n", labels: $lb, reviews: $rv, statusCheckRollup: $ci, mergeCommit: null}' > "$FIX_PR"; }
 set_pr() { jq "$1" "$FIX_PR" > "$tmp/x" && mv "$tmp/x" "$FIX_PR"; }
 doc() { printf 'Factory settings\n\n```json\n%s\n```\n' "$(jq -cn --arg m "$MODE" --argjson r "$REPOS" '{version: 1, mode: $m, repos: $r, updatedAt: "2026-12-08T00:00:00Z"}')"; }
 input() { jq -cn --arg d "$(doc)" --argjson l "$LABELS" '{doc: $d, ticket: {id: "OPS-7", labels: $l}}'; }
@@ -88,7 +93,7 @@ test_no_sentinel()  { reset; set_pr '.reviews = []'; gate; hold sentinel; }
 test_sentinel_changes() { reset; set_pr ".reviews = [$(review CHANGES "$HEAD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel; }
 test_latest_verdict_wins() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T08:00:00Z), $(review CHANGES "$HEAD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel; }
 test_stale_approval_after_push() { reset; set_pr ".reviews = [$(review APPROVE "$OLD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel
-  t grep -q "approval is on 0000000, head is 1111111" < <(actions | jq -r '.[0].comment'); }
+  t grep -q "latest Sentinel verdict is on 0000000, head is 1111111" < <(actions | jq -r '.[0].comment'); }
 test_non_sentinel_review_ignored() { reset; set_pr '.reviews = [{body: "LGTM, APPROVE", submittedAt: "2026-12-08T09:00:00Z", commit: {oid: "'"$HEAD"'"}}]'; gate; hold sentinel; }
 test_ticket_not_agent_ok() { reset; LABELS='["Feature"]'; gate; hold labels; }
 test_ticket_human()   { reset; LABELS='["agent-ok","human"]'; gate; hold labels; }
@@ -148,6 +153,58 @@ test_watch_pending_retries() { reset; gate; printf '[{"status":"in_progress","co
 test_watch_gh_error_not_green() { reset; gate; export GH_FAIL=1; watch; t grep -q '^WATCH=error' <<<"$out"; unset GH_FAIL
   watch; t grep -q '^WATCH=green' <<<"$out"; }
 test_watch_nothing_merged() { reset; watch; t [ "$code" -eq 0 ]; t [ "$(actions)" = '[]' ]; t [ ! -s "$GH_LOG" ]; }
+
+# --- Sentinel round 1 findings (OPS-88) ---
+# Who posted the verdict, its state, where the verdict line sits, and native change requests.
+test_other_author_approve() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z mallory)]"; gate; hold sentinel; }
+test_dismissed_approve() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z saltylvn DISMISSED)]"; gate; hold sentinel; }
+test_pending_approve() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z saltylvn PENDING)]"; gate; hold sentinel; }
+test_native_approved_state_counts() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z saltylvn APPROVED)]"; gate; t [ "$code" -eq 0 ]; }
+test_approval_on_later_line() { reset
+  set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z saltylvn COMMENTED $'Looks fine\n[Sentinel] Round 1/3 · APPROVE')]"; gate; hold sentinel; }
+test_verdict_line_must_end() { reset
+  set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z saltylvn COMMENTED '[Sentinel] Round 1/3 · APPROVED-ish')]"; gate; hold sentinel; }
+test_later_changes_after_approve() { reset
+  set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T08:00:00Z), $(review ESCALATE "$HEAD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel; }
+test_spoofed_later_approve_ignored() { reset
+  set_pr ".reviews = [$(review ESCALATE "$HEAD" 2026-12-08T08:00:00Z), $(review APPROVE "$HEAD" 2026-12-08T09:00:00Z mallory)]"; gate; hold sentinel; }
+test_native_changes_requested() { reset
+  set_pr ".reviews += [$(review x "$HEAD" 2026-12-08T09:30:00Z bob CHANGES_REQUESTED 'Please fix')]"; gate; hold sentinel; }
+test_changes_requested_then_approved_by_same_author() { reset
+  set_pr ".reviews += [$(review x "$HEAD" 2026-12-08T09:10:00Z bob CHANGES_REQUESTED 'fix'), $(review x "$HEAD" 2026-12-08T09:20:00Z bob APPROVED 'ok')]"; gate; t [ "$code" -eq 0 ]; }
+test_reviewer_not_configured() { reset; printf 'MERGE_GATE_ENABLED=1\nMERGE_GATE_REVIEWER=\n' > "$tmp/root/ops/dispatch.env"; gate; hold sentinel; }
+test_config_missing() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate; hold sentinel; }
+test_gate_disabled_until_ops165() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings
+  t grep -q 'OPS-165' < <(actions | jq -r '.[0].comment'); }
+test_gate_enabled_must_be_1() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=yes\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings; }
+test_repo_config_ships_disabled() { t grep -qx 'MERGE_GATE_REVIEWER=saltylvn' "$here/ops/dispatch.env"
+  t [ "$(grep -cE '^MERGE_GATE_ENABLED=' "$here/ops/dispatch.env" || true)" -eq 0 ]; }
+# Inputs the gate must not trust.
+test_unknown_pr_state() { reset; set_pr '.state = "WEIRD"'; gate; hold ci; }
+test_bad_base_branch() { reset; set_pr '.baseRefName = "main;rm -rf"'; gate; hold ci; }
+test_pr_must_close_ticket() { reset; set_pr '.body = "Closes OPS-77"'; gate; hold labels; }
+test_pr_body_missing() { reset; set_pr 'del(.body)'; gate; hold ci; }
+test_settings_sh_fails() { reset; printf '#!/usr/bin/env bash\necho MODE=express\nexit 1\n' > "$tmp/scripts/settings.sh"; gate; hold settings; }
+test_head_moved_during_checks() { reset; export RISK_MOVE_HEAD=1; gate; hold risk; t grep -q 'head moved' < <(actions | jq -r '.[0].comment'); }
+test_legacy_stand_down() { reset; touch "$tmp/root/.stand-down"; gate; t [ "$code" -eq 3 ]; t [ ! -s "$GH_LOG" ]; t [ "$(actions)" = '[]' ]; }
+test_unreadable_state_gate() { reset; : > "$tmp/root/logs/merge-gate.tsv"; chmod 000 "$tmp/root/logs/merge-gate.tsv"; gate
+  t [ "$code" -eq 2 ]; t [ "$(merged_calls)" -eq 0 ]; t [ "$(actions)" = '[]' ]; chmod 600 "$tmp/root/logs/merge-gate.tsv"; }
+# Watch edge cases.
+mrec() { printf '2026-12-08T09:00:00-0800\tmerged\t%s\n' "$1" >> "$tmp/root/logs/merge-gate.tsv"; }
+test_watch_kill_switch() { reset; gate; touch "$tmp/root/.kill-switch"; : > "$GH_LOG"; watch; t [ "$code" -eq 3 ]; t [ ! -s "$GH_LOG" ]; t [ "$(actions)" = '[]' ]; }
+test_watch_sha_lookup() { reset; touch "$MERGED_MARK"; mrec "$R	7	$HEAD	-	OPS-7	main"; watch
+  t grep -q "^pr view 7 --repo $R --json mergeCommit" "$GH_LOG"; t grep -qx "WATCH=green REPO=$R PR=7 SHA=feedface00000000000000000000000000000000" <<<"$out"; }
+test_watch_sha_lookup_fails() { reset; mrec "$R	7	$HEAD	-	OPS-7	main"; watch; t grep -qx "WATCH=error REPO=$R PR=7 SHA=-" <<<"$out"
+  t [ "$(grep -c '^run list' "$GH_LOG" || true)" -eq 0 ]; t [ "$(actions)" = '[]' ]
+  touch "$MERGED_MARK"; watch; t grep -q '^WATCH=green' <<<"$out"; }
+test_watch_malformed_record() { reset; mrec "not-a-repo	7	$HEAD	-	OPS-7	main"; gate; watch
+  t [ "$code" -eq 2 ]; t grep -q '^WATCH=error RECORD=malformed' <<<"$out"; t grep -q "^WATCH=green REPO=$R PR=7" <<<"$out"; t grep -q '^ACTIONS=' <<<"$out"; }
+test_watch_unreadable_state() { reset; gate; chmod 000 "$tmp/root/logs/merge-gate.tsv"; watch
+  t [ "$code" -eq 2 ]; t grep -q 'merge-gate.tsv' "$tmp/err"; t [ "$(actions)" = '[]' ]; chmod 600 "$tmp/root/logs/merge-gate.tsv"; }
+test_watch_red_flag_before_row() { reset; gate; printf '[{"status":"completed","conclusion":"failure"}]\n' > "$FIX_RUNS"
+  mkdir "$tmp/root/logs/express-paused"; watch   # a directory in the way: the flag cannot be written
+  t [ "$code" -eq 2 ]; t [ "$(grep -c '	watched	' "$tmp/root/logs/merge-gate.tsv" || true)" -eq 0 ]
+  rmdir "$tmp/root/logs/express-paused"; watch; t grep -q '^WATCH=red' <<<"$out"; t [ -s "$tmp/root/logs/express-paused" ]; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "merge-gate: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
