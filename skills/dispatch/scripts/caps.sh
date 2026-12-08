@@ -9,8 +9,32 @@
 #          (express, express-sprint). No MODE line today, or anything else -> guarded: the caps above, unchanged.
 # Env: FACTORY_ROOT (default ~/Builder), DISPATCH_LOG (default $FACTORY_ROOT/logs/dispatch.log),
 #      DISPATCH_NOW (ISO date-time, tests).
+#
+# caps.sh eval (OPS-110): prints "run_sentinel run_breacher daily_cases daily_breacher" for the eval lane,
+#          separate from dispatch. Defaults 15 3 30 3. Optional EVAL_RUN_SENTINEL, EVAL_RUN_BREACHER,
+#          EVAL_DAILY_CASES, EVAL_DAILY_BREACHER in ops/sprint.env (any date) are clamped to hard ceilings
+#          20 3 40 5; any present but malformed value -> all defaults (fail closed).
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"; f="$root/ops/sprint.env"
+
+# Read KEY=VALUE lines only; never source the file.
+val() { { grep -E "^$1=" "$f" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
+
+if [ "${1:-}" = eval ]; then
+  defaults="15 3 30 3"
+  [ -f "$f" ] || { echo "$defaults"; exit 0; }
+  out=""
+  for kv in RUN_SENTINEL:15:20 RUN_BREACHER:3:3 DAILY_CASES:30:40 DAILY_BREACHER:3:5; do
+    IFS=: read -r k d hi <<<"$kv"
+    if grep -qE "^EVAL_$k=" "$f"; then
+      v="$(val "EVAL_$k")"
+      [[ "$v" =~ ^[0-9]{1,6}$ ]] || { echo "caps.sh: EVAL_$k not an integer, using default eval caps" >&2; echo "$defaults"; exit 0; }
+      v=$((10#$v)); [ "$v" -le "$hi" ] || v="$hi"
+    else v="$d"; fi
+    out="$out $v"
+  done
+  echo "${out# }"; exit 0
+fi
 now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"; today="${now:0:10}"
 log="${DISPATCH_LOG:-$root/logs/dispatch.log}"
 mode=guarded
@@ -27,8 +51,6 @@ max() { [ "$1" -ge "$2" ] && echo "$1" || echo "$2"; }
 normal() { out 6 20 2 5 normal; }
 [ -f "$f" ] || normal
 
-# Read KEY=VALUE lines only; never source the file.
-val() { { grep -E "^$1=" "$f" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
 until_d="$(val SPRINT_UNTIL)"
 [[ "$until_d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "caps.sh: SPRINT_UNTIL missing or bad, using normal caps" >&2; normal; }
 [[ ! "$today" > "$until_d" ]] || normal
