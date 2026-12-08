@@ -76,7 +76,7 @@ starts_sentinel() { tr '\n\r\t' '   ' <<<"$1" | head -c 4096 | grep -Eiq "^${SIG
 # xpath <token> <base> -> resolved path; ~ and $HOME expand, relative joins base; any other $, ` or glob fails.
 xpath() {
   local p="$1"
-  case "$p" in "~") p="$HOME" ;; "~/"*) p="$HOME/${p#\~/}" ;; '$HOME'|'${HOME}') p="$HOME" ;;
+  case "$p" in \~) p="$HOME" ;; \~/*) p="$HOME/${p#\~/}" ;; '$HOME'|'${HOME}') p="$HOME" ;;
     '$HOME/'*) p="$HOME/${p#\$HOME/}" ;; '${HOME}/'*) p="$HOME/${p#\$\{HOME\}/}" ;; esac
   case "$p" in ''|*'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) return 1 ;; esac
   [[ "$p" == /* ]] || { [ -n "$2" ] || return 1; p="$2/$p"; }
