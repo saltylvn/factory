@@ -38,6 +38,17 @@ test_app_key_blocked_every_role() {
   done
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"; allowed recon "grep -n pem README.md"
 }
+# OPS-51 round 2: agent-token.sh reads the key and prints a live token, so no role may run it directly.
+test_agent_token_blocked_every_role() {
+  for r in breacher sentinel sentinel-team recon overwatch planner; do
+    blocked "$r" "bash ~/Builder/skills/breach/scripts/agent-token.sh o/r"; blocked "$r" "./agent-token.sh o/r"
+    blocked "$r" "sh agent-token.sh o/r"; blocked "$r" "cd skills/breach/scripts && ./agent-token.sh"
+    blocked "$r" "T=\$(bash ~/Builder/skills/breach/scripts/agent-token.sh o/r)"
+    blocked "$r" "t=\$(bash skills/breach/scripts/agent-token.sh o/r)"; blocked "$r" "T=\`bash agent-token.sh o/r\`"
+  done
+  allowed breacher "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
+  allowed breacher "bash ~/Builder/skills/breach/scripts/breach-pr.sh o/r --title t"
+}
 test_sentinel_blocks() {
   blocked sentinel "git commit -m x"; blocked sentinel "git checkout main"; blocked sentinel "gh pr edit 8 --title x"
   blocked sentinel "gh api -X PUT repos/a/b/pulls/8/merge"; blocked sentinel "gh pr merge 8"; blocked sentinel "gh pr ready 8"

@@ -13,8 +13,10 @@
 # skills/dispatch/scripts/budget.sh is not affected: it only runs from /dispatch, which runs
 # inline (no agent hook), so it keeps appending to logs/dispatch.log.
 # Agent GitHub App key (OPS-51): no role may name ~/.config/factory/*.pem (or glob that folder,
-# or name agent-app.pem) in a command; only breach-push.sh / breach-pr.sh read it, via agent-token.sh,
-# in a child process the hook never sees. Breacher may not run raw `gh pr create` (breach-pr.sh only),
+# or name agent-app.pem) or agent-token (the script that reads the key and prints a live token) in a
+# command, so no role can run or capture agent-token.sh directly. breach-push.sh / breach-pr.sh call it
+# in a child process the hook never sees, so they still work. (Reading the script is still possible
+# with the Read tool; the hook only checks Bash.) Breacher may not run raw `gh pr create` (breach-pr.sh only),
 # `gh auth` (the Commander's login), or print a token: printenv, env, export/declare -p, any
 # $GH_TOKEN / $GITHUB_TOKEN / $FACTORY_AGENT_TOKEN reference, or `security find-*-password`.
 set -euo pipefail
@@ -68,7 +70,7 @@ gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
-key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem")
+key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem" "agent-token")
 logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
             "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
 
