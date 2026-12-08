@@ -7,9 +7,13 @@
 #            headAt, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
-# Action: {mission, agent: breacher|sentinel|recon|none, action: build|fix|review|intel|escalate, reason}
+# Action: {mission, agent: breacher|sentinel|team-alpha|team-bravo|recon|none,
+#          action: build|fix|review|check|intel|escalate, reason}
+# A review is three actions, in order: team-alpha check, team-bravo check (read-only Sentinel
+# Teams, run in parallel), then sentinel review (merges their findings into one verdict).
 # Caps: at most 2 breacher actions and 5 actions per run, or the sprint ceiling from caps.sh
 # (ROUTE_MAX_BREACHER/ROUTE_MAX_ACTIONS may lower them); the rest are listed in deferred.
+# Each Team run counts as one action; a review that does not fit whole is deferred whole.
 # Exit 3 = stand down active (routes nothing), 2 = bad input.
 set -euo pipefail
 standdown="${FACTORY_ROOT:-$HOME/Builder}/.stand-down"
@@ -32,6 +36,8 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
       | (.body | capture("^\\[Sentinel\\] Round (?<r>[0-9]+)/3 · (?<v>APPROVE|CHANGES|ESCALATE)")) as $m
       | {round: ($m.r | tonumber), verdict: $m.v, at}] | sort_by(.at) | last;
   def act($agent; $action; $reason; $rank): {mission: .id, agent: $agent, action: $action, reason: $reason, rank: $rank, n: num};
+  def review($reason): act("sentinel"; "review"; $reason; 2)
+      | .group = [(.agent = "team-alpha" | .action = "check"), (.agent = "team-bravo" | .action = "check"), .];
   def route:
     if (.state | IN("Todo", "In Progress", "In Review") | not) or has("human") then empty
     else last_sentinel as $s
@@ -43,7 +49,7 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
       elif .state == "In Review" and .pr != null then
         if .pr.ci == "red" then act("breacher"; "fix"; "CI red"; 3)
         elif .pr.ci != "green" then empty
-        elif $s == null or (.pr.headAt > $s.at) then act("sentinel"; "review"; "CI green, no verdict on head"; 2)
+        elif $s == null or (.pr.headAt > $s.at) then review("CI green, no verdict on head")
         elif $s.verdict == "CHANGES" then act("breacher"; "fix"; "Sentinel round \($s.round)/3: changes"; 3)
         else empty end
       else empty end
@@ -52,8 +58,9 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" '
   | if all(.missions[]; valid) then . else error("bad mission") end
   | [.missions[] | route] | sort_by(.rank, .n)
   | reduce .[] as $a ({actions: [], deferred: [], blocked: [], b: 0};
-      if $a.action == "wait" then .blocked += [$a.mission]
-      elif (.actions | length) >= $maxall or ($a.agent == "breacher" and .b >= $maxb)
+      ($a.group // [$a] | map(del(.rank, .n, .group))) as $g
+      | if $a.action == "wait" then .blocked += [$a.mission]
+      elif (.actions | length) + ($g | length) > $maxall or ($a.agent == "breacher" and .b >= $maxb)
       then .deferred += [$a.mission]
-      else .actions += [$a | del(.rank, .n)] | .b += (if $a.agent == "breacher" then 1 else 0 end) end)
+      else .actions += $g | .b += (if $a.agent == "breacher" then 1 else 0 end) end)
   | del(.b)' 2>/dev/null || { echo "route.sh: input must be a board snapshot {missions:[...]}" >&2; exit 2; }
