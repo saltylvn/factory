@@ -68,12 +68,19 @@ It prints `{"actions": [...], "deferred": [...], "blocked": [...]}`, already cap
 
 One agent at a time. Record each outcome (`ok` or the agent's one-line failure). Never retry an action in the same run.
 
+**Per-run metrics** (counts and durations only, never issue text), recorded for every action:
+- `dur`: seconds, `s=$(date +%s)` just before starting the action and `$(( $(date +%s) - s ))` right after it returns.
+- `tok`: total tokens from the Agent tool's reported usage, if it reports any; else `-`. Never estimate.
+- `fix`: from Breacher's report line `fix_attempts=<n>` (`build`, `fix`); else `-`.
+- `round`: `<r>` from Sentinel's round line `[Sentinel] Round <r>/3` (`review`); else `-`.
+An `escalate` action has `dur` from the Linear calls and `tok=-:fix=-:round=-`.
+
 ## Step 5: log
 Exactly one line per run, written by the script (never by hand). It appends the line to the local log and prints it:
 ```bash
-line=$(bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok OPS-2:sentinel:review:failed)
+line=$(bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=- OPS-2:sentinel:review:failed:dur=95:tok=-:fix=-:round=2)
 ```
-Each item is `<ticket>:<agent>:<action>:ok|failed`. These lines are the daily budget, so log every action that ran.
+Each item is `<ticket>:<agent>:<action>:<ok|failed>:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->` (the metrics from Step 4), e.g. `OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=-`. Old items without the metrics suffix stay valid; a malformed metric exits 2. These lines are the daily budget, so log every action that ran. `bash ~/Builder/skills/dispatch/scripts/metrics.sh summary [days]` summarises them per agent and action.
 
 Then mirror it: `save_comment` on the log issue (`budget.sh issue`) with body exactly `[Overwatch] Dispatch run <line>` (the printed line, unchanged). If the post fails, say so in the run summary (`Linear mirror failed: <error>`); never retry by hand-editing the line and never skip reporting it.
 
