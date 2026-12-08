@@ -104,8 +104,8 @@ test_ticket_sections() {
 }
 test_diff_too_long() {
   local d; d="$(copy long)"
-  local i; for i in $(seq 1 41); do echo ' x'; done >>"$d/cases/secret-01/diff.patch"
-  t broken "$d" "secret-01: diff.patch"
+  local n=0; while [ $n -lt 41 ]; do echo ' x'; n=$((n+1)); done >>"$d/cases/secret-01/diff.patch"
+  t broken "$d" "secret-01: diff.patch has 77 lines (max 40)"
 }
 test_diff_no_hunk() {
   local d; d="$(copy nohunk)"
