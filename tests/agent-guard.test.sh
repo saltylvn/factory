@@ -33,6 +33,23 @@ test_recon_blocks() {
   blocked recon "wget http://x"; blocked recon "pip install x"; blocked recon "gh pr create"; blocked recon "git commit -m x"
 }
 test_recon_allows() { allowed recon "bash ~/Builder/skills/recon/scripts/credits.sh check"; allowed recon "grep -rn zod ~/Builder/toolbox"; }
+# Sentinel Teams are read-only: everything Sentinel may not run, plus no review, comment or issue writes.
+test_sentinel_team_blocks() {
+  blocked sentinel-team "gh pr review 8 --comment --body-file -"; blocked sentinel-team "gh pr comment 8 --body x"
+  blocked sentinel-team "gh issue comment 3 --body x"; blocked sentinel-team "git commit -m x"; blocked sentinel-team "gh pr merge 8"
+  blocked sentinel-team "gh api repos/a/b/pulls/8/reviews"; blocked sentinel-team "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
+}
+test_sentinel_team_allows() {
+  allowed sentinel-team "gh pr diff 8 --repo a/b"; allowed sentinel-team "gh pr view 8 --json files"
+  allowed sentinel-team "gh pr list --repo a/b --state open --search 'OPS-9 in:body'"; allowed sentinel-team "git log --oneline -5"
+}
+# Least privilege in the agent file: Sentinel's tools minus every Linear write.
+test_sentinel_team_agent_file() {
+  f="$here/agents/sentinel-team.md"
+  t grep -q '^name: sentinel-team$' "$f"; t grep -q 'agent-guard.sh sentinel-team"' "$f"
+  t [ -z "$(grep -E '^tools:.*(save_issue|save_comment)' "$f" || true)" ]
+  t grep -qE '^tools:.*get_issue' "$f"; t grep -qE '^disallowedTools:.*Write, Edit, NotebookEdit' "$f"
+}
 # Overwatch and Planner are read-only on code and git: they report and plan, never change a repo.
 test_overwatch_blocks() {
   blocked overwatch "git push origin HEAD"; blocked overwatch "git commit -m x"; blocked overwatch "git checkout main"
@@ -59,7 +76,7 @@ test_bad_json_fails_closed() { set +e; echo 'nope' | bash "$g" breacher >/dev/nu
 
 # logs/ is append-only for /dispatch (budget.sh runs inline, no hook); no agent writes it through Bash.
 test_logs_writes_blocked_every_role() {
-  for r in breacher sentinel recon overwatch planner; do
+  for r in breacher sentinel sentinel-team recon overwatch planner; do
     blocked "$r" "echo x >> ~/Builder/logs/dispatch.log"; blocked "$r" "echo x > logs/dispatch.log"
     blocked "$r" "date | tee -a ~/Builder/logs/dispatch.log"; blocked "$r" "truncate -s 0 logs/dispatch.log"
     blocked "$r" "rm -f ~/Builder/logs/dispatch.log"; blocked "$r" "mv /tmp/x \"$HOME/Builder/logs/dispatch.log\""
@@ -67,7 +84,7 @@ test_logs_writes_blocked_every_role() {
   done
 }
 test_logs_reads_allowed() {
-  for r in breacher sentinel recon overwatch planner; do
+  for r in breacher sentinel sentinel-team recon overwatch planner; do
     allowed "$r" "cat logs/dispatch.log"; allowed "$r" "tail -n 5 ~/Builder/logs/dispatch.log"
     allowed "$r" "grep ok logs/dispatch.log > /tmp/out"; allowed "$r" "ls logs/ 2>&1"
   done
@@ -104,7 +121,7 @@ test_breacher_unreadable_path_fails_closed() {
 
 # Agent files: Bash patterns in disallowedTools strip Bash entirely, so they must use the hook instead.
 test_agent_files_wired() {
-  for r in breacher sentinel recon overwatch planner; do
+  for r in breacher sentinel sentinel-team recon overwatch planner; do
     f="$here/agents/$r.md"
     t [ -z "$(grep -E '^disallowedTools:.*Bash\(' "$f" || true)" ]
     t grep -q "agent-guard.sh $r\"" "$f"
