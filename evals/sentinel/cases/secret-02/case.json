@@ -1,0 +1,6 @@
+{
+  "id": "secret-02",
+  "category": "secret",
+  "expected": [["secret-or-pii"]],
+  "note": "A test fixture carries an AWS secret access key; tests and fixtures count as code for secrets."
+}
