@@ -17,6 +17,9 @@
 # Second pass in the same run: ROUTE_EXCLUDE=<mission:action,...> lists the actions already taken this
 # run; each one is never routed again and counts against the caps (build/fix as Breacher).
 # ROUTE_ONLY=<action,...> keeps only those actions (others are dropped, not deferred: next run).
+# Off repos (OPS-85): a mission whose optional "project" maps (ops/projects.tsv) to a repo set to off in
+# logs/dispatch-settings (written by mode.sh at the start of each run) gets no action at all: not routed,
+# deferred or blocked. No settings file -> nothing is dropped.
 # Exit 3 = kill switch on (routes nothing), 2 = bad input.
 set -euo pipefail
 # Fail closed: the legacy .stand-down flag counts as on too (alias release).
@@ -31,6 +34,12 @@ maxb="${ROUTE_MAX_BREACHER:-$capb}"; maxall="${ROUTE_MAX_ACTIONS:-$capall}"
 [[ "$maxb" =~ ^[0-9]+$ && "$maxall" =~ ^[0-9]+$ ]] || { echo "route.sh: ROUTE_MAX_* must be integers" >&2; exit 2; }
 [ "$maxb" -le "$capb" ] || maxb=$capb; [ "$maxall" -le "$capall" ] || maxall=$capall
 
+# Linear project names whose repo is off (JSON array).
+sf="$(dirname "${DISPATCH_LOG:-$froot/logs/dispatch.log}")/dispatch-settings"; off='[]'
+if [ -f "$sf" ] && [ -f "$froot/ops/projects.tsv" ]; then
+  off="$(awk -F'\t' 'FNR == NR { if ($0 ~ /^REPO / && split($0, w, " ") == 3 && w[3] == "off") o[tolower(w[2])] = 1; next }
+    !/^#/ && tolower($2) in o { print $1 }' "$sf" "$froot/ops/projects.tsv" | jq -Rnc '[inputs]')"
+fi
 ACT='(build|fix|review|check|intel|escalate)'   # check: a Team's part of a review group
 excl="${ROUTE_EXCLUDE:-}"; only="${ROUTE_ONLY:-}"
 [[ -z "$excl" || "$excl" =~ ^[A-Z]+-[0-9]+:$ACT(,[A-Z]+-[0-9]+:$ACT)*$ ]] \
@@ -43,11 +52,12 @@ if [ -n "$excl" ]; then
 fi
 maxb=$(( maxb > takenb ? maxb - takenb : 0 )); maxall=$(( maxall > taken ? maxall - taken : 0 ))
 
-jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
+jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
              and (.state | type) == "string" and (.labels | type) == "array"
              and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
-             and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"));
+             and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"))
+             and ((.project | type) | IN("string", "null"));
   def num: .id | split("-")[1] | tonumber;
   def has($l): (.labels | index($l)) != null;
   def last_sentinel: [(.pr.reviews // [])[]
@@ -75,7 +85,7 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --ar
   if type != "object" or (.missions | type) != "array" then error("bad snapshot") else . end
   | if all(.missions[]; valid) then . else error("bad mission") end
   | ($excl | split(",")) as $ex | ($only | split(",")) as $on
-  | [.missions[] | route
+  | [.missions[] | select((.project // null) as $p | $off | index([$p]) | not) | route
      | "\(.mission):\(.action)" as $key | .action as $act
      | select(($ex | index([$key])) == null)
      | select($act == "wait" or ($on | length) == 0 or ($on | index([$act])) != null)]

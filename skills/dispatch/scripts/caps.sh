@@ -4,11 +4,27 @@
 # Sprint:  values from ops/sprint.env while today <= SPRINT_UNTIL (YYYY-MM-DD), each clamped to
 #          a hard ceiling (25 60 4 8) so a bad edit can never remove the caps.
 # Anything missing, malformed or expired -> normal (fail closed to the lower caps).
-# Env: FACTORY_ROOT (default ~/Builder), DISPATCH_NOW (ISO date-time, tests).
+# Express (OPS-85): when today's latest "MODE=" line in the run log (written by mode.sh) says express,
+#          each cap is the higher of the above and 10 20 3 5, and the label gets "express" in front
+#          (express, express-sprint). No MODE line today, or anything else -> guarded: the caps above, unchanged.
+# Env: FACTORY_ROOT (default ~/Builder), DISPATCH_LOG (default $FACTORY_ROOT/logs/dispatch.log),
+#      DISPATCH_NOW (ISO date-time, tests).
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"; f="$root/ops/sprint.env"
 now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"; today="${now:0:10}"
-normal() { echo "6 20 2 5 normal"; exit 0; }
+log="${DISPATCH_LOG:-$root/logs/dispatch.log}"
+mode=guarded
+if [ -f "$log" ]; then
+  mode="$(awk -F'\t' -v d="$today" 'NF == 2 && substr($1, 1, 10) == d && $2 ~ /^MODE=/ { m = substr($2, 6) } END { print m }' "$log")"
+  [ "$mode" = express ] || mode=guarded
+fi
+out() { # out db da rb ra label -> applies Express on top, prints, exits
+  if [ "$mode" = express ]; then
+    set -- "$(max "$1" 10)" "$(max "$2" 20)" "$(max "$3" 3)" "$(max "$4" 5)" "express$([ "$5" = sprint ] && echo -sprint)"
+  fi
+  echo "$1 $2 $3 $4 $5"; exit 0; }
+max() { [ "$1" -ge "$2" ] && echo "$1" || echo "$2"; }
+normal() { out 6 20 2 5 normal; }
 [ -f "$f" ] || normal
 
 # Read KEY=VALUE lines only; never source the file.
@@ -21,4 +37,4 @@ clamp() { local v="$1" hi="$2"; [[ "$v" =~ ^[0-9]+$ ]] || { echo "bad"; return; 
 db=$(clamp "$(val DAILY_BREACHER)" 25); da=$(clamp "$(val DAILY_ACTIONS)" 60)
 rb=$(clamp "$(val RUN_BREACHER)" 4);   ra=$(clamp "$(val RUN_ACTIONS)" 8)
 for v in "$db" "$da" "$rb" "$ra"; do [ "$v" != bad ] || { echo "caps.sh: sprint.env value not an integer, using normal caps" >&2; normal; }; done
-echo "$db $da $rb $ra sprint"
+out "$db" "$da" "$rb" "$ra" sprint

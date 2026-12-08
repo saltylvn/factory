@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Tests for the Guarded / Express mode in dispatch (OPS-85): mode.sh (MODE line + 20-minute skip),
+# caps.sh/budget.sh/route.sh per mode, and auto-approve.sh. Linear and gh are mocked: the scripts
+# get Linear data as JSON on stdin, and a gh/linear stub on PATH fails the test if anything calls it.
+# Usage: bash tests/dispatch-mode.test.sh
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+S="$here/skills/dispatch/scripts"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
+
+mkdir -p "$tmp/bin" "$tmp/ops"
+for c in gh linear; do printf '#!/bin/sh\necho called >> "%s/external-calls"\nexit 1\n' "$tmp" > "$tmp/bin/$c"; chmod +x "$tmp/bin/$c"; done
+export PATH="$tmp/bin:$PATH"
+printf '%s\n' '# header' \
+  "$(printf 'Factory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-')" \
+  "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\tnpm run check\tready\t-')" \
+  "$(printf 'frisco\tsaltylvn/frisco\tprojects/frisco\t-\tready\t-')" \
+  "$(printf 'pilot\tsaltylvn/pilot\tprojects/_sandbox/pilot\t-\tready\t-')" > "$tmp/ops/projects.tsv"
+
+NOW=2026-12-08T09:00:00-0700
+export FACTORY_ROOT="$tmp" DISPATCH_LOG="$tmp/logs/dispatch.log"
+fresh() { rm -rf "$tmp/logs" "$tmp/.kill-switch" "$tmp/ops/sprint.env"; }
+# doc <mode> <repos json body>: a Factory settings doc with one json block.
+doc() { printf '# Factory settings\n\n```json\n{"version":1,"mode":"%s","repos":{%s},"updatedAt":"2026-12-08T09:00:00Z"}\n```\n' "$1" "${2:-}"; }
+REPOS='"saltylvn/factory":"express","saltylvn/war-room":"off","saltylvn/pilot":"prototype"'
+EXPRESS="$(doc express "$REPOS")"; GUARDED="$(doc guarded "$REPOS")"
+# mode <doc> [now] -> mode.sh output; exit code in $tmp/rc.
+mode() { local rc=0; DISPATCH_NOW="${2:-$NOW}" bash "$S/mode.sh" <<<"$1" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
+rc() { cat "$tmp/rc"; }
+caps() { DISPATCH_NOW="${1:-$NOW}" bash "$S/caps.sh" 2>/dev/null; }
+check() { DISPATCH_NOW="$NOW" bash "$S/budget.sh" check <<<'[]' 2>/dev/null | sed 's/ drift=yes$//'; }
+logrun() { DISPATCH_NOW="$NOW" bash "$S/budget.sh" log 0 "$@" >/dev/null; }
+todo() { jq -cn --arg id "$1" '{id:$id, state:"Todo", labels:["agent-ok"], comments:[], blockedBy:[], pr:null}'; }
+route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
+# tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
+tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
+  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b}'; }
+auto() { local d="$1"; shift; local rc=0
+  jq -cs --arg doc "$d" '{doc: $doc, tickets: .}' | bash "$S/auto-approve.sh" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
+approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
+
+# 1. mode.sh logs MODE=<mode> at the start of every run.
+test_mode_logged_express() { fresh; local out; out="$(mode "$EXPRESS")"
+  t [ "$(rc)" = 0 ]; t [ "$(head -1 <<<"$out")" = MODE=express ]; t [ "$(tail -1 <<<"$out")" = RUN=go ]
+  t [ "$(cat "$DISPATCH_LOG")" = "$NOW	MODE=express" ]; }
+test_mode_logged_guarded() { fresh; mode "$GUARDED" >/dev/null; t [ "$(cat "$DISPATCH_LOG")" = "$NOW	MODE=guarded" ]; }
+test_unreadable_is_guarded() { fresh; mode 'no json here' >/dev/null; t [ "$(rc)" = 0 ]
+  t [ "$(cat "$DISPATCH_LOG")" = "$NOW	MODE=guarded" ]; t [ "$(caps)" = "6 20 2 5 normal" ]; }
+test_run_log_still_parses() { fresh; mode "$EXPRESS" >/dev/null; logrun OPS-1:breacher:build:ok
+  t [ "$(check | cut -d' ' -f1)" = breacher_left=9 ]
+  t [ "$(DISPATCH_NOW="$NOW" bash "$S/metrics.sh" summary | sed -n 2p | cut -f1-3)" = "breacher	build	1" ]; }
+
+# 2. Guarded: no change from today (caps, budget line, route caps).
+test_guarded_caps_unchanged() { fresh; mode "$GUARDED" >/dev/null; t [ "$(caps)" = "6 20 2 5 normal" ]
+  t [ "$(check)" = "breacher_left=6 actions_left=20 run_breacher=2 run_actions=5 escalated=no mode=normal" ]; }
+test_no_mode_line_is_guarded() { fresh; t [ "$(caps)" = "6 20 2 5 normal" ]; }
+test_guarded_route_two_per_run() { fresh; mode "$GUARDED" >/dev/null
+  t [ "$(for i in 1 2 3 4; do todo OPS-$i; done | route | jq -c '[(.actions | length), .deferred]')" = '[2,["OPS-3","OPS-4"]]' ]; }
+test_guarded_never_skips() { fresh; mode "$GUARDED" >/dev/null; mode "$GUARDED" 2026-12-08T09:05:00-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
+test_guarded_sprint_unchanged() { fresh; printf '%s\n' SPRINT_UNTIL=2026-12-14 DAILY_BREACHER=20 DAILY_ACTIONS=60 RUN_BREACHER=4 RUN_ACTIONS=8 > "$tmp/ops/sprint.env"
+  mode "$GUARDED" >/dev/null; t [ "$(caps)" = "20 60 4 8 sprint" ]; }
+test_guarded_approves_nothing() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  t [ "$(approved "$GUARDED")" = "" ]; t [ "$(auto "$GUARDED" < "$tmp/in" | jq -r .mode)" = guarded ]; }
+
+# 3. Express: 10 Breacher per day, 3 per run; the daily caps still hold.
+test_express_caps() { fresh; mode "$EXPRESS" >/dev/null; t [ "$(caps)" = "10 20 3 5 express" ]
+  t [ "$(check)" = "breacher_left=10 actions_left=20 run_breacher=3 run_actions=5 escalated=no mode=express" ]; }
+test_express_route_three_per_run() { fresh; mode "$EXPRESS" >/dev/null
+  t [ "$(for i in 1 2 3 4; do todo OPS-$i; done | route | jq -c '[(.actions | length), .deferred]')" = '[3,["OPS-4"]]' ]; }
+test_express_daily_cap() { fresh; mode "$EXPRESS" >/dev/null; for i in $(seq 1 10); do logrun "OPS-$i:breacher:build:ok"; done
+  t [ "$(check)" = "breacher_left=0 actions_left=10 run_breacher=0 run_actions=5 escalated=no mode=express" ]; }
+test_express_sprint_keeps_higher() { fresh; printf '%s\n' SPRINT_UNTIL=2026-12-14 DAILY_BREACHER=20 DAILY_ACTIONS=60 RUN_BREACHER=4 RUN_ACTIONS=8 > "$tmp/ops/sprint.env"
+  mode "$EXPRESS" >/dev/null; t [ "$(caps)" = "20 60 4 8 express-sprint" ]; }
+test_yesterdays_express_is_guarded() { fresh; mode "$EXPRESS" 2026-12-07T19:00:00-0700 >/dev/null; t [ "$(caps)" = "6 20 2 5 normal" ]; }
+test_latest_mode_wins() { fresh; mode "$EXPRESS" >/dev/null; mode "$GUARDED" 2026-12-08T09:30:00-0700 >/dev/null
+  t [ "$(caps 2026-12-08T09:31:00-0700)" = "6 20 2 5 normal" ]; }
+
+# 4. Express 20-minute skip, using a timestamp file under logs/.
+test_express_skip_within_20_min() { fresh; mode "$EXPRESS" >/dev/null; t [ -f "$tmp/logs/dispatch-last-run" ]
+  local out; out="$(mode "$EXPRESS" 2026-12-08T09:19:59-0700)"; t [ "$(rc)" = 5 ]; t [ "$(tail -1 <<<"$out")" = RUN=skip ]
+  t [ "$(tail -1 "$DISPATCH_LOG")" = "2026-12-08T09:19:59-0700	MODE=express" ]
+  mode "$EXPRESS" 2026-12-08T09:20:00-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
+test_skip_does_not_move_stamp() { fresh; mode "$EXPRESS" >/dev/null; mode "$EXPRESS" 2026-12-08T09:10:00-0700 >/dev/null
+  mode "$EXPRESS" 2026-12-08T09:20:00-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
+test_bad_stamp_runs() { fresh; mkdir -p "$tmp/logs"; echo garbage > "$tmp/logs/dispatch-last-run"; mode "$EXPRESS" >/dev/null; t [ "$(rc)" = 0 ]
+  echo 99999999999 > "$tmp/logs/dispatch-last-run"; mode "$EXPRESS" >/dev/null; t [ "$(rc)" = 0 ]; }
+
+# 5. Kill switch in both modes.
+test_kill_switch_express() { fresh; mode "$EXPRESS" >/dev/null; touch "$tmp/.kill-switch"
+  set +e; todo OPS-1 | route >/dev/null 2>&1; local r=$?; set -e; t [ "$r" = 3 ]
+  tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 3 ]; }
+test_kill_switch_guarded() { fresh; mode "$GUARDED" >/dev/null; touch "$tmp/.kill-switch"
+  set +e; todo OPS-1 | route >/dev/null 2>&1; local r=$?; set -e; t [ "$r" = 3 ]; }
+
+# 6. Express auto-approval: agent-ok, not human, every blocker Done, repo express or prototype.
+test_auto_approves_qualifying() { fresh
+  { tk OPS-1 Backlog agent-ok,Feature Factory '[{"id":"OPS-9","state":"Done"}]'; tk OPS-2 Backlog agent-ok pilot; } > "$tmp/in"
+  t [ "$(approved "$EXPRESS")" = "OPS-1,OPS-2" ]; t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -r .comment)" = "[Overwatch] Auto-approved (Express)" ]; }
+test_auto_blocked() { fresh
+  { tk OPS-1 Backlog agent-ok Factory '[{"id":"OPS-9","state":"In Progress"}]'; tk OPS-2 Backlog agent-ok Factory '[{"id":"OPS-8","state":"Canceled"}]'; } > "$tmp/in"
+  t [ "$(approved "$EXPRESS")" = "" ]; t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c '[.skip[].reason]')" = '["blocked","blocked"]' ]; }
+test_auto_human() { fresh; tk OPS-1 Backlog agent-ok,human Factory > "$tmp/in"
+  t [ "$(approved "$EXPRESS")" = "" ]; t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -r '.skip[0].reason')" = human ]; }
+test_auto_no_agent_ok() { fresh; tk OPS-1 Backlog Feature Factory > "$tmp/in"; t [ "$(approved "$EXPRESS")" = "" ]; }
+test_auto_repo_off() { fresh; tk OPS-1 Backlog agent-ok "War Room" > "$tmp/in"
+  t [ "$(approved "$EXPRESS")" = "" ]; t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -r '.skip[0].reason')" = repo-off ]; }
+test_auto_repo_unlisted_is_guarded() { fresh; tk OPS-1 Backlog agent-ok frisco > "$tmp/in"
+  t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -r '.skip[0].reason')" = repo-guarded ]; }
+test_auto_product_repo_locked_off() { fresh; tk OPS-1 Backlog agent-ok frisco > "$tmp/in"
+  t [ "$(auto "$(doc express '"saltylvn/frisco":"express"')" < "$tmp/in" | jq -r '.skip[0].reason')" = repo-off ]; }
+test_auto_unknown_project() { fresh; tk OPS-1 Backlog agent-ok Nowhere > "$tmp/in"
+  t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -r '.skip[0].reason')" = unknown-project ]; }
+test_auto_ignores_non_backlog() { fresh; tk OPS-1 Todo agent-ok Factory > "$tmp/in"
+  t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c '[.approve, .skip]')" = '[[],[]]' ]; }
+test_auto_bad_input() { fresh; local r=0; bash "$S/auto-approve.sh" <<<'{"doc":"x","tickets":"nope"}' >/dev/null 2>&1 || r=$?; t [ "$r" = 2 ]
+  tk OPS-1 Backlog agent-ok Factory '[{"id":"OPS-9"}]' > "$tmp/in"; auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
+test_auto_unreadable_settings_is_guarded() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  t [ "$(approved 'not a settings doc')" = "" ]; t [ "$(auto 'x' < "$tmp/in" | jq -r .mode)" = guarded ]; }
+
+# 7. A repo set to off gets no actions at all, in both modes (Commander, 2026-12-08). War Room is off in REPOS.
+# Routed or deferred both count as "gets work"; off repos must appear in neither.
+# mi <id> <state> <labels csv> <project> [pr json] -> one route.sh mission with its project.
+mi() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson pr "${5:-null}" \
+  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], blockedBy:[], pr:$pr, project:$p}'; }
+offboard() { mi OPS-1 Todo agent-ok "War Room"; mi OPS-2 "In Review" agent-ok "War Room" '{"ci":"red","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
+  mi OPS-3 "In Review" agent-ok "War Room" '{"ci":"green","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
+  mi OPS-4 "In Progress" needs-intel "War Room"; mi OPS-5 Todo agent-ok Factory; }
+test_off_repo_no_actions() { for d in "$GUARDED" "$EXPRESS"; do fresh; mode "$d" >/dev/null
+  t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[], .blocked[]] | unique')" = '["OPS-5"]' ]; done; }
+test_off_saved_each_run() { fresh; mode "$EXPRESS" >/dev/null; mode "$(doc guarded '"saltylvn/factory":"off"')" 2026-12-08T09:30:00-0700 >/dev/null
+  t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[]] | unique')" = '["OPS-1","OPS-2","OPS-3","OPS-4"]' ]; }
+test_no_settings_file_routes_all() { fresh; t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[]] | unique')" = '["OPS-1","OPS-2","OPS-3","OPS-4","OPS-5"]' ]; }
+
+test_no_external_calls() { t [ ! -e "$tmp/external-calls" ]; }
+
+for f in $(declare -F | awk '/ test_/{print $3}' | grep -v test_no_external_calls) test_no_external_calls; do "$f"; done
+echo "dispatch-mode: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
