@@ -45,5 +45,10 @@ test_bad_ticket_id()   { t [ "$(code '[{"id":"x; rm","state":"Backlog","labels":
 test_labels_not_array() { t [ "$(code '[{"id":"OPS-1","state":"Backlog","labels":"agent-ok"}]' OPS-1)" -eq 2 ]; }
 test_missing_state()   { t [ "$(code '[{"id":"OPS-1","labels":["agent-ok"]}]' OPS-1)" -eq 2 ]; }
 
+# Scope revision (OPS-140): Step 3 records the approved criteria hash in the exact comment, none when missing.
+skill="$here/skills/approve/SKILL.md"
+test_skill_comment_has_scope() { t grep -qF 'Comment exactly: `[Commander] Human approval via /approve. scope=<hash>`' "$skill"
+  t grep -qF 'skills/approve/scripts/scope-hash.sh' "$skill"; t grep -qF 'scope=none' "$skill"; }
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "approve: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

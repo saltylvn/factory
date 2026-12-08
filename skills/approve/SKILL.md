@@ -34,9 +34,18 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 
 ## Step 3: approve
 For each id in `approve`, in order:
-1. `save_issue` with `state: Todo`. Change nothing else.
-2. Comment exactly: `[Commander] Human approval via /approve.`
-3. `get_issue` with `includeRelations`; keep the `blockedBy` ids whose status is not **Done** or **Canceled**. They do not stop the approval: dispatch holds the ticket until they close.
+1. `get_issue` with `includeRelations`. Pipe its `description`, exactly as returned (never retyped or reformatted), into the scope hash with a quoted heredoc:
+   ```bash
+   bash ~/Builder/skills/approve/scripts/scope-hash.sh <<'SCOPE_DESCRIPTION_END'
+   <description>
+   SCOPE_DESCRIPTION_END
+   ```
+   It prints 12 hex chars: the hash. Exit 2 (no description) or 3 (no **Acceptance criteria** section) → the hash is `none` (the acceptance record will show it as a gap). Any other non-zero exit → stop and report.
+2. `save_issue` with `state: Todo`. Change nothing else.
+3. Comment exactly: `[Commander] Human approval via /approve. scope=<hash>` (e.g. `scope=6c098f73b6ab` or `scope=none`).
+4. From the step 1 relations, keep the `blockedBy` ids whose status is not **Done** or **Canceled**. They do not stop the approval: dispatch holds the ticket until they close.
+
+**Scope revision** (design doc "Accountability" 3.4, OPS-140): `scope=<hash>` records which revision of the acceptance criteria was approved, so later edits and the acceptance record can be checked against it. Express auto-approval adds the same suffix (`auto-approve.sh`). The hash covers only the **Acceptance criteria** section, normalised so Linear's own rewrites on save do not change it: CR removed; markdown escapes undone; a link whose text equals its target (minus `http(s)://`), as Linear makes of bare file names (`[route.sh](<http://route.sh>)`), becomes its text; whitespace trimmed and collapsed; `-`/`*`/`+` bullets read as `-`; checkbox state ignored (ticking a box is not a change); blank lines dropped. The exact rules are in the header of `scope-hash.sh`; changing them changes every hash, so it is a Commander decision.
 
 If a Linear call fails, stop and report which tickets were approved before it. Never touch ids that are under `skip`.
 

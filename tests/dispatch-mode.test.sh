@@ -121,6 +121,20 @@ test_auto_bad_input() { fresh; local r=0; bash "$S/auto-approve.sh" <<<'{"doc":"
   tk OPS-1 Backlog agent-ok Factory '[{"id":"OPS-9"}]' > "$tmp/in"; auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 test_auto_unreadable_settings_is_guarded() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(approved 'not a settings doc')" = "" ]; t [ "$(auto 'x' < "$tmp/in" | jq -r .mode)" = guarded ]; }
+# Scope revision (OPS-140): each approved ticket's comment ends with scope=<scope-hash.sh of its description>.
+desc() { jq -c --arg d "$1" '. + {description: $d}'; }
+test_auto_comment_has_scope() { fresh
+  local d=$'**Goal:** g.\n\n**Acceptance criteria**\n\n- [ ] it works.\n\n**Area:** x'
+  { tk OPS-1 Backlog agent-ok Factory | desc "$d"; tk OPS-2 Backlog agent-ok Factory | desc '**Goal:** no criteria.'; tk OPS-3 Backlog agent-ok Factory; } > "$tmp/in"
+  local out; out="$(auto "$EXPRESS" < "$tmp/in")"; local want; want="$(printf '%s' "$d" | bash "$here/skills/approve/scripts/scope-hash.sh")"
+  t [ "$(jq -r '.comments["OPS-1"]' <<<"$out")" = "[Overwatch] Auto-approved (Express) scope=$want" ]
+  t [ "$(jq -r '.comments["OPS-2"]' <<<"$out")" = "[Overwatch] Auto-approved (Express) scope=none" ]
+  t [ "$(jq -r '.comments["OPS-3"]' <<<"$out")" = "[Overwatch] Auto-approved (Express) scope=none" ]
+  t [ "$(jq -r '.comments | keys | join(",")' <<<"$out")" = "OPS-1,OPS-2,OPS-3" ]; }
+test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
+  t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c .comments)" = '{}' ]; }
+test_auto_bad_description() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c '. + {description: 5}' > "$tmp/in"
+  auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 
 # 7. A repo set to off gets no actions at all, in both modes (Commander, 2026-12-08). War Room is off in REPOS.
 # Routed or deferred both count as "gets work"; off repos must appear in neither.
