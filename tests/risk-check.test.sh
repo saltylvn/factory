@@ -57,6 +57,7 @@ test_list_itself()        { pr 1 0 ops/risky-paths.txt; run; risky "ops/risky-pa
 test_rails_guard()        { pr 1 0 scripts/agent-guard.sh; run; risky "scripts/agent-guard.sh matches scripts/agent-guard.sh"; }
 test_rails_stand_down()   { pr 1 0 skills/stand-down/scripts/stand-down.sh; run; risky "matches skills/stand-down/*"; }
 test_rails_skill()        { pr 1 0 skills/recon/SKILL.md; run; risky "matches skills/*/SKILL.md"; }
+test_rails_registry()     { pr 1 0 toolbox/registry.md; run; risky "toolbox/registry.md matches toolbox/registry.md"; }
 test_rails_claude_md()    { pr 1 0 projects/x/CLAUDE.md; run; risky "matches CLAUDE.md"; }
 test_ci_workflow()        { pr 1 0 .github/workflows/ci.yml; run; risky "matches .github/*"; }
 test_ci_vercel()          { pr 1 0 apps/web/vercel.json; run; risky "matches vercel.json"; }
@@ -127,6 +128,15 @@ test_proto_new_dep_block(){
   diff_of 'diff --git a/package.json b/package.json' '+++ b/package.json' '+  "devDependencies": {' '+    "zod": "4.1.0"' '+  },'
   run prototype; low
 }
+# pkgjson <value>: one added "zod" line with that version value
+pkgjson() { pr 1 0 package.json; diff_of 'diff --git a/package.json b/package.json' '+++ b/package.json' "+    \"zod\": \"$1\""; }
+test_proto_range_ok()     { pkgjson '^4.1.0'; run prototype; low; }
+test_proto_npm_alias()    { pkgjson 'npm:lodash@4.17.21'; run prototype; risky "zod: not a plain version"; }
+test_proto_git_url()      { pkgjson 'git+https://host/x.git'; run prototype; risky "zod: not a plain version"; }
+test_proto_github_short() { pkgjson 'user/repo'; run prototype; risky "zod: not a plain version"; }
+test_proto_file_dep()     { pkgjson 'file:../x'; run prototype; risky "zod: not a plain version"; }
+test_proto_workspace()    { pkgjson 'workspace:*'; run prototype; risky "zod: not a plain version"; }
+test_proto_proto_in_reg() { pr 1 0 toolbox/registry.md; run prototype; risky "matches toolbox/registry.md"; }
 test_proto_lock_only()    { pr 40 3 pnpm-lock.yaml; diff_of 'diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml' '+  foo: 1.0.0'; run prototype; risky "lockfile without a manifest change"; }
 test_proto_python()       {
   pr 2 0 requirements.txt
@@ -137,6 +147,21 @@ test_proto_python_bad()   {
   pr 1 0 requirements-dev.txt
   diff_of 'diff --git a/requirements-dev.txt b/requirements-dev.txt' '+++ b/requirements-dev.txt' '+requests>=2'
   run prototype; risky "requests not in toolbox/registry.md"
+}
+test_proto_pep508_url()   {
+  pr 1 0 requirements.txt
+  diff_of 'diff --git a/requirements.txt b/requirements.txt' '+++ b/requirements.txt' '+mcp @ https://host/x.whl'
+  run prototype; risky "requirements.txt line has a URL or direct reference"
+}
+test_proto_req_vcs()      {
+  pr 1 0 requirements.txt
+  diff_of 'diff --git a/requirements.txt b/requirements.txt' '+++ b/requirements.txt' '+git+https://host/mcp.git#egg=mcp'
+  run prototype; risky "requirements.txt line has a URL or direct reference"
+}
+test_proto_pyproject_url(){
+  pr 1 0 pyproject.toml
+  diff_of 'diff --git a/pyproject.toml b/pyproject.toml' '+++ b/pyproject.toml' '+    "mcp @ https://host/x.whl",'
+  run prototype; risky "pyproject.toml line has a URL or direct reference"
 }
 test_proto_pyproject()    {
   pr 2 0 pyproject.toml uv.lock

@@ -29,6 +29,8 @@ skills/*/SKILL.md
 agents/*.md
 ops/projects.tsv
 ops/sprint.env
+# The prototype lane's dependency allowlist: adding a tool is a Commander decision.
+toolbox/registry.md
 CLAUDE.md
 AGENTS.md
 .claude/*

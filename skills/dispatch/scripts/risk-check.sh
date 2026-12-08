@@ -11,7 +11,8 @@
 #   3. Default lane: additions + deletions > 400 -> risky.
 #   4. Lane "prototype": no size cap; files matching only "deps" globs pass when every added
 #      package line names a package whose Tool cell in toolbox/registry.md has it in backticks
-#      and whose Verdict is Adopt or Pilot. Supported: package.json, requirements*.txt,
+#      and whose Verdict is Adopt or Pilot, with a plain version (package.json: digits with an
+#      optional ~ ^ < > = prefix; Python: no "@", URL or file: spec). Supported: package.json, requirements*.txt,
 #      pyproject.toml; lockfiles pass only alongside a passing manifest; anything else is risky.
 # Glob semantics: see the header of ops/risky-paths.txt.
 # Env: FACTORY_ROOT (default ~/Builder). Read-only: calls only `gh pr view` and `gh pr diff`.
@@ -97,6 +98,10 @@ registered() { # registered <name>: Tool cell has `name` and Verdict starts with
     END { exit !found }' "$registry"
 }
 need() { registered "$1" || risky "$1 not in toolbox/registry.md ($2)"; }
+# Only plain registry versions pass: no npm aliases, git/http/file/link/workspace specs or paths.
+plain() { [[ "$1" =~ ^[~^\<\>=]*[0-9][0-9A-Za-z.+-]*$ ]]; }
+# Python: a PEP 508 direct reference ("name @ url") or any URL/VCS/file spec is never a registry package.
+direct() { [[ "$1" == *@* || "$1" == *://* || "$1" == *file:* ]]; }
 
 manifests=0; locks=()
 for path in "${dep_files[@]}"; do
@@ -107,14 +112,17 @@ for path in "${dep_files[@]}"; do
         l="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$l")"
         case "$l" in ""|"{"|"}"|"},"|"]"|"],") continue ;; esac
         [[ "$l" =~ ^\"(dependencies|devDependencies|peerDependencies|optionalDependencies)\":[[:space:]]*\{$ ]] && continue
-        [[ "$l" =~ ^\"([^\"]+)\":[[:space:]]*\"[^\"]*\",?$ ]] || risky "$path line not a registered package"
-        need "${BASH_REMATCH[1]}" "$path"
+        [[ "$l" =~ ^\"([^\"]+)\":[[:space:]]*\"([^\"]*)\",?$ ]] || risky "$path line not a registered package"
+        name="${BASH_REMATCH[1]}"; ver="${BASH_REMATCH[2]}"
+        need "$name" "$path"
+        plain "$ver" || risky "$name: not a plain version ($path)"
       done < <(added "$path")
       manifests=$((manifests+1)) ;;
     requirements*.txt)
       while IFS= read -r l; do
         l="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$l")"
         [[ -z "$l" || "$l" == \#* ]] && continue
+        direct "$l" && risky "$path line has a URL or direct reference"
         [[ "$l" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*) ]] || risky "$path line not a registered package"
         need "$(tr '_' '-' <<<"${BASH_REMATCH[1]}")" "$path"
       done < <(added "$path")
@@ -124,6 +132,7 @@ for path in "${dep_files[@]}"; do
         l="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$l")"
         case "$l" in ""|"]"|"],"|\#*) continue ;; esac
         [[ "$l" =~ ^[A-Za-z0-9_-]+[[:space:]]*=[[:space:]]*\[$ ]] && continue
+        direct "$l" && risky "$path line has a URL or direct reference"
         [[ "$l" =~ ^\"([A-Za-z0-9][A-Za-z0-9._-]*) ]] || risky "$path line not a registered package"
         need "$(tr '_' '-' <<<"${BASH_REMATCH[1]}")" "$path"
       done < <(added "$path")
