@@ -13,21 +13,45 @@ repo="${1:-}"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "usage: agent-token.sh <owner/repo>" >&2; exit 2; }
 die() { echo "agent-token: $1" >&2; exit 8; }
 
-# Caller check: the parent must be `<shell> <path>/breach-{push,pr}.sh ...` (or the script run via its
-# shebang), and <path> must resolve to this script's own folder. Anything unclear is refused (fails closed).
-refuse() { echo "agent-token: refused: only breach-push.sh or breach-pr.sh may mint the agent token" >&2; exit 10; }
-self_dir="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || refuse
-parent="$(ps -o args= -p "$PPID" 2>/dev/null)" || refuse
-read -r w1 w2 _ <<<"$parent" || true
-case "${w1##*/}" in bash|-bash|sh|zsh|dash) script="${w2:-}" ;; *) script="${w1:-}" ;; esac
-case "${script##*/}" in breach-push.sh|breach-pr.sh) ;; *) refuse ;; esac
-if [[ "$script" != /* ]]; then
-  pcwd="$(readlink "/proc/$PPID/cwd" 2>/dev/null || lsof -a -p "$PPID" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
-  [[ "$pcwd" == /* ]] || refuse
-  script="$pcwd/$script"
+# Caller check (OPS-100). BEST-EFFORT, defence in depth only: a process cannot reliably prove its parent's
+# identity to a same-user child in bash. The main controls are agent-guard.sh and each agent's tool list.
+# What it checks about the parent process P (Linux: /proc; macOS: ps and lsof); any doubt is refused:
+#   1. P's real executable is bash (not argv0, which `exec -a` sets);
+#   2. P's argv0 has no whitespace (an `exec -a 'bash <dir>/breach-pr.sh'` spoof has some);
+#   3. P's argv[1] and the script bash holds open (fd 255) are the same file: breach-push.sh or
+#      breach-pr.sh in this folder (a `bash -c` with `exec 255<` has argv[1] = -c);
+#   4. P's start-up environment is readable and has no BASH_ENV, ENV or exported function (BASH_FUNC_*),
+#      which run caller code inside the real ship script (bash has not opened fd 255 yet while BASH_ENV runs).
+# Not covered (follow-up): a caller that controls FACTORY_ROOT or PATH for the ship scripts.
+refuse() { echo "agent-token: refused: only breach-push.sh or breach-pr.sh may mint the agent token ($1)" >&2; exit 10; }
+self_dir="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || refuse "own folder"
+p="$PPID"
+phys() { local f="$1" d; [[ "$f" == /* ]] || f="$pcwd/$f"; d="$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && pwd -P)" || return 1
+         [[ -f "$d/${f##*/}" ]] && printf '%s/%s\n' "$d" "${f##*/}"; }
+if [[ -d "/proc/$p" ]]; then
+  exe="$(readlink "/proc/$p/exe" 2>/dev/null)" || refuse "parent executable"
+  pcwd="$(readlink "/proc/$p/cwd" 2>/dev/null)" || refuse "parent cwd"
+  open="$(readlink "/proc/$p/fd/255" 2>/dev/null)" || refuse "parent script fd"
+  argv0="$(tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | sed -n 1p)"
+  argv1="$(tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | sed -n 2p)"
+  penv="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null)" || refuse "parent environment"
+else
+  lsofn() { lsof -a -p "$p" -d "$1" -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; }
+  exe="$(lsofn txt)"; pcwd="$(lsofn cwd)"; open="$(lsofn 255)"
+  argv0="$(ps -o comm= -p "$p" 2>/dev/null)" || refuse "parent argv0"   # macOS comm = the full argv0
+  args="$(ps -o args= -p "$p" 2>/dev/null)" || refuse "parent args"
+  [[ "$args" == "$argv0 "* ]] || refuse "parent args"
+  argv1="${args#"$argv0 "}"; argv1="${argv1%% *}"                         # a path with spaces fails closed
+  penv="$(ps -E -ww -o command= -p "$p" 2>/dev/null | tr ' ' '\n')" || refuse "parent environment"
 fi
-caller_dir="$(cd -P -- "$(dirname -- "$script")" 2>/dev/null && pwd -P)" || refuse
-[[ "$caller_dir" == "$self_dir" && -f "$caller_dir/${script##*/}" ]] || refuse
+[[ "${exe##*/}" =~ ^bash(-[0-9.]+)?$ ]] || refuse "parent is not bash"
+[[ -n "$argv0" && ! "$argv0" =~ [[:space:]] ]] || refuse "parent argv0"
+[[ "$pcwd" == /* && "$open" == /* && -n "$argv1" ]] || refuse "parent script"
+case "${open##*/}" in breach-push.sh|breach-pr.sh) ;; *) refuse "parent script" ;; esac
+open="$(phys "$open")" && [[ "$open" == "$self_dir/"* ]] || refuse "parent script"
+[[ "$(phys "$argv1")" == "$open" ]] || refuse "parent argv"
+grep -q '^PATH=' <<<"$penv" || refuse "parent environment unreadable"
+! grep -Eq '^(BASH_ENV|ENV|BASH_FUNC_[^=]*)=' <<<"$penv" || refuse "parent environment"
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
 envf="$cfg/app.env"

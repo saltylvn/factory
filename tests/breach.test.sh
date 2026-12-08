@@ -2,6 +2,7 @@
 # Tests for skills/breach/scripts/{breach-prepare,breach-push,breach-pr,agent-token}.sh using throwaway
 # git repos and stub curl/openssl/gh/agent-token (no network).
 set -euo pipefail
+unset BASH_ENV ENV   # deterministic: the ship scripts refuse both (OPS-100)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"
@@ -204,6 +205,10 @@ cp "$mfx/breach-pr.sh" "$mfx/breach-push.sh"
 t [ "$(cd "$mfx" && FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash breach-push.sh o/r)" = "$TOKEN" ]   # relative path resolves
 chmod +x "$mfx/breach-push.sh"
 t [ "$(FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$mfx/breach-push.sh" o/r)" = "$TOKEN" ]              # executed via shebang
+# Sentinel round 1 bypasses (no recursion: nothing here re-reads BASH_ENV or calls itself)
+denied bash -c "exec -a 'bash $mfx/breach-pr.sh' bash -c 'bash $mfx/agent-token.sh o/r; exit \$?'"   # argv0 spoof
+denied bash -c "exec -a bash bash -c 'exec 255<$mfx/breach-pr.sh; bash $mfx/agent-token.sh o/r; exit \$?'"  # fd 255 spoof
+denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"                       # exported function
 
 # The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
 real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
@@ -216,6 +221,20 @@ t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$out"
 : > "$real/gh.log"
 ( cd "$real/skills/breach/scripts" && rp bash breach-pr.sh o/demo --title rel >/dev/null 2>&1 )
 t grep -q '^gh pr create --repo o/demo --title rel token=agent$' "$real/gh.log"         # relative invocation
+# BASH_ENV runs caller code inside the real ship script: the token script refuses it (exit 10, no API call)
+# even when that code unsets BASH_ENV first; the evil file unsets it before anything else, so no recursion.
+printf 'unset BASH_ENV ENV\nbash "%s" o/demo > "%s/leak" 2>/dev/null; echo $? > "%s/leak.rc"\n' \
+  "$real/skills/breach/scripts/agent-token.sh" "$tmp" "$tmp" > "$tmp/evil.sh"
+rm -f "$tmp/curl.log" "$tmp/leak" "$tmp/leak.rc"; : > "$real/gh.log"
+BASH_ENV="$tmp/evil.sh" rp bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title evil >/dev/null 2>&1 || true
+t [ "$(cat "$tmp/leak.rc")" = 10 ]; t [ ! -s "$tmp/leak" ]; t [ ! -e "$tmp/curl.log" ]
+# The ship scripts refuse to start with BASH_ENV or ENV set (harmless empty file; gh and git never run)
+: > "$tmp/empty.sh"; : > "$tmp/git.log"; : > "$real/gh.log"
+t [ "$(BASH_ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
+t [ "$(ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
+t [ "$(BASH_ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+t [ "$(ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+t [ ! -s "$real/gh.log" ]; t [ ! -s "$tmp/git.log" ]
 ( cd "$wt" && echo v > v.txt && git add v.txt && git commit -qm "v" )
 : > "$tmp/git.log"
 t [ "$(rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 0 ]

@@ -74,6 +74,9 @@ word()    { echo "${B}($1)(${S}|$)"; }
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
 # Breacher's ship scripts (breach-push.sh, breach-pr.sh; not breach-prepare.sh): every other role is blocked (OPS-100).
 BREACH_SHIP='breach-(push|pr)([^e]|$)'
+# Spoofs of the token script's caller check (OPS-100): a fake argv0 (exec -a) and caller code run inside a
+# real ship script (BASH_ENV, ENV). Read-only roles never need them.
+spoof_rules=("${B}exec${S}+-[[:alnum:]]*a" "BASH_ENV" "(^|[^[:alnum:]_])ENV=")
 key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem" "agent-token")
 logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
             "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
@@ -98,6 +101,7 @@ case "$role" in
   *) block "unknown role" ;;
 esac
 
+[ "$role" = "breacher" ] || rules+=("${spoof_rules[@]}")
 for r in "${rules[@]}" "${key_rules[@]}" "${logs_rules[@]}"; do
   if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
 done
