@@ -12,6 +12,18 @@
 #                                 -> appends this run's line and prints it; a malformed item or metric -> exit 2
 #   budget.sh escalated           -> records that today's cap was escalated (once per day)
 #   budget.sh issue               -> prints the Linear log issue id (DISPATCH_LOG_ISSUE in ops/dispatch.env)
+# Eval lane (OPS-110), separate from the dispatch budget; caps from `caps.sh eval`:
+#   budget.sh eval-check < comments.json -> cases_left=N breacher_left=N run_sentinel=N run_breacher=N [drift=yes]
+#                                    stdin: the eval log issue's comments as [{body, createdAt}]. Only bodies
+#                                    that START with "[Overwatch] Eval run " count; their first line must be
+#                                    "<sentinel|breacher> <runId> passed=<p>/<n>" (n cases), dated by createdAt
+#                                    in DISPATCH_NOW's offset. Counts use max(local, Linear) for today.
+#                                    exit 3 when the kill switch (or legacy .stand-down) is on (checked first),
+#                                    exit 4 when no cases are left today, exit 2 on bad input or a corrupt log.
+#   budget.sh eval-log <sentinel|breacher> <cases> <passed> <runId>
+#                                 -> appends "<ts>\tsuite=..\tcases=..\tpassed=..\trun=.." to EVAL_LOG
+#                                    (default $FACTORY_ROOT/logs/evals.log) and prints it; bad args -> exit 2
+#   budget.sh eval-issue          -> prints the Linear eval log issue id (EVAL_LOG_ISSUE in ops/dispatch.env)
 # "Today" is the local date of DISPATCH_NOW. Env: DISPATCH_LOG (default ~/Builder/logs/dispatch.log),
 # DISPATCH_DAILY_BREACHER, DISPATCH_DAILY_ACTIONS (defaults from caps.sh: 6/20, or the sprint/express values),
 # MODE lines (mode.sh, one per run) are skipped when counting.
@@ -66,6 +78,56 @@ linear() {
   count <(printf '%s\n' "$lines") || die "a Linear dispatch run comment is malformed"
 }
 min() { [ "$1" -lt "$2" ] && echo "$1" || echo "$2"; }
+# cfg_issue KEY -> the issue id from ops/dispatch.env. Read KEY=VALUE only; never source the file.
+cfg_issue() {
+  local f id
+  f="${FACTORY_ROOT:-$HOME/Builder}/ops/dispatch.env"
+  [ -f "$f" ] || die "missing $f"
+  id="$({ grep -E "^$1=" "$f" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
+  [[ "$id" =~ ^[A-Z]+-[0-9]+$ ]] || die "$1 missing or bad in $f"
+  echo "$id"
+}
+
+# --- Eval lane (OPS-110) ---
+EVAL_PREFIX='[Overwatch] Eval run '
+RUNID='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+elog="${EVAL_LOG:-${FACTORY_ROOT:-$HOME/Builder}/logs/evals.log}"
+# eval_count FILE -> "cases breacher_cases" for today; fails closed on any malformed line.
+eval_count() {
+  awk -F'\t' -v d="$today" -v ts="$TS" '
+    $0 == "" { next }
+    NF != 5 || $1 !~ ts || $2 !~ /^suite=(sentinel|breacher)$/ || $3 !~ /^cases=[0-9]+$/ || $4 !~ /^passed=[0-9]+$/ \
+      || length($3) > 12 || length($4) > 13 || $5 !~ /^run=[A-Za-z0-9][A-Za-z0-9._-]*$/ || length($5) > 68 { bad = 1; exit }
+    substr($4, 8) + 0 > substr($3, 7) + 0 { bad = 1; exit }
+    substr($1, 1, 10) == d { c += substr($3, 7); if ($2 == "suite=breacher") b += substr($3, 7) }
+    END { if (bad) exit 1; print c + 0, b + 0 }' "$1"
+}
+eval_used() {
+  [ -f "$elog" ] || { echo "0 0"; return; }
+  eval_count "$elog" || die "eval log is corrupt: $elog"
+}
+# eval_linear -> same counts from the eval log issue's comments on stdin (fail closed).
+eval_linear() {
+  local input tz off
+  [ -t 0 ] && die "eval-check needs the eval log issue's comments as JSON on stdin"
+  tz="${now:19}"; off=0
+  if [ "$tz" != Z ]; then off=$(( (10#${tz:1:2} * 3600 + 10#${tz:3:2} * 60) * (${tz:0:1}1) )); fi
+  input="$(cat)"
+  jq -er --arg p "$EVAL_PREFIX" --arg d "$today" --argjson off "$off" '
+    if type != "array" then error("not an array") else . end
+    | [ .[] | if type != "object" then error("not a comment") else . end
+        | select((.body | type) == "string" and (.body | startswith($p)))
+        | (.createdAt
+            | if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$") then . else error("bad createdAt") end
+            | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 + $off | todate[0:10]) as $day
+        | (.body | ltrimstr($p) | split("\n")[0] | sub("\\s+$"; "")
+            | capture("^(?<s>sentinel|breacher) (?<r>[A-Za-z0-9][A-Za-z0-9._-]{0,63}) passed=(?<p>[0-9]{1,6})/(?<n>[0-9]{1,6})$")
+            // error("bad eval run line")) as $m
+        | if ($m.p | tonumber) > ($m.n | tonumber) then error("passed > cases") else . end
+        | select($day == $d) | {s: $m.s, n: ($m.n | tonumber)} ]
+    | "\(map(.n) | add // 0) \(map(select(.s == "breacher") | .n) | add // 0)"' <<<"$input" 2>/dev/null \
+    || die "comments must be a JSON array of {body, createdAt} with well-formed eval run lines"
+}
 
 case "${1:-}" in
   check)
@@ -91,12 +153,29 @@ case "${1:-}" in
   escalated)
     used >/dev/null; mkdir -p "$(dirname "$log")"
     printf '%s\tevent=cap-reached\n' "$now" >> "$log" ;;
-  issue)
-    # Read KEY=VALUE only; never source the file.
-    f="${FACTORY_ROOT:-$HOME/Builder}/ops/dispatch.env"
-    [ -f "$f" ] || die "missing $f"
-    id="$({ grep -E '^DISPATCH_LOG_ISSUE=' "$f" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
-    [[ "$id" =~ ^[A-Z]+-[0-9]+$ ]] || die "DISPATCH_LOG_ISSUE missing or bad in $f"
-    echo "$id" ;;
-  *) die "usage: budget.sh check | log <deferred> [items] | escalated | issue" ;;
+  issue) cfg_issue DISPATCH_LOG_ISSUE ;;
+  eval-check)
+    froot="${FACTORY_ROOT:-$HOME/Builder}"
+    if [ -e "$froot/.kill-switch" ] || [ -e "$froot/.stand-down" ]; then echo "budget.sh: kill switch on, no evals" >&2; exit 3; fi
+    read -r ers erb edc edb <<<"$(bash "$(dirname "$0")/caps.sh" eval)"
+    u="$(eval_used)" || exit 2; read -r lc lb <<<"$u"
+    r="$(eval_linear)" || exit 2; read -r rc_ rb_ <<<"$r"
+    uc=$(( lc > rc_ ? lc : rc_ )); ub=$(( lb > rb_ ? lb : rb_ ))
+    drift=""; if [ "$lc" -ne "$rc_" ] || [ "$lb" -ne "$rb_" ]; then drift=" drift=yes"; fi
+    cl=$(( edc > uc ? edc - uc : 0 )); bl=$(min "$(( edb > ub ? edb - ub : 0 ))" "$cl")
+    echo "cases_left=$cl breacher_left=$bl run_sentinel=$(min "$ers" "$cl") run_breacher=$(min "$erb" "$bl")$drift"
+    [ "$cl" -gt 0 ] || { echo "budget.sh: daily eval case cap reached ($edc)" >&2; exit 4; } ;;
+  eval-log)
+    [ $# -eq 5 ] || die "usage: budget.sh eval-log <sentinel|breacher> <cases> <passed> <runId>"
+    [[ "$2" =~ ^(sentinel|breacher)$ ]] || die "suite must be sentinel or breacher"
+    [[ "$3" =~ ^[0-9]{1,6}$ && "$4" =~ ^[0-9]{1,6}$ ]] || die "cases and passed must be counts"
+    [ $((10#$4)) -le $((10#$3)) ] || die "passed cannot exceed cases"
+    [[ "$5" =~ $RUNID ]] || die "bad runId: $5"
+    eval_used >/dev/null
+    line="$(printf '%s\tsuite=%s\tcases=%s\tpassed=%s\trun=%s' "$now" "$2" "$((10#$3))" "$((10#$4))" "$5")"
+    mkdir -p "$(dirname "$elog")"
+    printf '%s\n' "$line" >> "$elog"
+    printf '%s\n' "$line" ;;
+  eval-issue) cfg_issue EVAL_LOG_ISSUE ;;
+  *) die "usage: budget.sh check | log <deferred> [items] | escalated | issue | eval-check | eval-log <suite> <cases> <passed> <runId> | eval-issue" ;;
 esac
