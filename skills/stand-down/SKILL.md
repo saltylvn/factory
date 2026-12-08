@@ -7,7 +7,7 @@ allowed-tools: Bash(bash ~/Builder/skills/stand-down/scripts/stand-down.sh:*)
 metadata:
   team: special-ops
   linear: none
-  call-sign: overwatch
+  agent-name: overwatch
   exempt-from-stand-down-check: "true"
 ---
 

@@ -7,7 +7,7 @@ disallowed-tools: Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), Ba
 metadata:
   team: special-ops
   linear: write
-  call-sign: breacher
+  agent-name: breacher
 ---
 
 # /breach
