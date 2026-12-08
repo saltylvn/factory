@@ -12,10 +12,11 @@ rows="$(grep -v '^#' "$registry" | grep -v '^[[:space:]]*$' || true)"
 n=0
 while IFS= read -r row; do
   n=$((n+1))
-  t [ "$(awk -F'\t' '{print NF}' <<<"$row")" -eq 5 ]                 # exactly 5 tab-separated columns
-  IFS=$'\t' read -r name github local_path check pr_mode <<<"$row"
+  t [ "$(awk -F'\t' '{print NF}' <<<"$row")" -eq 6 ]                 # exactly 6 tab-separated columns
+  IFS=$'\t' read -r name github local_path check pr_mode ui_check <<<"$row"
   t [ -n "$name" ]
   t [ -n "$check" ]                                                     # "-" when discovered from the repo
+  t [ -n "$ui_check" ]                                                  # "-" when the project has no UI check
   t grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' <<<"$github"        # owner/repo
   t grep -Eq '^(ready|draft)$' <<<"$pr_mode"
   [[ "$local_path" != /* && "$local_path" != *..* ]] && t true || t false   # relative to ~/Builder, no escapes

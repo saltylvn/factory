@@ -2,26 +2,28 @@
 
 Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` links each `*.md` here into `~/.claude/agents/`. Design: `playbook/design/special-ops-team.md`.
 
-| File | Call sign | Skills that run as it |
+| File | Agent name | Skills that run as it |
 |---|---|---|
-| `overwatch.md` | Overwatch (chief of staff) | `/sitrep` (`/stand-down` runs inline; it only touches the flag file) |
-| `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
+| `overwatch.md` | Overwatch (chief of staff; guard role `overwatch`, read-only on git) | `/status-report` status report, with `/sitrep` as a deprecated alias (`/kill-switch`, runs inline; it only touches the flag file) |
+| `planner.md` | Planner (architect; guard role `planner`, read-only on git) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
+| `sentinel-team.md` | Sentinel Teams (Team Alpha, Team Bravo) | No skill of its own: `/dispatch` starts both in parallel before each review (`skills/sentinel/team.md`); read-only, no Linear writes, no PR review or comment; each run is one dispatch action |
 | `recon.md` | Recon (scout) | `/recon` runs inline; read-only (no Write/Edit, installs, `curl`, PRs); Firecrawl use capped by `skills/recon/scripts/credits.sh` |
 
-**Dispatcher:** `/dispatch` (skill only, runs as Overwatch) reads the board, runs `skills/dispatch/scripts/route.sh` (deterministic routing, capped at 2 Breacher and 5 actions per run) and starts the agents above headless. Log: `logs/dispatch.log` (local).
+**Dispatcher:** `/dispatch` (skill only, runs as Overwatch) reads the board, runs `skills/dispatch/scripts/route.sh` (deterministic routing, capped at 2 Breacher and 5 actions per run) and starts the agents above headless. Log: `logs/dispatch.log` (local), mirrored as one `[Overwatch] Dispatch run <line>` comment per run on the Linear log issue (`DISPATCH_LOG_ISSUE` in `ops/dispatch.env`); `budget.sh check` uses the higher of the two counts, so deleting the local log never raises the daily budget, and reports `drift=yes` when they disagree.
 
-Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push` or `gh pr create`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and missions outside the registry.
+Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push` or `gh pr create`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and tickets outside the registry.
 
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.
+- **Each allowlist covers its skill, no more:** `tests/agent-tools.test.sh` fails when a skill uses a tool (named, or by rule: Context7, `[Agent]` comments, design doc links, Firecrawl) its agent lacks, or when an agent holds a write tool its skill never uses.
 - **Never put `Bash(...)` patterns in an agent's `disallowedTools`:** Claude Code removes the whole Bash tool for that subagent. Command-level blocks live in `scripts/agent-guard.sh`, wired as each agent's `PreToolUse` hook (`bash $HOME/Builder/scripts/agent-guard.sh <role>`); `tests/agent-guard.test.sh` checks both. Matching is broad and fails closed.
 - **Breacher writes only in its worktree:** its hook matcher is `Bash|Write|Edit|NotebookEdit`, and the guard allows Write/Edit/NotebookEdit only for paths that resolve (after `..` and symlinks) inside `~/Builder/_worktrees/`. The registry, `logs/` and the Factory checkout are off limits; an unreadable path is blocked.
 - **Breacher's GitHub identity is the agent App, not the Commander:** `breach-push.sh` and `breach-pr.sh` are its only way to push and open PRs. Each mints a short-lived installation token for GitHub App `saltylvn-build-factory` (OPS-46) with `skills/breach/scripts/agent-token.sh`: RS256 JWT signed by `openssl` from `~/.config/factory/agent-app.pem`, ids from `~/.config/factory/app.env`, scoped to that one repo with only contents and pull_requests write. No key, no config or an API error means exit 8 and nothing is pushed (fails closed). The push clears every git credential helper and hands the token over only through a throwaway `GIT_ASKPASS` and the command's environment (never the remote URL, git config or argv). It refuses with exit 9, before minting, unless origin's effective push URL (after `insteadOf`, `pushInsteadOf` and `pushurl`) is `https://github.com/<owner/repo>` for the token's repo, and runs with SSH transports disabled and `GIT_SSH*` unset, so it can never fall back to the Commander's SSH key; the PR runs `gh` with `GH_TOKEN`. The guard blocks every role from naming the `.pem`, and blocks Breacher from raw `gh pr create`, `gh auth`, `printenv`/`env`, `$GH_TOKEN`-style references and `security find-*-password`.
 - **No agent writes `logs/`:** for every role the guard blocks Bash commands that write a `logs/` path (`>`, `>>`, `tee`, `truncate`, `rm`, `mv`, `cp`); reading stays allowed. `/dispatch` runs inline (no hook), so `budget.sh` still appends the run log.
 
 ## Adding an agent
-1. `agents/<call-sign>.md` with a tool allowlist.
-2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the stand-down check (CI enforces this).
+1. `agents/<agent-name>.md` with a tool allowlist.
+2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the kill switch check, `stand-down.sh check` (CI enforces this).
 3. `bash scripts/bootstrap.sh`, then add a label under Agent in Linear.

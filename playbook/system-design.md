@@ -46,6 +46,7 @@ flowchart LR
 | Hosting | Vercel default; Amplify Basic for static React | Each project | Amplify gated on no-card signup |
 
 ## Key decisions (details in `decisions/`)
+- **The SDLC is the core method.** Every ticket runs Plan → Approve → Build → Review → Merge → Done (planning/design, sign-off, implementation, testing/review, release, maintenance). Agents do the stages; the Commander holds approval and merge. War Room shows the loop.
 - **Claude Code builds; free models run products.** Free API models are too weak for multi-file coding; Claude Code is already paid.
 - **Strands only for real agent loops** (model chooses tools over several steps). Single judgments use one structured call. Rules before AI.
 - **Inngest orchestrates, Strands runs the loop.** Strands retries off; Inngest owns retries, pacing and the kill switch.

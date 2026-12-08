@@ -2,14 +2,14 @@
 # Breacher's only way to push: the current feature branch, no force, clean tree, never the default branch,
 # and only as the agent GitHub App (agent-token.sh), never the Commander's gh/git credentials.
 # Usage: breach-push.sh <worktree> [owner/repo]   (owner/repo defaults to origin's github.com path)
-# Exit: 2 bad input · 3 stand down · 6 protected or detached branch · 7 uncommitted changes · 8 agent token missing
+# Exit: 2 bad input · 3 kill switch on · 6 protected or detached branch · 7 uncommitted changes · 8 agent token missing
 #       9 origin's effective push URL is not https://github.com/<owner/repo>(.git) for the token's repo
 set -euo pipefail
 
 root="${FACTORY_ROOT:-$HOME/Builder}"
 wt="${1:-}"; [[ -d "$wt" ]] || { echo "usage: breach-push.sh <worktree> [owner/repo]" >&2; exit 2; }
 
-bash "$root/skills/stand-down/scripts/stand-down.sh" check || exit 3
+bash "$root/skills/kill-switch/scripts/kill-switch.sh" check || exit 3
 
 branch="$(git -C "$wt" branch --show-current)"
 [[ -n "$branch" ]] || { echo "detached HEAD: refusing to push" >&2; exit 6; }
