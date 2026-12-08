@@ -42,5 +42,12 @@ Prints `MODE=<mode>`, then one `REPO <owner/repo> <setting>` line per listed rep
 
 Each override prints a one-line note on stderr. Changing a locked rule is a Commander decision.
 
+## What dispatch does with it (OPS-85)
+- **Every run:** `mode.sh` (doc on stdin) logs `MODE=<mode>` to `logs/dispatch.log` and saves the repo settings to `logs/dispatch-settings`. `caps.sh` reads today's latest MODE line; none → Guarded.
+- **Guarded:** today's behavior (6 Breacher/day, 2 per run, or the sprint caps). Only the Commander moves tickets to Todo (`/approve`).
+- **Express:** at least 10 Breacher/day and 3 per run. A run under 18 minutes after the last one is skipped (20-minute cadence, 2-minute jitter tolerance) (`logs/dispatch-last-run`). `auto-approve.sh` moves a Backlog ticket to Todo only if it is agent-ok, not human, every blocker is Done, and its repo is express or prototype; the comment is `[Overwatch] Auto-approved (Express)`.
+- **Off (any mode):** `route.sh` gives a repo set to `off` no actions at all. With Factory-first on, a product repo set to `express` or `prototype` reads as `off`, so it gets no dispatch actions either. Every snapshot mission must carry `project` (route.sh exits 2 without it).
+- The kill switch and the daily caps hold in both modes. The schedule itself (hourly vs every 20 minutes) is a Commander step on the scheduled task.
+
 ## Seed document
 The seed "Factory settings" doc holds the block above (mode guarded; factory and war-room guarded). Linear: [Factory settings](https://linear.app/saltylvn/document/factory-settings-98355a6462a6) (Factory project → Documents).
