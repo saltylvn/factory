@@ -66,8 +66,9 @@ test_fix_counts_toward_breacher_cap() {
   t [ "$(jq -r '[.actions[].mission] | join(" ")' <<<"$out")" = "SLTY-61 SLTY-62" ]
 }
 
-# Stand-down and input
-test_stand_down_routes_nothing() { touch "$root/.stand-down"; t [ "$(code "$(m SLTY-70 Todo agent-ok | board)")" -eq 3 ]; rm -f "$root/.stand-down"; }
+# Kill switch (both flags honored, fail closed) and input
+test_kill_switch_routes_nothing() { touch "$root/.kill-switch"; t [ "$(code "$(m SLTY-70 Todo agent-ok | board)")" -eq 3 ]; rm -f "$root/.kill-switch"; }
+test_legacy_flag_routes_nothing() { touch "$root/.stand-down"; t [ "$(code "$(m SLTY-70 Todo agent-ok | board)")" -eq 3 ]; rm -f "$root/.stand-down"; }
 test_bad_json()     { t [ "$(code 'nope')" -eq 2 ]; }
 # Blockers: a Todo ticket waits until every blocker is Done (fail closed on a missing field)
 test_blocked_todo_waits()      { out="$(m OPS-79 Todo agent-ok null '["OPS-78"]' | board | route)"; t [ "$(jq -r '.actions | length' <<<"$out")" = 0 ]; t [ "$(jq -r '.blocked | join(",")' <<<"$out")" = "OPS-79" ]; }

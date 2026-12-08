@@ -19,7 +19,7 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comm
 Input: `$ARGUMENTS` (first word: Linear project, e.g. `Factory`, `scope`; the rest: the idea).
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: understand
 - Confirm the project exists in `~/Builder/ops/projects.tsv` (column 1). If not, ask which project.

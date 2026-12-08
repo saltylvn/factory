@@ -16,7 +16,7 @@ You run the dispatch for **Overwatch**. Routing is decided by `route.sh`, never 
 On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comment with `[Overwatch]`, and escalate only by moving the ticket to **Needs Commander** with the comment format there.
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 1b: daily budget
 The budget counts runs in the local log **and** on the Linear log issue, and uses the higher count, so a lost or truncated `logs/dispatch.log` can never raise it.
