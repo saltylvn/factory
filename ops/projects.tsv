@@ -2,7 +2,6 @@
 # Columns (tab-separated): linear_project  github_repo  local_path (relative to ~/Builder)  check_cmd ("-" = discover from the repo)  pr_mode (ready|draft)
 # Overwatch watches every github_repo here; Breacher only works in rows whose local_path is a git checkout.
 Factory	saltylvn/factory	.	bash scripts/check.sh	ready
-mesa	saltylvn/mesa	projects/mesa	-	draft
 frisco	saltylvn/frisco	projects/frisco	-	ready
 scope	saltylvn/scope	projects/scope	make check	draft
 atlas	saltylvn/atlas-optim	projects/atlas-flow	-	ready
