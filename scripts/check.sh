@@ -41,7 +41,10 @@ for t in tests/*.test.sh; do
   bash "$t" | tail -1 || { echo "  failed: $t"; fail=1; }
 done
 
-echo "7. Pilot typechecks and unit tests (no network)"
+echo "7. Lessons entries match the format, newest first"
+bash scripts/lessons-format.sh || fail=1
+
+echo "8. Pilot typechecks and unit tests (no network)"
 if [[ -d projects/_sandbox/strands-pilot/node_modules ]]; then
   (cd projects/_sandbox/strands-pilot && npm run -s typecheck \
     && { out="$(npm test 2>&1)" || { echo "$out" | tail -25; false; }; } && echo "  unit tests pass") || fail=1
