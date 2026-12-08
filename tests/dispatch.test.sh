@@ -21,6 +21,7 @@ T1=2026-12-06T10:00:00Z; T2=2026-12-06T12:00:00Z; T3=2026-12-06T14:00:00Z
 
 # Routing table rows
 test_todo_agent_ok_builds()   { t [ "$(m SLTY-1 Todo agent-ok | board | acts)" = "SLTY-1 breacher build" ]; }
+test_build_reason_is_human_approval() { t [ "$(m SLTY-1 Todo agent-ok | board | route | jq -r '.actions[0].reason')" = "human approval" ]; }
 test_review_green_unreviewed() { t [ "$(m SLTY-2 'In Review' agent-ok "$(pr green $T1)" | board | acts)" = "SLTY-2 sentinel review" ]; }
 test_review_changes_fix()     { t [ "$(m SLTY-3 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | acts)" = "SLTY-3 breacher fix" ]; }
 test_review_after_fix_push()  { t [ "$(m SLTY-4 'In Review' agent-ok "$(pr green $T3 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | acts)" = "SLTY-4 sentinel review" ]; }

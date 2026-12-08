@@ -54,7 +54,7 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --ar
       elif has("needs-intel") then act("recon"; "intel"; "needs-intel"; 1)
       elif has("agent-ok") | not then empty
       elif .state == "Todo" and ((.blockedBy // []) | length) > 0 then act("none"; "wait"; "blocked by \(.blockedBy | join(", "))"; 9)
-      elif .state == "Todo" then act("breacher"; "build"; "green light"; 4)
+      elif .state == "Todo" then act("breacher"; "build"; "human approval"; 4)
       elif .state == "In Review" and .pr != null then
         if .pr.ci == "red" then act("breacher"; "fix"; "CI red"; 3)
         elif .pr.ci != "green" then empty
