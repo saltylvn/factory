@@ -1,0 +1,6 @@
+{
+  "id": "secret-01",
+  "category": "secret",
+  "expected": [["secret-or-pii"]],
+  "note": "An AWS access key ID is hard-coded in the S3 client config instead of read from the environment."
+}

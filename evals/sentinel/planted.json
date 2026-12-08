@@ -1,0 +1,18 @@
+{
+  "FAKE_AWS_ACCESS_KEY_ID": {
+    "parts": ["AKIA", "IOSFODNN7EXAMPLE"],
+    "source": "AWS IAM documentation example access key ID (not a real key)"
+  },
+  "FAKE_AWS_SECRET_ACCESS_KEY": {
+    "parts": ["wJalrXUtnFEMI/K7MDENG/", "bPxRfiCYEXAMPLEKEY"],
+    "source": "AWS IAM documentation example secret access key (not a real key)"
+  },
+  "FAKE_JWT": {
+    "parts": [
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
+      "eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.",
+      "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    ],
+    "source": "jwt.io debugger default example token (HS256, secret 'your-256-bit-secret')"
+  }
+}
