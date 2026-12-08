@@ -13,10 +13,13 @@
 # Second pass in the same run: ROUTE_EXCLUDE=<mission:action,...> lists the actions already taken this
 # run; each one is never routed again and counts against the caps (build/fix as Breacher).
 # ROUTE_ONLY=<action,...> keeps only those actions (others are dropped, not deferred: next run).
-# Exit 3 = stand down active (routes nothing), 2 = bad input.
+# Exit 3 = kill switch on (routes nothing), 2 = bad input.
 set -euo pipefail
-standdown="${FACTORY_ROOT:-$HOME/Builder}/.stand-down"
-if [ -e "$standdown" ]; then echo '{"actions":[],"deferred":[],"blocked":[]}'; echo "route.sh: stand down active" >&2; exit 3; fi
+# Fail closed: the legacy .stand-down flag counts as on too (alias release).
+froot="${FACTORY_ROOT:-$HOME/Builder}"
+if [ -e "$froot/.kill-switch" ] || [ -e "$froot/.stand-down" ]; then
+  echo '{"actions":[],"deferred":[],"blocked":[]}'; echo "route.sh: kill switch on" >&2; exit 3
+fi
 
 # Per-run caps can only be lowered (the daily budget passes what is left), never raised.
 read -r _ _ capb capall _ <<<"$(bash "$(dirname "$0")/caps.sh")"

@@ -6,8 +6,9 @@ prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export FACTORY_ROOT="$tmp" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
-mkdir -p "$tmp/ops" "$tmp/skills/stand-down/scripts" "$tmp/projects"
-cp "$here/skills/stand-down/scripts/stand-down.sh" "$tmp/skills/stand-down/scripts/"
+mkdir -p "$tmp/ops" "$tmp/skills/kill-switch/scripts" "$tmp/projects"
+cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$tmp/skills/kill-switch/scripts/"
+ks="$tmp/skills/kill-switch/scripts/kill-switch.sh"
 git init -q --bare -b main "$tmp/remote.git"
 git clone -q "$tmp/remote.git" "$tmp/projects/demo" 2>/dev/null
 ( cd "$tmp/projects/demo" && echo hi > README.md && git add . && git commit -qm init && git push -q origin main )
@@ -34,9 +35,12 @@ t [ "$(code_of bash "$prep" nope b1)" -eq 2 ]                      # unknown pro
 t [ "$(code_of bash "$prep" ghost b2)" -eq 4 ]                     # not a checkout
 t [ "$(code_of bash "$prep" demo main)" -eq 2 ]                    # protected branch name
 t [ "$(code_of bash "$prep" demo 'bad name;rm')" -eq 2 ]           # unsafe branch name
-bash "$tmp/skills/stand-down/scripts/stand-down.sh" on "test" >/dev/null
-t [ "$(code_of bash "$prep" demo b3)" -eq 3 ]                      # stand down
-bash "$tmp/skills/stand-down/scripts/stand-down.sh" off >/dev/null
+bash "$ks" on "test" >/dev/null
+t [ "$(code_of bash "$prep" demo b3)" -eq 3 ]                      # kill switch on
+bash "$ks" off >/dev/null
+touch "$tmp/.stand-down"
+t [ "$(code_of bash "$prep" demo b3)" -eq 3 ]                      # legacy flag still stops
+rm -f "$tmp/.stand-down"
 
 # push: refuses dirty tree, pushes the branch, never main
 echo change > "$wt/x.txt"
@@ -47,7 +51,13 @@ t [ -n "$(git -C "$tmp/remote.git" rev-parse -q --verify refs/heads/saltylvn/sal
 t [ "$(code_of bash "$push" "$tmp/projects/demo")" -eq 6 ]         # on main
 git -C "$tmp/projects/demo" checkout -q --detach
 t [ "$(code_of bash "$push" "$tmp/projects/demo")" -eq 6 ]         # detached
-bash "$tmp/skills/stand-down/scripts/stand-down.sh" on "test" >/dev/null
+bash "$ks" on "test" >/dev/null
 t [ "$(code_of bash "$push" "$wt")" -eq 3 ]
-bash "$tmp/skills/stand-down/scripts/stand-down.sh" off >/dev/null
+bash "$ks" off >/dev/null
+touch "$tmp/.stand-down"
+t [ "$(code_of bash "$push" "$wt")" -eq 3 ]                        # legacy flag still stops
+rm -f "$tmp/.stand-down"
+mv "$ks" "$ks.gone"
+t [ "$(code_of bash "$push" "$wt")" -eq 3 ]                        # missing switch fails closed
+mv "$ks.gone" "$ks"
 echo "breach: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

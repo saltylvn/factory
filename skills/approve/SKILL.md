@@ -19,7 +19,7 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`; this skill signs
 Arguments: `$ARGUMENTS`
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: fetch and gate (read-only)
 1. If the arguments are `all`: `list_issues` for team `1efec575-6135-407b-8d49-464ddfd09230` (key OPS) in state **Backlog**, following `cursor` while `hasNextPage`.

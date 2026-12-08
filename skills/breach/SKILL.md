@@ -19,7 +19,7 @@ On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comm
 Ticket: `$ARGUMENTS`
 
 ## Step 1: kill switch check
-Run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh check`. Non-zero exit → report its message and stop.
+Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: ticket gate (all must hold, or stop with no changes)
 `get_issue` the ticket and confirm:

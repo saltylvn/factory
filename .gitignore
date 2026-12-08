@@ -12,7 +12,9 @@ node_modules/
 .env.*
 !.env.example
 
-# Factory kill switch (local only)
+# Factory kill switch (local only; .stand-down kept for the alias release)
+.kill-switch
+.kill-switch.*
 .stand-down
 .stand-down.*
 

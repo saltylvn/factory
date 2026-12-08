@@ -2,7 +2,7 @@
 # Breacher pre-flight: resolve a Linear project to its repo and create an isolated worktree on a new branch.
 # Usage: breach-prepare.sh <linear-project> <branch>
 # Prints KEY=value facts (REPO, GITHUB, DEFAULT_BRANCH, WORKTREE, CHECK, PR_MODE).
-# Exit: 2 bad input/unknown project · 3 stand down · 4 repo not a checkout · 5 branch exists
+# Exit: 2 bad input/unknown project · 3 kill switch on · 4 repo not a checkout · 5 branch exists
 set -euo pipefail
 
 root="${FACTORY_ROOT:-$HOME/Builder}"
@@ -10,7 +10,7 @@ registry="$root/ops/projects.tsv"
 project="${1:-}"; branch="${2:-}"
 [[ -n "$project" && -n "$branch" ]] || { echo "usage: breach-prepare.sh <linear-project> <branch>" >&2; exit 2; }
 
-bash "$root/skills/stand-down/scripts/stand-down.sh" check || exit 3
+bash "$root/skills/kill-switch/scripts/kill-switch.sh" check || exit 3
 
 [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ && "$branch" != */ && "$branch" != -* && "$branch" != *..* ]] \
   || { echo "unsafe branch name: $branch" >&2; exit 2; }
