@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the dispatch priority order (OPS-105) in skills/dispatch/scripts/route.sh, and the order key
 # in the dispatch log (budget.sh, metrics.sh). Order: project priority, nearest due date, ticket priority,
-# then the old action rank (escalate, intel, review, fix, build), then oldest ticket (lowest number).
+# then the old action rank (escalate, research, review, fix, build), then oldest ticket (lowest number).
 # Missing or malformed values sort last and never fail the run. Usage: bash tests/dispatch-order.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,7 +45,7 @@ test_bad_values_sort_last() {
   t [ "$(jq -r '[.actions[].mission] | join(" ")' <<<"$out")" = "OPS-2 OPS-1" ]
   t [ "$(jq -r '.deferred | join(" ")' <<<"$out")" = "OPS-3" ]
 }
-# Every action is ordered (build, fix, review, check, intel); a review group stays whole and in order.
+# Every action is ordered (build, fix, review, check, research); a review group stays whole and in order.
 test_all_actions_ordered() {
   out="$( { m OPS-1 Todo '' '' ''; m OPS-2 'In Review' 1 '' '' Factory "$GREEN"; m OPS-3 'In Review' 2 '' '' Factory '{"ci":"red","headAt":"2026-12-08T10:00:00Z","reviews":[]}'; } | board | ROUTE_MAX_ACTIONS=4 route)"
   t [ "$(jq -r '[.actions[] | "\(.mission):\(.agent)"] | join(" ")' <<<"$out")" = "OPS-2:team-alpha OPS-2:team-bravo OPS-2:sentinel OPS-3:breacher" ]

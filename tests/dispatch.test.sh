@@ -27,7 +27,42 @@ test_build_reason_is_human_approval() { t [ "$(m SLTY-1 Todo agent-ok | board | 
 test_review_green_unreviewed() { t [ "$(m SLTY-2 'In Review' agent-ok "$(pr green $T1)" | board | acts)" = "$(rev SLTY-2)" ]; }
 test_review_changes_fix()     { t [ "$(m SLTY-3 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | acts)" = "SLTY-3 breacher fix" ]; }
 test_review_after_fix_push()  { t [ "$(m SLTY-4 'In Review' agent-ok "$(pr green $T3 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | acts)" = "$(rev SLTY-4)" ]; }
-test_needs_intel_recon()      { t [ "$(m SLTY-5 'In Progress' agent-ok,needs-intel | board | acts)" = "SLTY-5 recon intel" ]; }
+# Research (OPS-72): needs-research routes to Recon; needs-intel is the fallback until the label is renamed.
+test_needs_research_recon()   { t [ "$(m SLTY-5 'In Progress' agent-ok,needs-research | board | acts)" = "SLTY-5 recon research" ]; }
+test_needs_intel_recon()      { t [ "$(m SLTY-5 'In Progress' agent-ok,needs-intel | board | acts)" = "SLTY-5 recon research" ]; }
+test_both_research_labels_one_action() { t [ "$(m SLTY-5 Todo agent-ok,needs-research,needs-intel | board | acts)" = "SLTY-5 recon research" ]; }
+test_research_reason_names_label() {
+  t [ "$(m SLTY-5 'In Progress' needs-research | board | route | jq -r '.actions[0].reason')" = "needs-research" ]
+  t [ "$(m SLTY-5 'In Progress' needs-intel | board | route | jq -r '.actions[0].reason')" = "needs-intel" ]
+}
+test_neither_label_no_research() { t [ "$(m SLTY-5 'In Progress' agent-ok,Feature | board | route | jq '[.actions[] | select(.agent == "recon")] | length')" -eq 0 ]; }
+# Preflight: the workspace has neither label -> no research routed, one log line, other routing continues.
+test_no_workspace_research_label_fails_closed() {
+  local out err
+  out="$( { m SLTY-5 'In Progress' agent-ok,needs-intel; m SLTY-6 Todo agent-ok; } | board \
+    | FACTORY_ROOT="$root" DISPATCH_LOG="$root/logs/dispatch.log" ROUTE_RESEARCH_LABELS='' bash "$rt" 2>"$root/err")"
+  t [ "$(jq -r '[.actions[] | "\(.mission) \(.action)"] | join(",")' <<<"$out")" = "SLTY-6 build" ]
+  t [ "$(jq -c '.deferred' <<<"$out")" = "[]" ]
+  err="$(cat "$root/err")"; t [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ]; t grep -q 'needs-research' <<<"$err"
+  t [ "$(grep -c 'event=no-research-label' "$root/logs/dispatch-events.log")" = 1 ]
+  t [ ! -e "$root/logs/dispatch.log" ]
+}
+test_only_old_label_in_workspace() {
+  t [ "$(m SLTY-5 'In Progress' needs-intel | board | FACTORY_ROOT="$root" ROUTE_RESEARCH_LABELS=needs-intel bash "$rt" | jq -r '.actions[0].action')" = research ]
+  t [ "$(m SLTY-5 'In Progress' needs-research | board | FACTORY_ROOT="$root" ROUTE_RESEARCH_LABELS=needs-intel bash "$rt" | jq '.actions | length')" -eq 0 ]
+}
+test_bad_research_labels() { local r=0; m SLTY-5 Todo agent-ok | board | FACTORY_ROOT="$root" ROUTE_RESEARCH_LABELS='needs-x' bash "$rt" >/dev/null 2>&1 || r=$?; t [ "$r" -eq 2 ]; }
+# The old action name in ROUTE_EXCLUDE still matches the research action (one-release alias).
+test_exclude_intel_alias() {
+  t [ -z "$(m OPS-120 'In Progress' needs-research | board | route2 'OPS-120:intel' | jq -r '.actions[]')" ]
+  t [ -z "$(m OPS-120 'In Progress' needs-research | board | route2 'OPS-120:research' | jq -r '.actions[]')" ]
+}
+# ROUTE_ONLY=intel (old name) keeps research actions and drops the rest, like ROUTE_ONLY=research.
+test_only_intel_alias() {
+  for o in intel research; do
+    t [ "$( { m OPS-121 'In Progress' needs-research; m OPS-122 Todo agent-ok; } | board | route2 '' "$o" | jq -r '[.actions[] | "\(.mission) \(.action)"] | join(",")')" = "OPS-121 research" ]
+  done
+}
 test_round3_escalates()       { t [ "$(m SLTY-6 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 3/3 · CHANGES' $T2)" | board | acts)" = "SLTY-6 none escalate" ]; }
 test_round3_after_push_still_escalates() { t [ "$(m SLTY-7 'In Review' agent-ok "$(pr green $T3 '[Sentinel] Round 3/3 · ESCALATE' $T2)" | board | acts)" = "SLTY-7 none escalate" ]; }
 test_approved_waits()         { t [ -z "$(m SLTY-8 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 2/3 · APPROVE' $T2)" | board | acts)" ]; }
@@ -60,7 +95,7 @@ test_total_cap_5_escalations_first() {
             for i in 4 5; do m SLTY-5$i 'In Progress' agent-ok,needs-intel; done
             m SLTY-56 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 3/3 · CHANGES' $T2)"
             m SLTY-57 Todo agent-ok; } | board | route)"
-  # escalate 1 + intel 2 = 3; a review needs 3 more (Teams count), so all three wait; the build fits.
+  # escalate 1 + research 2 = 3; a review needs 3 more (Teams count), so all three wait; the build fits.
   t [ "$(jq '.actions | length' <<<"$out")" -eq 4 ]
   t [ "$(jq -r '.actions[0].mission' <<<"$out")" = "SLTY-56" ]
   t [ "$(jq -r '.deferred | join(" ")' <<<"$out")" = "SLTY-51 SLTY-52 SLTY-53" ]
@@ -112,7 +147,7 @@ test_second_pass_caps_never_exceed_left() {
   t [ "$(jq '.actions | length' <<<"$out")" -eq 3 ]
   t [ "$(jq '.deferred | length' <<<"$out")" -eq 2 ]
   # 4 taken -> 1 left: a review group never runs in part, so all three are deferred.
-  out="$( { for i in 1 2 3; do m OPS-10$i 'In Review' agent-ok "$(pr green $T1)"; done; } | board | route2 'OPS-1:build,OPS-2:fix,OPS-3:check,OPS-4:intel' review)"
+  out="$( { for i in 1 2 3; do m OPS-10$i 'In Review' agent-ok "$(pr green $T1)"; done; } | board | route2 'OPS-1:build,OPS-2:fix,OPS-3:check,OPS-4:research' review)"
   t [ "$(jq '.actions | length' <<<"$out")" -eq 0 ]
   t [ "$(jq '.deferred | length' <<<"$out")" -eq 3 ]
   # Lowered run cap (budget nearly spent) minus taken: 2 - 2 = 0.
