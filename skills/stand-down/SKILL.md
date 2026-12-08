@@ -1,25 +1,16 @@
 ---
 name: stand-down
-description: Factory kill switch. Use when the Commander says kill switch, stand down, stop all agents, pause the team, or resume / turn the kill switch off.
+description: Deprecated alias for /kill-switch (kept for one release). Use when the Commander runs /stand-down.
 argument-hint: "[off | status | <reason>]"
 disable-model-invocation: true
-allowed-tools: Bash(bash ~/Builder/skills/stand-down/scripts/stand-down.sh:*)
+allowed-tools: Bash(bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh:*)
 metadata:
   team: special-ops
   linear: none
   call-sign: overwatch
-  exempt-from-stand-down-check: "true"
+  exempt-from-kill-switch-check: "true"
 ---
 
-# /stand-down
+# /stand-down (deprecated)
 
-One flag file (`~/Builder/.stand-down`) pauses every Special Ops agent. Each agent checks it as step 1 and exits before acting.
-
-Arguments: `$ARGUMENTS`
-
-1. If the argument is `off`: run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh off`.
-2. If it is `status` or empty: run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh status`.
-3. Otherwise treat the whole argument as the reason: run `bash ~/Builder/skills/stand-down/scripts/stand-down.sh on "<reason>"`.
-4. Reply with the script's output in one line. Do nothing else: no other commands, no Linear or GitHub changes.
-
-The kill switch stops agents at their next check; it does not kill a step already running. Stop a running session from the app if needed.
+`/stand-down` is now `/kill-switch`. Follow `~/Builder/skills/kill-switch/SKILL.md` exactly with the same arguments (`$ARGUMENTS`), and add one line to the reply: "`/stand-down` is deprecated; use `/kill-switch`."
