@@ -6,9 +6,17 @@ rs="$here/skills/reason/scripts/reason.sh"
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 line() { bash "$rs" line "$@"; }
-code() { set +e; bash "$rs" "$@" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
 parse() { bash "$rs" parse <<<"$1" | jq -c .; }
-pcode() { set +e; bash "$rs" parse <<<"$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+# Error paths: run with stdin from $in, assert exit 2, empty stdout, and the stderr message (a fixed substring).
+#   fails "<message>" <reason.sh args...>      in="<stdin>" fails ...      (a REASON_LIST prefix is inherited)
+in=""
+fails() {
+  local want="$1"; shift; local out err rc ef; ef="$(mktemp)"
+  set +e; out="$(bash "$rs" "$@" <<<"$in" 2>"$ef")"; rc=$?; set -e; err="$(cat "$ef")"; rm -f "$ef"
+  if [ "$rc" -eq 2 ] && [ -z "$out" ] && [[ "$err" == "reason.sh: "*"$want"* ]]; then pass=$((pass+1))
+  else echo "  FAIL: ${FUNCNAME[1]:-}: $* -> rc=$rc out=[$out] err=[$err], want [$want]"; fail=$((fail+1)); fi
+}
+pfails() { in="$2" fails "$1" parse; }
 c() { jq -cn --arg b "$1" --arg a "${2:-2026-12-08T10:00:00.000Z}" '{body: $b, createdAt: $a}'; }
 arr() { jq -cs .; }
 slugs="missing-context stale-context ambiguous-scope failed-verification product-judgment deliberate-approval"
@@ -18,14 +26,14 @@ test_valid_line()   { t [ "$(line OPS-130 missing-context 'no repo doc for the A
 test_no_note()      { t [ "$(line OPS-130 product-judgment)" = "[Commander] Reason: product-judgment" ]; }
 test_blank_note()   { t [ "$(line OPS-1 stale-context $' \n\t ')" = "[Commander] Reason: stale-context" ]; }
 test_every_slug()   { local s; for s in $slugs; do t [ "$(line OPS-2 "$s" x)" = "[Commander] Reason: $s · x" ]; done; }
-test_unknown_slug() { t [ "$(code line OPS-1 not-a-reason)" -eq 2 ]; }
-test_unexplained_refused() { t [ "$(code line OPS-1 unexplained)" -eq 2 ]; }
-test_slug_case()    { t [ "$(code line OPS-1 Missing-Context)" -eq 2 ]; }
-test_bad_ids()      { local i; for i in ops-1 OPS- OPS-1x 'OPS-1; rm' '' OPS1; do t [ "$(code line "$i" missing-context)" -eq 2 ]; done; }
+test_unknown_slug() { fails "unknown reason slug" line OPS-1 not-a-reason; }
+test_unexplained_refused() { fails "unexplained is system-only" line OPS-1 unexplained; }
+test_slug_case()    { fails "unknown reason slug" line OPS-1 Missing-Context; }
+test_bad_ids()      { local i; for i in ops-1 OPS- OPS-1x 'OPS-1; rm' '' OPS1; do fails "bad ticket id" line "$i" missing-context; done; }
 test_other_team_id() { t [ "$(line ENG-7 deliberate-approval)" = "[Commander] Reason: deliberate-approval" ]; }
-test_missing_args() { t [ "$(code line OPS-1)" -eq 2 ]; t [ "$(code line)" -eq 2 ]; }
-test_extra_args()   { t [ "$(code line OPS-1 missing-context a b)" -eq 2 ]; }
-test_bad_command()  { t [ "$(code nope)" -eq 2 ]; t [ "$(code)" -eq 2 ]; }
+test_missing_args() { fails "usage: reason.sh line" line OPS-1; fails "usage: reason.sh line" line; }
+test_extra_args()   { fails "usage: reason.sh line" line OPS-1 missing-context a b; }
+test_bad_command()  { fails "usage: reason.sh line" nope; fails "usage: reason.sh line"; fails "usage: reason.sh parse" parse extra; }
 test_multiline_note() { t [ "$(line OPS-1 ambiguous-scope $'two\nlines\r\n\tand  tabs')" = "[Commander] Reason: ambiguous-scope · two lines and tabs" ]; }
 test_long_note() {
   local out; out="$(line OPS-1 failed-verification "$(printf 'a%.0s' {1..300})")"
@@ -38,13 +46,25 @@ test_long_note_unicode() { # 120 characters, not bytes
 test_truncate_no_trailing_space() { t [ "$(line OPS-1 failed-verification "$(printf 'a%.0s' {1..119}) bcd")" = "[Commander] Reason: failed-verification · $(printf 'a%.0s' {1..119})" ]; }
 test_control_chars() { t [ "$(line OPS-1 missing-context "$(printf 'a\x01b\x1b[31mc\x7fd\xc2\x85e')")" = "[Commander] Reason: missing-context · ab[31mcde" ]; }
 test_one_line_out()  { t [ "$(line OPS-1 missing-context $'x\ny\nz' | wc -l | tr -d ' ')" = "1" ]; }
-test_missing_list()  { set +e; REASON_LIST=/nonexistent bash "$rs" line OPS-1 missing-context >/dev/null 2>&1; local c=$?; set -e; t [ "$c" -eq 2 ]; }
+test_missing_list()  { REASON_LIST=/nonexistent fails "reason list not found: /nonexistent" line OPS-1 missing-context; }
+test_empty_list() {
+  local f; f="$(mktemp)"; printf '%s\n' '# x' '## Reasons' 'nothing listed' > "$f"
+  REASON_LIST="$f" fails "no slugs in $f" line OPS-1 missing-context; rm -f "$f"
+}
 # The list file defines the slugs: only "## Reasons" items count, never the system-only one.
 test_list_from_file() {
   local f; f="$(mktemp)"; printf '%s\n' '# x' '## Reasons' '- `only-one` — the one' '## System only' '- `sys-only` — not given' > "$f"
-  local a b; a="$(REASON_LIST="$f" bash "$rs" line OPS-1 only-one)"
-  set +e; REASON_LIST="$f" bash "$rs" line OPS-1 sys-only >/dev/null 2>&1; b=$?; set -e
-  rm -f "$f"; t [ "$a" = "[Commander] Reason: only-one" ]; t [ "$b" -eq 2 ]
+  local a; a="$(REASON_LIST="$f" bash "$rs" line OPS-1 only-one)"
+  t [ "$a" = "[Commander] Reason: only-one" ]
+  REASON_LIST="$f" fails "unknown reason slug" line OPS-1 sys-only; rm -f "$f"
+}
+# A list that wrongly puts `unexplained` under "## Reasons": line still refuses it and parse still drops it.
+# Each assertion fails if its guard (the explicit check in `line`, the grep -vx on the slug list) is removed.
+test_unexplained_planted_in_list() {
+  local f; f="$(mktemp)"; printf '%s\n' '# x' '## Reasons' '- `missing-context` — m' '- `unexplained` — planted' > "$f"
+  REASON_LIST="$f" fails "unexplained is system-only" line OPS-1 unexplained
+  t [ "$(REASON_LIST="$f" bash "$rs" parse <<<"$( { c '[Commander] Reason: unexplained'; c '[Commander] Reason: missing-context'; } | arr)" | jq -c '[.[].slug]')" = '["missing-context"]' ]
+  rm -f "$f"
 }
 
 # parse
@@ -68,9 +88,10 @@ test_parse_ignores() {
 }
 test_parse_note_newline() { t [ "$(parse "$(c $'[Commander] Reason: ambiguous-scope\nmore text' | arr)" | jq -r '.[0].slug')" = "ambiguous-scope" ]; }
 test_parse_empty()      { t [ "$(parse '[]')" = '[]' ]; }
-test_parse_bad_json()   { t [ "$(pcode 'nope')" -eq 2 ]; t [ "$(pcode '[{"body":')" -eq 2 ]; t [ "$(pcode '')" -eq 2 ]; }
-test_parse_not_array()  { t [ "$(pcode '{"body":"[Commander] Reason: missing-context","createdAt":"x"}')" -eq 2 ]; }
-test_parse_bad_items()  { t [ "$(pcode '[{"body":1,"createdAt":"x"}]')" -eq 2 ]; t [ "$(pcode '[{"body":"a"}]')" -eq 2 ]; t [ "$(pcode '["a"]')" -eq 2 ]; }
+J="input must be a JSON array of {body, createdAt}"
+test_parse_bad_json()   { pfails "$J" 'nope'; pfails "$J" '[{"body":'; pfails "empty input" ''; pfails "empty input" $' \n\t'; }
+test_parse_not_array()  { pfails "$J" '{"body":"[Commander] Reason: missing-context","createdAt":"x"}'; }
+test_parse_bad_items()  { pfails "$J" '[{"body":1,"createdAt":"x"}]'; pfails "$J" '[{"body":"a"}]'; pfails "$J" '["a"]'; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "reason: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

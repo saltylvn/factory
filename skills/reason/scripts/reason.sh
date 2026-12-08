@@ -5,7 +5,8 @@
 #   reason.sh parse  reads a JSON array of {body, createdAt} on stdin and prints a JSON array of
 #     {at, slug}, only for bodies that START with "[Commander] Reason: " and a known slug.
 # Slugs are the "## Reasons" list items of accountability.md; `unexplained` is system-only and refused.
-# Env: REASON_LIST overrides the list file path.  Exit 2 on bad input.
+# Env: REASON_LIST overrides the list file path; TEST-ONLY (tests/reason.test.sh), never set it in skills or ops.
+# Exit 2 on bad input.
 set -euo pipefail
 die() { echo "reason.sh: $*" >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -14,7 +15,7 @@ list="${REASON_LIST:-$root/playbook/patterns/accountability.md}"
 
 # Only items under "## Reasons" (up to the next heading): "- `missing-context` — ...".
 slugs="$(awk '/^## /{on=($0=="## Reasons"); next} on' "$list" \
-  | sed -n 's/^- `\([a-z0-9-]*\)`.*/\1/p' | grep -vx 'unexplained' \
+  | sed -n 's/^- `\([a-z0-9-]*\)`.*/\1/p' | { grep -vx 'unexplained' || true; } \
   | jq -Rsc 'split("\n") | map(select(length > 0))')" || die "cannot read slugs from $list"
 [[ "$slugs" != "[]" ]] || die "no slugs in $list"
 
@@ -23,6 +24,7 @@ case "$cmd" in
   line)
     [[ $# -ge 2 && $# -le 3 ]] || die "usage: reason.sh line <OPS-N> <slug> [note]"
     [[ "$1" =~ ^[A-Z]+-[0-9]+$ ]] || die "bad ticket id"
+    [[ "$2" != "unexplained" ]] || die "unexplained is system-only; the Commander never gives it"
     jq -e --arg s "$2" --argjson slugs "$slugs" 'any($slugs[]; . == $s)' >/dev/null <<<'null' \
       || die "unknown reason slug (see $list)"
     jq -rn --arg s "$2" --arg n "${3:-}" '

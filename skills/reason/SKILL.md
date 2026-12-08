@@ -22,15 +22,17 @@ Arguments: `$ARGUMENTS`
 Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: build the line
-Split the arguments into the ticket id, the slug, and the rest as the note (may be empty). Pass the note as one quoted argument through a quoted heredoc, so its text is never run:
+Split the arguments into the ticket id, the slug, and the rest as the note (may be empty). Join the note onto one line (newlines become spaces; `reason.sh` collapses it to one line anyway), then pass it as one quoted argument through a quoted heredoc, so its text is never run:
 ```bash
-note="$(cat <<'REASON_NOTE'
-<the rest of the arguments, unchanged>
-REASON_NOTE
+note="$(cat <<'__FACTORY_REASON_NOTE_END_7f3c9a__'
+<the note, on one line>
+__FACTORY_REASON_NOTE_END_7f3c9a__
 )"
 bash ~/Builder/skills/reason/scripts/reason.sh line OPS-N <slug> "$note"
 ```
-Exit 2 → report the script's message (bad id, or a slug not in the list; `unexplained` is system-only) and stop: no Linear changes.
+If the note contains `__FACTORY_REASON_NOTE_END_7f3c9a__` anywhere, run nothing: report "note contains the reserved delimiter" and stop.
+Never set `REASON_LIST`: it is test-only (`tests/reason.test.sh`); the list is always `accountability.md`.
+Exit 2 → report the script's message (bad id, a slug not in the list, or "unexplained is system-only") and stop: no Linear changes.
 
 ## Step 3: comment
 One `save_comment` on the ticket with exactly the printed line as the body. Change nothing else: no state, label or other comment. If it fails, report it; never retry with an edited line.
