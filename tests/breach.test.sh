@@ -175,7 +175,11 @@ cat > "$tmp/bin2/curl" <<'EOF'
 [ -n "${STUB_NO_TOKEN_FIELD:-}" ] && echo '{"message":"x"}' || printf '{"token":"%s"}' "$TOKEN"
 EOF
 chmod +x "$tmp/bin2/"*
-mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mint" "$@"; }
+# OPS-100: agent-token.sh only runs for breach-push.sh / breach-pr.sh in its own folder. The mint tests
+# call a copy through a minimal breach-pr.sh beside it (an allowed caller), not directly.
+mfx="$tmp/mintfx"; mkdir -p "$mfx"; cp "$mint" "$mfx/"
+printf '#!/usr/bin/env bash\nt="$(bash "$(dirname "$0")/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$mfx/breach-pr.sh"
+mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mfx/breach-pr.sh" "$@"; }
 mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 out="$(mt saltylvn/factory 2>"$tmp/mint.err")"
 t [ "$out" = "$TOKEN" ]
@@ -183,6 +187,40 @@ t [ ! -s "$tmp/mint.err" ]
 t grep -q '^https://api.github.com/app/installations/190240277/access_tokens$' "$tmp/curl.log"
 t grep -qF '{"repositories":["factory"],"permissions":{"contents":"write","pull_requests":"write"}}' "$tmp/curl.log"
 t grep -q '^Authorization: Bearer [A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.c2ln$' "$tmp/curl.log"   # JWT on stdin, not argv
+
+# agent-token caller check (OPS-100): any other caller -> exit 10, nothing minted (curl never runs)
+denied() { # <command...> : exit 10, no API call, no token on stdout
+  rm -f "$tmp/curl.log"; local o c
+  set +e; o="$(FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@" 2>/dev/null)"; c=$?; set -e
+  t [ "$c" -eq 10 ]; t [ ! -e "$tmp/curl.log" ]; t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$o"
+}
+denied bash "$mint" o/r                                                  # run directly
+denied bash "$mfx/agent-token.sh" o/r                                    # the copy, run directly
+denied bash -c "bash '$mfx/agent-token.sh' o/r"                          # via a shell one-liner
+cp "$mfx/breach-pr.sh" "$mfx/sneaky.sh"; denied bash "$mfx/sneaky.sh" o/r      # sibling with another name
+mkdir -p "$tmp/evil"; sed "s#\$(dirname \"\$0\")#$mfx#" "$mfx/breach-pr.sh" > "$tmp/evil/breach-pr.sh"
+denied bash "$tmp/evil/breach-pr.sh" o/r                                 # lookalike name in another folder
+cp "$mfx/breach-pr.sh" "$mfx/breach-push.sh"
+t [ "$(cd "$mfx" && FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash breach-push.sh o/r)" = "$TOKEN" ]   # relative path resolves
+chmod +x "$mfx/breach-push.sh"
+t [ "$(FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$mfx/breach-push.sh" o/r)" = "$TOKEN" ]              # executed via shebang
+
+# The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
+real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
+cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
+rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
+: > "$real/gh.log"
+out="$(rp bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title "Real (OPS-100)" 2>&1)"
+t grep -q '^gh pr create --repo o/demo --title Real (OPS-100) token=agent$' "$real/gh.log"
+t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$out"
+: > "$real/gh.log"
+( cd "$real/skills/breach/scripts" && rp bash breach-pr.sh o/demo --title rel >/dev/null 2>&1 )
+t grep -q '^gh pr create --repo o/demo --title rel token=agent$' "$real/gh.log"         # relative invocation
+( cd "$wt" && echo v > v.txt && git add v.txt && git commit -qm "v" )
+: > "$tmp/git.log"
+t [ "$(rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 0 ]
+t grep -q '^push askpass=ok helper=cleared$' "$tmp/git.log"
+t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$(git -C "$wt" rev-parse HEAD)" ]
 t [ "$(STUB_API_FAIL=1 mcode o/r)" -eq 8 ]
 t [ "$(STUB_NO_TOKEN_FIELD=1 mcode o/r)" -eq 8 ]
 t [ "$(STUB_SIGN_FAIL=1 mcode o/r)" -eq 8 ]
