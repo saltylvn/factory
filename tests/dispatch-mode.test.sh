@@ -77,11 +77,14 @@ test_yesterdays_express_is_guarded() { fresh; mode "$EXPRESS" 2026-12-07T19:00:0
 test_latest_mode_wins() { fresh; mode "$EXPRESS" >/dev/null; mode "$GUARDED" 2026-12-08T09:30:00-0700 >/dev/null
   t [ "$(caps 2026-12-08T09:31:00-0700)" = "6 20 2 5 normal" ]; }
 
-# 4. Express 20-minute skip, using a timestamp file under logs/.
-test_express_skip_within_20_min() { fresh; mode "$EXPRESS" >/dev/null; t [ -f "$tmp/logs/dispatch-last-run" ]
-  local out; out="$(mode "$EXPRESS" 2026-12-08T09:19:59-0700)"; t [ "$(rc)" = 5 ]; t [ "$(tail -1 <<<"$out")" = RUN=skip ]
-  t [ "$(tail -1 "$DISPATCH_LOG")" = "2026-12-08T09:19:59-0700	MODE=express" ]
-  mode "$EXPRESS" 2026-12-08T09:20:00-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
+# 4. Express 20-minute cadence, using a timestamp file under logs/: skip only under 18 minutes
+#    (2-minute tolerance, so scheduler jitter on a 20-minute schedule never skips every other run).
+test_express_skip_under_18_min() { fresh; mode "$EXPRESS" >/dev/null; t [ -f "$tmp/logs/dispatch-last-run" ]
+  local out; out="$(mode "$EXPRESS" 2026-12-08T09:17:59-0700)"; t [ "$(rc)" = 5 ]; t [ "$(tail -1 <<<"$out")" = RUN=skip ]
+  t [ "$(tail -1 "$DISPATCH_LOG")" = "2026-12-08T09:17:59-0700	MODE=express" ]
+  mode "$EXPRESS" 2026-12-08T09:18:00-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
+test_jittered_20_min_runs() { fresh; mode "$EXPRESS" 2026-12-08T09:00:30-0700 >/dev/null
+  mode "$EXPRESS" 2026-12-08T09:19:40-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
 test_skip_does_not_move_stamp() { fresh; mode "$EXPRESS" >/dev/null; mode "$EXPRESS" 2026-12-08T09:10:00-0700 >/dev/null
   mode "$EXPRESS" 2026-12-08T09:20:00-0700 >/dev/null; t [ "$(rc)" = 0 ]; }
 test_bad_stamp_runs() { fresh; mkdir -p "$tmp/logs"; echo garbage > "$tmp/logs/dispatch-last-run"; mode "$EXPRESS" >/dev/null; t [ "$(rc)" = 0 ]

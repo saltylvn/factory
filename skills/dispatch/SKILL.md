@@ -25,7 +25,7 @@ bash ~/Builder/skills/dispatch/scripts/mode.sh <<'SETTINGS_DOC'
 <the document's markdown>
 SETTINGS_DOC
 ```
-It logs `MODE=<guarded|express>` to `logs/dispatch.log`, saves the repo settings for `route.sh` (a repo set to `off` gets no actions) and prints them. If `get_document` fails, pipe an empty doc: that is Guarded. Exit 5 (`RUN=skip`: Express, under 20 minutes since the last run) → stop silently: no budget, no log line, no Linear. Report `MODE` in the run summary. Guarded is today's behavior; Express raises the caps (Step 1b) and adds Step 1c.
+It logs `MODE=<guarded|express>` to `logs/dispatch.log`, saves the repo settings for `route.sh` (a repo set to `off` gets no actions) and prints them. If `get_document` fails, pipe an empty doc: that is Guarded. Exit 5 (`RUN=skip`: Express, under 18 minutes since the last run: a 20-minute cadence with 2 minutes of tolerance) → stop silently: no budget, no log line, no Linear. Report `MODE` in the run summary. Guarded is today's behavior; Express raises the caps (Step 1b) and adds Step 1c.
 
 ## Step 1b: daily budget
 The budget counts runs in the local log **and** on the Linear log issue, and uses the higher count, so a lost or truncated `logs/dispatch.log` can never raise it.
