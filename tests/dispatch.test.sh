@@ -57,6 +57,12 @@ test_exclude_intel_alias() {
   t [ -z "$(m OPS-120 'In Progress' needs-research | board | route2 'OPS-120:intel' | jq -r '.actions[]')" ]
   t [ -z "$(m OPS-120 'In Progress' needs-research | board | route2 'OPS-120:research' | jq -r '.actions[]')" ]
 }
+# ROUTE_ONLY=intel (old name) keeps research actions and drops the rest, like ROUTE_ONLY=research.
+test_only_intel_alias() {
+  for o in intel research; do
+    t [ "$( { m OPS-121 'In Progress' needs-research; m OPS-122 Todo agent-ok; } | board | route2 '' "$o" | jq -r '[.actions[] | "\(.mission) \(.action)"] | join(",")')" = "OPS-121 research" ]
+  done
+}
 test_round3_escalates()       { t [ "$(m SLTY-6 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 3/3 · CHANGES' $T2)" | board | acts)" = "SLTY-6 none escalate" ]; }
 test_round3_after_push_still_escalates() { t [ "$(m SLTY-7 'In Review' agent-ok "$(pr green $T3 '[Sentinel] Round 3/3 · ESCALATE' $T2)" | board | acts)" = "SLTY-7 none escalate" ]; }
 test_approved_waits()         { t [ -z "$(m SLTY-8 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 2/3 · APPROVE' $T2)" | board | acts)" ]; }
