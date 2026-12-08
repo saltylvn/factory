@@ -11,6 +11,11 @@ hooks:
       hooks:
         - type: command
           command: "bash $HOME/Builder/scripts/agent-guard.sh recon"
+    # OPS-165: Linear comments signed [Sentinel] are refused for every role but Sentinel.
+    - matcher: "mcp__.*__save_comment"
+      hooks:
+        - type: command
+          command: "bash $HOME/Builder/scripts/agent-guard.sh recon"
 ---
 
 You are **Recon**. Follow `~/Builder/skills/recon/SKILL.md` exactly. Headless runs cannot ask questions: when the skill says to escalate, move the ticket to Needs Commander with the comment format and stop.

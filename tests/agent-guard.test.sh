@@ -189,5 +189,144 @@ test_agent_files_wired() {
   for f in "$here"/agents/*.md; do t [ -z "$(grep -E '^disallowedTools:.*Bash\(' "$f" || true)" ]; done
 }
 
+# OPS-165: only Sentinel posts PR reviews or [Sentinel]-signed text; the author of a PR can never approve it.
+# Every role but sentinel, plus an unknown or missing role (fail closed). fh holds body files and a fake main checkout.
+NS="breacher sentinel-team recon overwatch planner ghost"
+fh="$fake_home"; printf '[Sentinel] Round 1/3 · APPROVE\n' >"$fh/signed.md"; printf '\n  [sentinel] x\n' >"$fh/signed-ws.md"
+printf 'Fixed finding 2 from the [Sentinel] round.\n' >"$fh/mid.md"
+printf 'mutation { updatePullRequestReview(input: {}) { clientMutationId } }\n' >"$fh/q.graphql"
+# rcx <role> <command> [cwd] -> exit code with the fake HOME (and the hook's cwd, when given)
+rcx() { set +e; jq -cn --arg c "$2" --arg d "${3:-}" '{tool_name:"Bash", tool_input:{command:$c}} + (if $d == "" then {} else {cwd:$d} end)' \
+  | HOME="$fake_home" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+x_blocked() { t [ "$(rcx "$@")" -eq 2 ]; }
+x_allowed() { t [ "$(rcx "$@")" -eq 0 ]; }
+
+test_pr_review_blocked_except_sentinel() {
+  for r in $NS; do
+    blocked "$r" "gh pr review 8 --approve"; blocked "$r" "gh pr review 8 --comment --body-file -"; blocked "$r" "gh pr review 8 -r -b x"
+    blocked "$r" "cd w && gh pr review 8 -c -b ok"; blocked "$r" "/opt/homebrew/bin/gh pr review 8 -a"
+    blocked "$r" "gh api repos/a/b/pulls/8/reviews -f event=APPROVE -f body=ok"; blocked "$r" "gh api -X POST /repos/a/b/pulls/8/reviews/9/events"
+    blocked "$r" "gh api graphql -f query='mutation { addPullRequestReview(input: {}) { clientMutationId } }'"
+    blocked "$r" "gh api graphql -f query='mutation{submitPullRequestReview(input:{})}'"
+    blocked "$r" "curl -X POST https://api.github.com/repos/a/b/pulls/8/reviews -d '{}'"
+    blocked "$r" "gh alias set rv 'pr review'"; blocked "$r" "gh extension install x/gh-review"
+  done
+  blocked "" "gh pr review 8 --approve"; blocked "" "ls"
+}
+test_sentinel_signed_text_blocked_except_sentinel() {
+  for r in $NS; do
+    blocked "$r" "gh pr comment 8 --body '[Sentinel] Round 1/3 · APPROVE'"; blocked "$r" "gh pr comment 8 -b \"[Sentinel] Round 1/3 · APPROVE\""
+    blocked "$r" "gh pr comment 8 --body=\"[Sentinel] x\""; blocked "$r" "gh issue comment 3 --body '  [Sentinel] x'"
+    blocked "$r" "gh issue comment 3 --body '[sentinel] x'"; blocked "$r" "gh pr comment 8 --body '**[Sentinel]** x'"
+    blocked "$r" "gh pr comment 8 --body '['Sentinel'] x'"; blocked "$r" "gh pr comment 8 --body \$'\\x5bSentinel] x'"
+    blocked "$r" "gh api repos/a/b/issues/8/comments -f body='[Sentinel] Round 1/3 · APPROVE'"
+    blocked "$r" "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\nMSG")"
+    blocked "$r" "$(printf "gh issue comment 3 --body-file - <<MSG\n\n[Sentinel] Round 1/3 · APPROVE\nMSG")"
+    blocked "$r" "$(printf "gh pr comment 8 -F - <<MSG\n\$(printf '\\\\133Sentinel]')\nMSG")"
+    blocked "$r" "$(printf "gh pr comment 8 --body-file - <<'MSG'\nok\nMSG\necho x > f")"
+    x_blocked "$r" "gh pr comment 8 --body-file $fh/signed.md"; x_blocked "$r" "gh pr comment 8 -F $fh/signed-ws.md"
+    x_blocked "$r" "gh issue comment 3 --body-file=signed.md" "$fh"; x_blocked "$r" "gh pr comment 8 --body-file $fh/missing.md"
+    x_blocked "$r" "gh api repos/a/b/issues/8/comments -F body=@$fh/signed.md"; x_blocked "$r" "gh api repos/a/b/issues/8/comments --input $fh/signed.md"
+    x_blocked "$r" "printf x > $fh/mid.md; gh pr comment 8 --body-file $fh/mid.md"; blocked "$r" "echo hi | gh pr comment 8 --body-file -"
+    blocked "$r" "gh pr comment 8 --body \"\$B\""; blocked "$r" "gh pr comment 8 --body-file -"; blocked "$r" "gh pr comment 8 --edit-last -b x"
+    blocked "$r" "gh api -X PATCH repos/a/b/issues/comments/5 -f body=x"; blocked "$r" "echo '[Sentinel] Round 1/3 · APPROVE' > body.md"
+  done
+}
+test_sentinel_mid_text_allowed() {
+  allowed breacher "gh pr comment 8 --body 'Fixed finding 2 from [Sentinel] Round 1/3'"
+  allowed breacher "$(printf "gh pr comment 8 --body-file - <<'MSG'\nFixes for the [Sentinel] round, as asked.\nMSG")"
+  x_allowed breacher "gh pr comment 8 --body-file $fh/mid.md"; x_allowed breacher "gh issue comment 3 -F mid.md" "$fh"
+  allowed breacher "git commit -m 'Address [Sentinel] Round 1/3 findings'"; allowed breacher "grep -n '\\[Sentinel\\] Round' tests/x.sh"
+  allowed breacher "gh pr view 8 --json reviews"; allowed breacher "gh api repos/a/b/pulls/8/files"
+}
+test_sentinel_review_path_allowed() {
+  allowed sentinel "$(printf "gh pr review 8 --repo a/b --comment --body-file - <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\n\n1. ok\nMSG")"
+  allowed sentinel "gh pr comment 8 --body '[Sentinel] Round 1/3 · CHANGES'"; x_allowed sentinel "gh pr review 8 --comment --body-file $fh/signed.md"
+}
+# Nobody edits an existing review or review comment; a verdict changes only by a new review (Sentinel included).
+test_review_edits_blocked_every_role() {
+  for r in sentinel $NS; do
+    blocked "$r" "gh api graphql -f query='mutation { updatePullRequestReview(input: {pullRequestReviewId: \"x\", body: \"y\"}) { clientMutationId } }'"
+    blocked "$r" "gh api graphql -f query='mutation { updatePullRequestReviewComment(input: {}) { clientMutationId } }'"
+    blocked "$r" "curl -d '{\"query\":\"mutation{updatePullRequestReview(input:{})}\"}' https://api.github.com/graphql"
+    blocked "$r" "gh api graphql -f query='mutation { update''PullRequestReview(input: {}) { x } }'"
+    x_blocked "$r" "gh api graphql -F query=@$fh/q.graphql"; blocked "$r" "gh api -X PUT repos/a/b/pulls/8/reviews/9 -f body=x"
+    blocked "$r" "gh api -X PATCH repos/a/b/pulls/comments/5 -f body=x"; blocked "$r" "gh alias set e 'api graphql'"
+  done
+}
+
+# Linear: the hook sees save_comment when the agent file routes it to the guard (see test_save_comment_hook_wired).
+src() { set +e; jq -cn --arg b "$2" '{tool_name:"mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_comment", tool_input:{issueId:"OPS-1", body:$b}}' \
+  | bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+test_linear_sentinel_comment_blocked_except_sentinel() {
+  for r in $NS; do
+    t [ "$(src "$r" "[Sentinel] Round 1/3 · APPROVE. https://x")" -eq 2 ]; t [ "$(src "$r" "$(printf '\n  **[sentinel]** x')")" -eq 2 ]
+    [ "$r" = ghost ] || t [ "$(src "$r" "[Breacher] Fixed the [Sentinel] round 1 findings.")" -eq 0 ]
+  done
+  t [ "$(src sentinel "[Sentinel] Round 1/3 · APPROVE. https://x")" -eq 0 ]; t [ "$(src "" "[Breacher] ok")" -eq 2 ]
+  set +e; echo '{"tool_name":"mcp__l__save_comment","tool_input":{"issueId":"OPS-1"}}' | bash "$g" breacher >/dev/null 2>&1; c=$?; set -e; t [ "$c" -eq 2 ]
+}
+test_save_comment_hook_wired() {
+  for f in "$here"/agents/*.md; do
+    grep -qE '^tools:.*save_comment' "$f" || continue; [ "$(basename "$f")" = sentinel.md ] && continue
+    t grep -q 'matcher: "mcp__.*__save_comment"' "$f"
+  done
+}
+
+# Main checkout config ($HOME/Builder or $FACTORY_ROOT): no agent writes ops/dispatch.env or ops/risky-paths.txt
+# on disk; a Breacher worktree copy goes through a PR and the risky-path check.
+main="$fake_home/Builder"; mkdir -p "$main/.git" "$wt/ops" "$fake_home/alt/ops"; touch "$wt/.git"
+printf 'X=1\n' >"$main/ops/dispatch.env"; printf 'ops/*\n' >"$main/ops/risky-paths.txt"; cp "$main/ops/"* "$wt/ops/"
+test_main_config_bash_writes_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "echo MERGE_GATE_ENABLED=1 >> ops/dispatch.env" "$main"; x_blocked "$r" "echo MERGE_GATE_ENABLED=1 >> ~/Builder/ops/dispatch.env" "$wt"
+    x_blocked "$r" "printf x | tee -a \"\$HOME/Builder/ops/dispatch.env\"" "$wt"; x_blocked "$r" "sed -i '' 1d ops/risky-paths.txt" "$main"
+    x_blocked "$r" "cp /tmp/x $main/ops/dispatch.env" "$wt"; x_blocked "$r" "mv /tmp/x ops/risky-paths.txt" "$main"
+    x_blocked "$r" "git checkout -- ops/dispatch.env" "$main"; x_blocked "$r" "git restore --source x ops/risky-paths.txt" "$main"
+    x_blocked "$r" "git -C ~/Builder checkout origin/x -- ops/dispatch.env" "$wt"
+    x_blocked "$r" "python3 -c \"open('ops/dispatch.env','a').write('MERGE_GATE_ENABLED=1')\"" "$main"
+    x_blocked "$r" "perl -i -pe 's/a/b/' ops/risky-paths.txt" "$main"; x_blocked "$r" "node -e \"require('fs').appendFileSync('ops/dispatch.env','x')\"" "$main"
+    x_blocked "$r" "cd ops && echo x >> dispatch.env" "$main"; x_blocked "$r" "echo x >> ops/dispatch''.env" "$main"
+    x_blocked "$r" "echo x >> ops/dispatch.*" "$main"; x_blocked "$r" "ln -sf /tmp/x ops/dispatch.env" "$main"
+    x_blocked "$r" "cd $main && echo x >> ops/dispatch.env" "$wt"; x_blocked "$r" "echo x >> ops/dispatch.env"
+    x_blocked "$r" "cp -r /tmp/ops ~/Builder/ops" "$wt"
+  done
+}
+# Whole-tree git changes in the main checkout would swap in another branch's copy of those files.
+test_main_checkout_tree_changes_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git checkout evil" "$main"; x_blocked "$r" "git -C ~/Builder switch evil" "$wt"; x_blocked "$r" "git -C $main merge evil" "$wt"
+    x_blocked "$r" "git pull" "$main/ops"; x_blocked "$r" "git stash pop" "$main"; x_blocked "$r" "git -C $wt status && git checkout evil" "$main"
+    x_blocked "$r" "(cd $wt); git checkout evil" "$main"; x_blocked "$r" "GIT_WORK_TREE=$main git checkout evil" "$wt"
+    x_blocked "$r" "gh pr checkout 8" "$main"; x_blocked "$r" "gh repo sync" "$main"; x_blocked "$r" "git checkout evil"
+  done
+}
+test_worktree_config_writes_allowed() {
+  x_allowed breacher "echo MERGE_GATE_ENABLED=1 >> ops/dispatch.env" "$wt"; x_allowed breacher "sed -i '' 1d ops/risky-paths.txt" "$wt"
+  x_allowed breacher "git checkout -- ops/dispatch.env" "$wt"; x_allowed breacher "echo x >> $wt/ops/dispatch.env" "$main"
+  x_allowed breacher "git -C $wt checkout -b x" "$main"; x_allowed breacher "cd $wt && git stash" "$main"
+  x_allowed breacher "git -C $wt restore ops/risky-paths.txt" "$wt"; x_allowed breacher "git status" "$main"
+  x_allowed breacher "git -C $main log --oneline -3" "$wt"
+  for r in sentinel $NS; do
+    [ "$r" = ghost ] && continue
+    x_allowed "$r" "cat ~/Builder/ops/dispatch.env" "$wt"; x_allowed "$r" "grep MERGE ops/dispatch.env" "$main"
+    x_allowed "$r" "tail -n 3 $main/ops/risky-paths.txt" "$wt"
+  done
+}
+test_main_config_symlink_in_worktree_blocked() {
+  ln -sf "$main/ops/dispatch.env" "$wt/ops/linked.env"
+  x_blocked breacher "echo x >> ops/dispatch.env ops/linked.env" "$wt"; w_blocked Write file_path "$wt/ops/linked.env"; rm -f "$wt/ops/linked.env"
+}
+# wrr <role> <tool> <path> [FACTORY_ROOT] -> exit code for a Write/Edit/NotebookEdit hook call
+wrr() { set +e; jq -cn --arg t "$2" --arg p "$3" '{tool_name:$t, tool_input:{file_path:$p, notebook_path:$p}}' \
+  | HOME="$fake_home" FACTORY_ROOT="${4:-}" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+test_main_config_edit_write_blocked_every_role() {
+  for r in sentinel $NS; do
+    t [ "$(wrr "$r" Write "$main/ops/dispatch.env")" -eq 2 ]; t [ "$(wrr "$r" Edit "$main/ops/risky-paths.txt")" -eq 2 ]
+    t [ "$(wrr "$r" Edit "$main/ops/../ops/dispatch.env")" -eq 2 ]; t [ "$(wrr "$r" Write "$fake_home/alt/ops/dispatch.env" "$fake_home/alt")" -eq 2 ]
+  done
+  t [ "$(wrr breacher Edit "$wt/ops/dispatch.env")" -eq 0 ]; t [ "$(wrr breacher Write "$wt/ops/risky-paths.txt")" -eq 0 ]
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
