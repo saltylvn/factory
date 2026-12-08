@@ -37,6 +37,23 @@ test_escalated_once_per_day() { fresh i; b escalated >/dev/null; t [ "$(b check 
   NOW=2026-12-07T09:00:00-0800; t [ "$(b check | grep -o 'escalated=[a-z]*')" = "escalated=no" ]; NOW=2026-12-06T09:00:00-0800; }
 test_bad_item()        { fresh j; t [ "$(code log 0 'SLTY-1:breacher:build:ok;rm')" -eq 2 ]; t [ "$(code log 0 SLTY-1:wizard:build:ok)" -eq 2 ]; t [ ! -e "$L" ]; }
 test_bad_deferred()    { fresh k; t [ "$(code log x)" -eq 2 ]; }
+# Per-run metrics (OPS-58): optional :dur=<s>:tok=<n|->:fix=<n|->:round=<n|-> suffix.
+M1='OPS-1:breacher:build:ok:dur=420:tok=81234:fix=1:round=-'
+M2='OPS-2:sentinel:review:failed:dur=95:tok=-:fix=-:round=2'
+test_metrics_items_logged() { fresh m1; b log 0 "$M1" "$M2" >/dev/null
+  t [ "$(cat "$L")" = "$NOW	actions=2	deferred=0	$M1,$M2" ]
+  t [ "$(b check)" = "breacher_left=5 actions_left=18 run_breacher=2 run_actions=5 escalated=no mode=normal" ]; }
+test_old_and_new_items_mix() { fresh m2; b log 0 SLTY-1:recon:intel:ok "$M1" >/dev/null; b log 0 SLTY-3:breacher:fix:ok >/dev/null
+  t [ "$(b check)" = "breacher_left=4 actions_left=17 run_breacher=2 run_actions=5 escalated=no mode=normal" ]; }
+test_metrics_in_linear_mirror() { fresh m3; local C; C="$(comments "$(run 2 "$M1,$M2")")"
+  t [ "$(C="$C" b check)" = "breacher_left=5 actions_left=18 run_breacher=2 run_actions=5 escalated=no mode=normal drift=yes" ]; }
+test_malformed_metrics_exit_2() { fresh m4
+  for bad in 'OPS-1:breacher:build:ok:dur=abc:tok=-:fix=-:round=-' 'OPS-1:breacher:build:ok:dur=5' \
+    'OPS-1:breacher:build:ok:dur=5:tok=1:fix=0' 'OPS-1:breacher:build:ok:tok=1:dur=5:fix=0:round=-' \
+    'OPS-1:breacher:build:ok:dur=-:tok=-:fix=-:round=-' 'OPS-1:breacher:build:ok:dur=5:tok=1:fix=0:round=1:x=1' \
+    'OPS-1:breacher:build:ok:dur=5:tok=~1:fix=0:round=-' 'OPS-1:breacher:build:ok:'; do
+    t [ "$(code log 0 "$bad")" -eq 2 ]; done; t [ ! -e "$L" ]
+  printf '%s\tactions=1\tdeferred=0\tOPS-1:breacher:build:ok:dur=x:tok=-:fix=-:round=-\n' "$NOW" > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_corrupt_fails_closed() { fresh l; printf 'garbage\n' > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_count_mismatch_fails_closed() { fresh n; printf '%s\tactions=3\tdeferred=0\tSLTY-1:recon:intel:ok\n' "$NOW" > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_bad_command()     { fresh m; t [ "$(code nope)" -eq 2 ]; }

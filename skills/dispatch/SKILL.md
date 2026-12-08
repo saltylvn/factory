@@ -84,12 +84,19 @@ Only if at least one `build` or `fix` finished `ok` in Step 4; otherwise go to S
 
 Both passes share one run: Step 5 logs every action from both in the single `budget.sh log` line, with deferred = Step 3's count plus this pass's.
 
+**Per-run metrics** (counts and durations only, never issue text), recorded for every action:
+- `dur`: seconds, `s=$(date +%s)` just before starting the action and `$(( $(date +%s) - s ))` right after it returns.
+- `tok`: total tokens from the Agent tool's reported usage, if it reports any; else `-`. Never estimate.
+- `fix`: from Breacher's report line `fix_attempts=<n>` (`build`, `fix`); else `-`.
+- `round`: `<r>` from Sentinel's round line `[Sentinel] Round <r>/3` (`review`); else `-`.
+An `escalate` action has `dur` from the Linear calls and `tok=-:fix=-:round=-`. A Team `check` action has its own `dur` and `tok` and always `fix=-:round=-` (Teams only report; Sentinel owns the round).
+
 ## Step 5: log
 Exactly one line per run, written by the script (never by hand). It appends the line to the local log and prints it:
 ```bash
-line=$(bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok OPS-2:sentinel:review:failed)
+line=$(bash ~/Builder/skills/dispatch/scripts/budget.sh log <deferred count> OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=- OPS-2:sentinel:review:failed:dur=95:tok=-:fix=-:round=2)
 ```
-Each item is `<ticket>:<agent>:<action>:ok|failed`; a Team is `OPS-N:team-alpha:check:ok`. These lines are the daily budget (each Team run is one action), so log every action that ran.
+Each item is `<ticket>:<agent>:<action>:<ok|failed>:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->` (the metrics from Step 4), e.g. `OPS-1:breacher:build:ok:dur=420:tok=-:fix=1:round=-`; a Team is `OPS-N:team-alpha:check:ok:dur=<s>:tok=<n|->:fix=-:round=-`. Old items without the metrics suffix stay valid; a malformed metric exits 2. These lines are the daily budget (each Team run is one action), so log every action that ran. `bash ~/Builder/skills/dispatch/scripts/metrics.sh summary [days]` summarises them per agent and action (Teams as `team-alpha check`, `team-bravo check`).
 
 Then mirror it: `save_comment` on the log issue (`budget.sh issue`) with body exactly `[Overwatch] Dispatch run <line>` (the printed line, unchanged). If the post fails, say so in the run summary (`Linear mirror failed: <error>`); never retry by hand-editing the line and never skip reporting it.
 
