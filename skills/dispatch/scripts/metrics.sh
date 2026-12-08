@@ -31,6 +31,7 @@ out="$(awk -F'\t' -v since="$since" -v ts="$TS" -v item="$ITEM" '
   $0 == "" { next }
   $1 !~ ts { bad = 1; exit }
   NF == 2 && ($2 == "event=cap-reached" || $2 ~ /^MODE=(guarded|express)$/) { next }
+  NF == 2 && $2 ~ /^\[Overwatch\] Auto-merged [A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[0-9]+$/ { next }
   NF != 4 || $2 !~ /^actions=[0-9]+$/ || $3 !~ /^deferred=[0-9]+$/ { bad = 1; exit }
   substr($1, 1, 10) < since || $4 == "-" { next }
   {

@@ -57,6 +57,16 @@ test_malformed_metrics_exit_2() { fresh m4
 test_corrupt_fails_closed() { fresh l; printf 'garbage\n' > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_count_mismatch_fails_closed() { fresh n; printf '%s\tactions=3\tdeferred=0\tSLTY-1:recon:intel:ok\n' "$NOW" > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_bad_command()     { fresh m; t [ "$(code nope)" -eq 2 ]; }
+# merge-gate.sh (OPS-88) appends "[Overwatch] Auto-merged <owner/repo>#<n>": not an action, never counted.
+test_auto_merged_line_skipped() { fresh am; b log 0 SLTY-1:breacher:build:ok >/dev/null
+  printf '%s\t[Overwatch] Auto-merged saltylvn/factory#51\n' "$NOW" >> "$L"
+  t [ "$(code check)" -eq 0 ]
+  t [ "$(b check)" = "breacher_left=5 actions_left=19 run_breacher=2 run_actions=5 escalated=no mode=normal" ]; }
+test_auto_merged_malformed_fails_closed() { local bad
+  for bad in '[Overwatch] Auto-merged factory#51' '[Overwatch] Auto-merged saltylvn/factory#' '[Overwatch] Auto-merged saltylvn/factory#51 extra' \
+             '[Overwatch] Auto-merged saltylvn/factory#5x' '[Sentinel] Auto-merged saltylvn/factory#51'; do
+    fresh an; printf '%s\t%s\n' "$NOW" "$bad" > "$L"; t [ "$(code check)" -eq 2 ]; done
+  fresh ao; printf '%s\t[Overwatch] Auto-merged o/r#1\textra\n' "$NOW" > "$L"; t [ "$(code check)" -eq 2 ]; }
 # Sentinel Teams: each Team run is one action against the daily budget, never a Breacher action.
 test_team_checks_count_as_actions() { fresh tm; b log 0 OPS-1:team-alpha:check:ok OPS-1:team-bravo:check:failed OPS-1:sentinel:review:ok >/dev/null
   t [ "$(b check)" = "breacher_left=6 actions_left=17 run_breacher=2 run_actions=5 escalated=no mode=normal" ]; }
