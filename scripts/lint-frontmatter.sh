@@ -3,13 +3,19 @@
 # Two layers: a portable heuristic (an unquoted ': ' or trailing ':' in a plain scalar, which a
 # strict parser reads as a mapping), then Ruby's Psych parser when ruby is on PATH (preinstalled
 # on macOS and GitHub's Ubuntu runners; nothing to install). agents/README.md has no frontmatter.
-# Usage: lint-frontmatter.sh [--heuristic-only] [root]   Exit: 0 ok · 1 violations · 2 bad input
+# Without ruby it prints a notice on stderr and runs the heuristic only; with CI=true it fails.
+# Usage: lint-frontmatter.sh [--heuristic-only] [root]   Exit: 0 ok · 1 violations · 2 bad input or no ruby in CI
 set -euo pipefail
 strict=1
 if [[ "${1:-}" == "--heuristic-only" ]]; then strict=0; shift; fi
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 [[ -d "$root/agents" && -d "$root/skills" ]] || { echo "agents/ or skills/ not found under: $root" >&2; exit 2; }
-command -v ruby >/dev/null 2>&1 || strict=0
+if [[ $strict -eq 1 ]] && ! command -v ruby >/dev/null 2>&1; then
+  # CI must run the strict parser; locally, fall back to the heuristic but say so.
+  if [[ "${CI:-}" == "true" ]]; then echo "ruby not found: strict YAML check required when CI=true" >&2; exit 2; fi
+  echo "notice: ruby not found; heuristic frontmatter check only" >&2
+  strict=0
+fi
 fail=0
 shopt -s nullglob
 for f in "$root"/agents/*.md "$root"/skills/*/SKILL.md; do

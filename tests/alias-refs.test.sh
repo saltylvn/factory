@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/alias-refs.sh: no skill or agent file calls a deprecated alias
-# (stand-down.sh, /sitrep) outside the alias folders. Usage: bash tests/alias-refs.test.sh
+# (/sitrep, /stand-down, scripts under skills/sitrep/ or skills/stand-down/) outside the alias folders. Usage: bash tests/alias-refs.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 lint="$here/scripts/alias-refs.sh"
@@ -32,6 +32,22 @@ t [ "$(code_of "$tmp/teamstanddown")" -eq 1 ]; t grep -q 'skills/ok/team.md:1' "
 
 repo readme; printf -- '- `/sitrep`: old name.\n' > "$tmp/readme/skills/README.md"; track readme
 t [ "$(code_of "$tmp/readme")" -eq 1 ]
+
+# The /stand-down slash command, and direct calls into the alias folders' scripts.
+repo slashsd; printf 'Pause with `/stand-down`.\n' > "$tmp/slashsd/agents/a.md"; track slashsd
+t [ "$(code_of "$tmp/slashsd")" -eq 1 ]; t grep -q 'agents/a.md:1' "$tmp/out"
+repo sitrepsh; printf 'Run `bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh`.\n' > "$tmp/sitrepsh/skills/ok/SKILL.md"; track sitrepsh
+t [ "$(code_of "$tmp/sitrepsh")" -eq 1 ]; t grep -q 'skills/ok/SKILL.md:1' "$tmp/out"
+repo sitrepnc; printf 'bash skills/sitrep/scripts/needs-commander.sh\n' > "$tmp/sitrepnc/agents/a.md"; track sitrepnc
+t [ "$(code_of "$tmp/sitrepnc")" -eq 1 ]
+repo sdother; printf 'bash ~/Builder/skills/stand-down/scripts/other.sh\n' > "$tmp/sdother/agents/a.md"; track sdother
+t [ "$(code_of "$tmp/sdother")" -eq 1 ]
+# Not aliases: the legacy flag file, folder mentions, and the new names.
+repo notalias; printf 'The legacy ~/Builder/.stand-down flag; see skills/stand-down. Run /kill-switch.\n' > "$tmp/notalias/agents/a.md"; track notalias
+t [ "$(code_of "$tmp/notalias")" -eq 0 ]
+# The alias folders may call their own scripts.
+repo selfcall; printf 'bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh\n' >> "$tmp/selfcall/skills/sitrep/SKILL.md"; track selfcall
+t [ "$(code_of "$tmp/selfcall")" -eq 0 ]
 
 # Untracked files are ignored (the check covers tracked files only).
 repo untracked; printf '/sitrep\n' > "$tmp/untracked/agents/scratch.md"
