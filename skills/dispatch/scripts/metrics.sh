@@ -30,7 +30,7 @@ out="$(awk -F'\t' -v since="$since" -v ts="$TS" -v item="$ITEM" '
   function fmt(x,  s) { s = sprintf("%.1f", x); sub(/\.0$/, "", s); return s }
   $0 == "" { next }
   $1 !~ ts { bad = 1; exit }
-  NF == 2 && $2 == "event=cap-reached" { next }
+  NF == 2 && ($2 == "event=cap-reached" || $2 ~ /^MODE=(guarded|express)$/) { next }
   NF != 4 || $2 !~ /^actions=[0-9]+$/ || $3 !~ /^deferred=[0-9]+$/ { bad = 1; exit }
   substr($1, 1, 10) < since || $4 == "-" { next }
   {
@@ -40,7 +40,7 @@ out="$(awk -F'\t' -v since="$since" -v ts="$TS" -v item="$ITEM" '
       split(it[i], f, ":"); g = f[2] "\t" f[3]
       if (!(g in cnt)) { keys[++nk] = g }
       cnt[g]++; if (f[4] == "ok") okc[g]++; else flc[g]++
-      if (f[5] == "") continue
+      if (f[5] !~ /^dur=/) continue   # no metrics (old item, or only the :ord= key)
       d = substr(f[5], 5) + 0; nd[g]++; dur[g, nd[g]] = d; if (d > dmax[g] || nd[g] == 1) dmax[g] = d
       v = substr(f[6], 5); if (v != "-") { tok[g] += v; ntok[g]++ }
       v = substr(f[7], 5); if (v != "-") { fix[g] += v; nfix[g]++ }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Dispatcher daily budget and run log (one line per run) in logs/dispatch.log, mirrored to Linear.
-#   budget.sh check < comments.json -> breacher_left=N actions_left=N run_breacher=N run_actions=N escalated=yes|no mode=normal|sprint [drift=yes]
+#   budget.sh check < comments.json -> breacher_left=N actions_left=N run_breacher=N run_actions=N escalated=yes|no mode=normal|sprint|express|express-sprint [drift=yes]
 #                                    stdin: the log issue's comments as a JSON array of {body, createdAt}.
 #                                    Only bodies that START with "[Overwatch] Dispatch run " count, parsed
 #                                    with the same line rules (tabs or spaces between fields). Each counter
@@ -8,18 +8,19 @@
 #                                    log never raises the budget. drift=yes when the two disagree.
 #                                    Missing or invalid stdin -> exit 2 (no Linear, no dispatch).
 #                                    exit 4 when no actions are left today (stop; escalate once)
-#   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->] ...]
+#   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->][:ord=<key>] ...]
 #                                 -> appends this run's line and prints it; a malformed item or metric -> exit 2
 #   budget.sh escalated           -> records that today's cap was escalated (once per day)
 #   budget.sh issue               -> prints the Linear log issue id (DISPATCH_LOG_ISSUE in ops/dispatch.env)
 # "Today" is the local date of DISPATCH_NOW. Env: DISPATCH_LOG (default ~/Builder/logs/dispatch.log),
-# DISPATCH_DAILY_BREACHER, DISPATCH_DAILY_ACTIONS (defaults from caps.sh: 6/20, or the sprint values),
+# DISPATCH_DAILY_BREACHER, DISPATCH_DAILY_ACTIONS (defaults from caps.sh: 6/20, or the sprint/express values),
+# MODE lines (mode.sh, one per run) are skipped when counting.
 # DISPATCH_NOW (tests), FACTORY_ROOT. Exit 2 = bad usage/input.
 set -euo pipefail
 die() { echo "budget.sh: $*" >&2; exit 2; }
 log="${DISPATCH_LOG:-$HOME/Builder/logs/dispatch.log}"
 now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
-read -r cdb cda crb cra mode <<<"$(DISPATCH_NOW="$now" bash "$(dirname "$0")/caps.sh")"
+read -r cdb cda crb cra mode <<<"$(DISPATCH_NOW="$now" DISPATCH_LOG="$log" bash "$(dirname "$0")/caps.sh")"
 maxb="${DISPATCH_DAILY_BREACHER:-$cdb}"; maxa="${DISPATCH_DAILY_ACTIONS:-$cda}"
 TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$'
 # Item rule (with Team checks and optional metrics) lives in item-rule.sh, shared with metrics.sh.
@@ -37,6 +38,7 @@ count() {
     $0 == "" { next }
     $1 !~ ts { bad = 1; exit }
     NF == 2 && $2 == "event=cap-reached" { if (substr($1, 1, 10) == d) esc = "yes"; next }
+    NF == 2 && $2 ~ /^MODE=(guarded|express)$/ { next }
     NF != 4 || $2 !~ /^actions=[0-9]+$/ || $3 !~ /^deferred=[0-9]+$/ { bad = 1; exit }
     {
       n = 0

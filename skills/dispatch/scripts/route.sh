@@ -3,7 +3,7 @@
 # Deterministic (jq only), no model judgment. Implements the routing table in
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
-# Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], pr: null | {ci: green|red|pending|none,
+# Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
 #            headAt, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
@@ -17,6 +17,16 @@
 # Second pass in the same run: ROUTE_EXCLUDE=<mission:action,...> lists the actions already taken this
 # run; each one is never routed again and counts against the caps (build/fix as Breacher).
 # ROUTE_ONLY=<action,...> keeps only those actions (others are dropped, not deferred: next run).
+# Off repos (OPS-85): every mission needs "project" (the Linear project name; missing -> exit 2). One that maps (ops/projects.tsv) to a repo set to off in
+# logs/dispatch-settings (written by mode.sh at the start of each run) gets no action at all: not routed,
+# deferred or blocked. No settings file -> nothing is dropped.
+# Priority order (OPS-105), applied to every action before the caps, so caps cut the lowest-priority work:
+# projectPriority (Linear project priority), then the nearest dueDate (YYYY-MM-DD...), then priority (ticket),
+# then the action rank (escalate, intel, review, fix, build), then the oldest ticket (lowest number).
+# Priorities are 1 Urgent .. 4 Low, as a number or Linear's {value, name}; 0, missing or malformed = No
+# priority, which sorts last, as does a missing or malformed due date (never exit 2 for these fields).
+# Each action carries "order": p<1-4|->.d<YYYYMMDD|->.t<1-4|-> (Team checks carry their review's key);
+# the dispatcher logs it as the item suffix :ord=<order> (item-rule.sh).
 # Exit 3 = kill switch on (routes nothing), 2 = bad input.
 set -euo pipefail
 # Fail closed: the legacy .stand-down flag counts as on too (alias release).
@@ -31,6 +41,12 @@ maxb="${ROUTE_MAX_BREACHER:-$capb}"; maxall="${ROUTE_MAX_ACTIONS:-$capall}"
 [[ "$maxb" =~ ^[0-9]+$ && "$maxall" =~ ^[0-9]+$ ]] || { echo "route.sh: ROUTE_MAX_* must be integers" >&2; exit 2; }
 [ "$maxb" -le "$capb" ] || maxb=$capb; [ "$maxall" -le "$capall" ] || maxall=$capall
 
+# Linear project names whose repo is off (JSON array).
+sf="$(dirname "${DISPATCH_LOG:-$froot/logs/dispatch.log}")/dispatch-settings"; off='[]'
+if [ -f "$sf" ] && [ -f "$froot/ops/projects.tsv" ]; then
+  off="$(awk -F'\t' 'FNR == NR { if ($0 ~ /^REPO / && split($0, w, " ") == 3 && w[3] == "off") o[tolower(w[2])] = 1; next }
+    !/^#/ && tolower($2) in o { print $1 }' "$sf" "$froot/ops/projects.tsv" | jq -Rnc '[inputs]')"
+fi
 ACT='(build|fix|review|check|intel|escalate)'   # check: a Team's part of a review group
 excl="${ROUTE_EXCLUDE:-}"; only="${ROUTE_ONLY:-}"
 [[ -z "$excl" || "$excl" =~ ^[A-Z]+-[0-9]+:$ACT(,[A-Z]+-[0-9]+:$ACT)*$ ]] \
@@ -43,17 +59,24 @@ if [ -n "$excl" ]; then
 fi
 maxb=$(( maxb > takenb ? maxb - takenb : 0 )); maxall=$(( maxall > taken ? maxall - taken : 0 ))
 
-jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
+jq -ec --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
              and (.state | type) == "string" and (.labels | type) == "array"
              and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
-             and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"));
+             and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"))
+             and (.project | type) == "string";
   def num: .id | split("-")[1] | tonumber;
   def has($l): (.labels | index($l)) != null;
   def last_sentinel: [(.pr.reviews // [])[]
       | (.body | capture("^\\[Sentinel\\] Round (?<r>[0-9]+)/3 · (?<v>APPROVE|CHANGES|ESCALATE)")) as $m
       | {round: ($m.r | tonumber), verdict: $m.v, at}] | sort_by(.at) | last;
-  def act($agent; $action; $reason; $rank): {mission: .id, agent: $agent, action: $action, reason: $reason, rank: $rank, n: num};
+  def prio: (if type == "object" then .value else . end) | if type == "number" and . >= 1 and . <= 4 and floor == . then . else null end;
+  def due: if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}") then .[0:10] | gsub("-"; "") else null end;
+  def key: {p: (.projectPriority | prio), d: (.dueDate | due), t: (.priority | prio)};
+  def act($agent; $action; $reason; $rank): key as $k
+      | {mission: .id, agent: $agent, action: $action, reason: $reason,
+         order: "p\($k.p // "-").d\($k.d // "-").t\($k.t // "-")",
+         sort: [($k.p // 5), ($k.d // "99999999"), ($k.t // 5), $rank, num]};
   def review($reason): act("sentinel"; "review"; $reason; 2)
       | .group = [(.agent = "team-alpha" | .action = "check"), (.agent = "team-bravo" | .action = "check"), .];
   def route:
@@ -75,13 +98,13 @@ jq -ec --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --ar
   if type != "object" or (.missions | type) != "array" then error("bad snapshot") else . end
   | if all(.missions[]; valid) then . else error("bad mission") end
   | ($excl | split(",")) as $ex | ($only | split(",")) as $on
-  | [.missions[] | route
+  | [.missions[] | select(.project as $p | $off | index([$p]) | not) | route
      | "\(.mission):\(.action)" as $key | .action as $act
      | select(($ex | index([$key])) == null)
      | select($act == "wait" or ($on | length) == 0 or ($on | index([$act])) != null)]
-  | sort_by(.rank, .n)
+  | sort_by(.sort)
   | reduce .[] as $a ({actions: [], deferred: [], blocked: [], b: 0};
-      ($a.group // [$a] | map(del(.rank, .n, .group))) as $g
+      ($a.group // [$a] | map(del(.sort, .group))) as $g
       | if $a.action == "wait" then .blocked += [$a.mission]
       elif (.actions | length) + ($g | length) > $maxall or ($a.agent == "breacher" and .b >= $maxb)
       then .deferred += [$a.mission]

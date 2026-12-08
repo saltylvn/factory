@@ -10,7 +10,6 @@ Last updated 2026-11-20. Folder names are local; the repo column is the GitHub n
 | [dialed-kitchen](dialed-kitchen/) | iPhone-first grocery price book, meal planner and recipe box | Active, last commit 2026-11-20 | [saltylvn/dialed-kitchen](https://github.com/saltylvn/dialed-kitchen) (public) |
 | [frisco](frisco/) | New project scaffold (Neon), no commits yet | Not started | [saltylvn/frisco](https://github.com/saltylvn/frisco) (private) |
 | [handoff-triage](handoff-triage/) | Human-in-the-loop AI triage for leads, support and email into HubSpot and Slack | Last commit 2026-11-11 | [saltylvn/handoff-triage](https://github.com/saltylvn/handoff-triage) (public) |
-| [job-hunt](job-hunt/) | horizon-bot: private job-search tracker, one supervisor and three specialists | Last commit 2026-11-12 | [saltylvn/horizon-bot](https://github.com/saltylvn/horizon-bot) (private) |
 | [raspberry-pi-5](raspberry-pi-5/) | Always-on Pi 5 home server: Pi-hole + an AI fitness and wellness coach that posts notes into DEVELOP | Live | [saltylvn/raspberry-pi-5](https://github.com/saltylvn/raspberry-pi-5) (private) |
 | [saltylvn](saltylvn/) | GitHub profile README | Last commit 2026-11-18 | [saltylvn/saltylvn](https://github.com/saltylvn/saltylvn) (public) |
 | [wellness-tracker](wellness-tracker/) | DEVELOP: wellness tracker for weight, workouts and nutrition, with an AI coach | Last commit 2026-11-18 | [saltylvn/wellness-tracker](https://github.com/saltylvn/wellness-tracker) (public) |
