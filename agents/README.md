@@ -4,7 +4,7 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 
 | File | Agent name | Skills that run as it |
 |---|---|---|
-| `overwatch.md` | Overwatch (chief of staff) | `/sitrep` status report (`/stand-down`, the kill switch, runs inline; it only touches the flag file) |
+| `overwatch.md` | Overwatch (chief of staff) | `/status-report` status report, with `/sitrep` as a deprecated alias (`/stand-down`, the kill switch, runs inline; it only touches the flag file) |
 | `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
