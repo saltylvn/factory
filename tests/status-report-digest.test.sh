@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests for skills/sitrep/scripts/needs-commander.sh. Usage: bash tests/sitrep-digest.test.sh
+# Tests for skills/status-report/scripts/needs-commander.sh. Usage: bash tests/status-report-digest.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-nc="$here/skills/sitrep/scripts/needs-commander.sh"
-fx="$here/tests/fixtures/sitrep/needs-commander.json"
+nc="$here/skills/status-report/scripts/needs-commander.sh"
+fx="$here/tests/fixtures/status-report/needs-commander.json"
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 code() { set +e; bash "$nc" "$1" <<<"$2" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
@@ -37,4 +37,4 @@ test_bad_id()       { t [ "$(code section '[{"id":"$(reboot)","since":"2026-12-0
 test_bad_command()  { t [ "$(code nope '[]')" -eq 2 ]; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
-echo "sitrep-digest: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
+echo "status-report-digest: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -21,7 +21,8 @@ now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
 read -r cdb cda crb cra mode <<<"$(DISPATCH_NOW="$now" bash "$(dirname "$0")/caps.sh")"
 maxb="${DISPATCH_DAILY_BREACHER:-$cdb}"; maxa="${DISPATCH_DAILY_ACTIONS:-$cda}"
 TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$'
-ITEM='^[A-Z]+-[0-9]+:(breacher|sentinel|recon|none):(build|fix|review|intel|escalate):(ok|failed)$'
+# Sentinel Teams log as <ticket>:team-alpha|team-bravo:check:<outcome>; each is one action.
+ITEM='^[A-Z]+-[0-9]+:((breacher|sentinel|recon|none):(build|fix|review|intel|escalate)|team-(alpha|bravo):check):(ok|failed)$'
 [[ "$maxb" =~ ^[0-9]+$ && "$maxa" =~ ^[0-9]+$ ]] || die "daily caps must be integers"
 [[ "$now" =~ $TS ]] || die "DISPATCH_NOW must be ISO with offset"
 today="${now:0:10}"

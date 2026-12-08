@@ -40,6 +40,12 @@ test_bad_deferred()    { fresh k; t [ "$(code log x)" -eq 2 ]; }
 test_corrupt_fails_closed() { fresh l; printf 'garbage\n' > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_count_mismatch_fails_closed() { fresh n; printf '%s\tactions=3\tdeferred=0\tSLTY-1:recon:intel:ok\n' "$NOW" > "$L"; t [ "$(code check)" -eq 2 ]; }
 test_bad_command()     { fresh m; t [ "$(code nope)" -eq 2 ]; }
+# Sentinel Teams: each Team run is one action against the daily budget, never a Breacher action.
+test_team_checks_count_as_actions() { fresh tm; b log 0 OPS-1:team-alpha:check:ok OPS-1:team-bravo:check:failed OPS-1:sentinel:review:ok >/dev/null
+  t [ "$(b check)" = "breacher_left=6 actions_left=17 run_breacher=2 run_actions=5 escalated=no mode=normal" ]; }
+test_team_bad_action_rejected() { fresh tn; t [ "$(code log 0 OPS-1:team-alpha:review:ok)" -eq 2 ]; t [ "$(code log 0 OPS-1:team-charlie:check:ok)" -eq 2 ]; t [ ! -e "$L" ]; }
+test_team_checks_count_from_linear() { fresh to; local C; C="$(comments "$(run 3 OPS-1:team-alpha:check:ok,OPS-1:team-bravo:check:ok,OPS-1:sentinel:review:ok)")"
+  t [ "$(C="$C" b check)" = "breacher_left=6 actions_left=17 run_breacher=2 run_actions=5 escalated=no mode=normal drift=yes" ]; }
 
 # Linear mirror: comments on the dispatch log issue, max(local, Linear) per counter.
 run() { printf '%s%s\tactions=%s\tdeferred=0\t%s' "$P" "$NOW" "$1" "$2"; }
