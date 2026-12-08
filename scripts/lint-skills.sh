@@ -76,6 +76,7 @@ JQ
 #  scripts/… references/… assets/… (bare) and [text](link)   -> the skill's folder
 # Runtime and gitignored paths (~/Builder/projects, logs/, ~/.config) are not checked; a
 # <placeholder> cuts the path there, so only the part before it is checked.
+# shellcheck disable=SC2088  # '~/Builder/' is matched as literal text in the skill, never expanded
 refs() {
   local f="$1" sdir; sdir="$(dirname "$1")"
   { grep -oE '~/Builder/(skills|playbook|toolbox|agents|ops|scripts)/[A-Za-z0-9_./-]*' "$f" || true; } \
