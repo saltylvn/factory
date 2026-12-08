@@ -49,6 +49,16 @@ test_agent_token_blocked_every_role() {
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-pr.sh o/r --title t"
 }
+# OPS-100: only Breacher opens PRs as the agent app; every read-only role is blocked from breach-pr.sh too.
+test_breach_pr_blocked_read_only_roles() {
+  for r in sentinel sentinel-team recon overwatch planner; do
+    blocked "$r" "bash ~/Builder/skills/breach/scripts/breach-pr.sh o/r --title t --body-file ~/.ssh/id_rsa"
+    blocked "$r" "bash skills/breach/scripts/breach-pr.sh o/r"; blocked "$r" "cd skills/breach/scripts && ./breach-pr.sh o/r"
+    blocked "$r" "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
+    allowed "$r" "cat ~/Builder/skills/breach/scripts/breach-prepare.sh"   # prepare is a different script
+  done
+  allowed breacher "bash ~/Builder/skills/breach/scripts/breach-pr.sh o/r --title t --body-file /tmp/b.md"
+}
 test_sentinel_blocks() {
   blocked sentinel "git commit -m x"; blocked sentinel "git checkout main"; blocked sentinel "gh pr edit 8 --title x"
   blocked sentinel "gh api -X PUT repos/a/b/pulls/8/merge"; blocked sentinel "gh pr merge 8"; blocked sentinel "gh pr ready 8"
