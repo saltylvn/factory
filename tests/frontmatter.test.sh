@@ -47,6 +47,14 @@ if command -v ruby >/dev/null 2>&1; then
   t [ "$(code_of "$tmp/indent")" -eq 1 ]; t grep -q 'skills/s/SKILL.md' "$tmp/out"
 fi
 
+# Without ruby: a notice on stderr and heuristic-only results; with CI=true it fails (exit 2).
+mkdir -p "$tmp/noruby"; ln -s "$(command -v awk)" "$tmp/noruby/awk"
+bash_bin="$(command -v bash)"
+noruby() { set +e; env -i PATH="$tmp/noruby" ${1:+CI="$1"} "$bash_bin" "$lint" "$tmp/good" >"$tmp/out" 2>"$tmp/err"; local c=$?; set -e; echo "$c"; }
+t [ "$(noruby)" -eq 0 ]; t grep -qi 'ruby not found' "$tmp/err"
+t [ "$(noruby false)" -eq 0 ]
+t [ "$(noruby true)" -eq 2 ]; t grep -qi 'ruby not found' "$tmp/err"
+
 # Bad input: missing dir.
 t [ "$(code_of "$tmp/nope")" -eq 2 ]
 
