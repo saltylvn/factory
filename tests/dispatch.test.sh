@@ -77,6 +77,54 @@ test_todo_without_blockedby_is_bad() { t [ "$(code '{"missions":[{"id":"OPS-1","
 test_bad_blocker_id()          { t [ "$(code '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"blockedBy":["x; rm"]}]}')" -eq 2 ]; }
 test_blocked_in_review_still_reviewed() { t [ "$(m OPS-81 'In Review' agent-ok "$(pr green $T1)" '["OPS-80"]' | board | acts)" = "OPS-81 sentinel review" ]; }
 
+# Second pass (same-run review handoff): ROUTE_EXCLUDE=<mission:action,...> drops actions already
+# taken this run and counts each one against the caps; ROUTE_ONLY=<action,...> keeps only those actions.
+route2() { FACTORY_ROOT="$root" ROUTE_EXCLUDE="$1" ROUTE_ONLY="${2:-}" bash "$rt"; }
+code2() { set +e; FACTORY_ROOT="$root" ROUTE_EXCLUDE="$1" ROUTE_ONLY="${2:-}" bash "$rt" <<<"$3" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+test_exclude_honored() {
+  out="$( { m OPS-90 'In Review' agent-ok "$(pr red $T1)"; m OPS-91 Todo agent-ok; } | board | route2 'OPS-90:fix')"
+  t [ "$(jq -r '[.actions[] | "\(.mission):\(.action)"] | join(",")' <<<"$out")" = "OPS-91:build" ]
+  t [ "$(jq -r '.deferred | length' <<<"$out")" = 0 ]
+}
+test_exclude_only_same_action() { t [ "$(m OPS-92 'In Review' agent-ok "$(pr green $T1)" | board | route2 'OPS-92:fix' | jq -r '.actions[0].action')" = "review" ]; }
+test_second_pass_caps_never_exceed_left() {
+  # 5 actions per run, 4 already taken -> only 1 review left; the rest deferred.
+  out="$( { for i in 1 2 3; do m OPS-10$i 'In Review' agent-ok "$(pr green $T1)"; done; } | board | route2 'OPS-1:build,OPS-2:fix,OPS-3:review,OPS-4:intel' review)"
+  t [ "$(jq '.actions | length' <<<"$out")" -eq 1 ]
+  t [ "$(jq '.deferred | length' <<<"$out")" -eq 2 ]
+  # Lowered run cap (budget nearly spent) minus taken: 2 - 2 = 0.
+  out="$(m OPS-104 'In Review' agent-ok "$(pr green $T1)" | board | FACTORY_ROOT="$root" ROUTE_MAX_ACTIONS=2 ROUTE_EXCLUDE='OPS-1:build,OPS-2:fix' ROUTE_ONLY=review bash "$rt")"
+  t [ "$(jq '.actions | length' <<<"$out")" -eq 0 ]
+  # More taken than the cap never goes negative or routes anything.
+  out="$(m OPS-105 'In Review' agent-ok "$(pr green $T1)" | board | route2 'OPS-1:build,OPS-2:build,OPS-3:fix,OPS-4:review,OPS-5:review,OPS-6:intel' review)"
+  t [ "$(jq '.actions | length' <<<"$out")" -eq 0 ]
+}
+test_excluded_breacher_counts_toward_breacher_cap() {
+  out="$( { m OPS-106 Todo agent-ok; m OPS-107 Todo agent-ok; } | board | route2 'OPS-1:build,OPS-2:fix')"
+  t [ "$(jq '[.actions[] | select(.agent == "breacher")] | length' <<<"$out")" -eq 0 ]
+}
+test_pass1_fix_green_yields_review() {
+  # Pass 1 fixed OPS-108 after a CHANGES verdict; its new head is green -> Sentinel reviews in pass 2.
+  t [ "$(m OPS-108 'In Review' agent-ok "$(pr green $T3 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | route2 'OPS-108:fix' review | jq -r '.actions[] | "\(.mission) \(.agent) \(.action)"')" = "OPS-108 sentinel review" ]
+}
+test_pass1_build_green_yields_review() { t [ "$(m OPS-109 'In Review' agent-ok "$(pr green $T1)" | board | route2 'OPS-109:build' review | jq -r '.actions[0].action')" = "review" ]; }
+test_second_pass_pending_ci_nothing() {
+  out="$(m OPS-110 'In Review' agent-ok "$(pr pending $T3 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | route2 'OPS-110:fix' review)"
+  t [ "$(jq -c '[.actions, .deferred] | add' <<<"$out")" = "[]" ]
+}
+test_second_pass_never_builds() {
+  out="$( { m OPS-111 Todo agent-ok; m OPS-112 'In Review' agent-ok "$(pr red $T1)"; m OPS-113 'In Progress' agent-ok,needs-intel; } | board | route2 'OPS-1:build' review)"
+  t [ "$(jq -c '[.actions, .deferred] | add' <<<"$out")" = "[]" ]
+}
+test_second_pass_red_ci_not_refixed() { t [ -z "$(m OPS-114 'In Review' agent-ok "$(pr red $T1)" | board | route2 'OPS-114:fix' | jq -r '.actions[]')" ]; }
+test_bad_exclude_and_only() {
+  b="$(m OPS-115 Todo agent-ok | board)"
+  t [ "$(code2 'OPS-1:merge' '' "$b")" -eq 2 ]
+  t [ "$(code2 'x; rm:build' '' "$b")" -eq 2 ]
+  t [ "$(code2 '' 'review,deploy' "$b")" -eq 2 ]
+  t [ "$(code2 '' '' "$b")" -eq 0 ]
+}
+
 test_bad_id()       { t [ "$(code '{"missions":[{"id":"x; rm","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null}]}')" -eq 2 ]; }
 test_empty_board()  { t [ "$(board </dev/null | route | jq -c .)" = '{"actions":[],"deferred":[],"blocked":[]}' ]; }
 
