@@ -1,14 +1,42 @@
 #!/usr/bin/env bash
-# Tests for skills/breach/scripts/{breach-prepare,breach-push}.sh using throwaway git repos.
+# Tests for skills/breach/scripts/{breach-prepare,breach-push,breach-pr,agent-token}.sh using throwaway
+# git repos and stub curl/openssl/gh/agent-token (no network).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"
+prs="$here/skills/breach/scripts/breach-pr.sh"
+mint="$here/skills/breach/scripts/agent-token.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export FACTORY_ROOT="$tmp" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 mkdir -p "$tmp/ops" "$tmp/skills/kill-switch/scripts" "$tmp/projects"
 cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$tmp/skills/kill-switch/scripts/"
 ks="$tmp/skills/kill-switch/scripts/kill-switch.sh"
+TOKEN="tok-AGENT-0123456789"; export TOKEN
+# Stub agent-token.sh: prints $TOKEN unless STUB_NO_TOKEN is set (then fails like a missing key).
+mkdir -p "$tmp/skills/breach/scripts" "$tmp/bin"
+cat > "$tmp/skills/breach/scripts/agent-token.sh" <<'EOF'
+#!/usr/bin/env bash
+[ -z "${STUB_NO_TOKEN:-}" ] || { echo "agent-token: private key missing or unreadable" >&2; exit 8; }
+echo "$1" > "$FACTORY_ROOT/minted-for"; printf '%s\n' "$TOKEN"
+EOF
+# git wrapper: on push, records whether the askpass hands over the token and the credential helpers are cleared,
+# then (test only, after breach-push.sh has checked the URL) maps https://github.com/o/demo.git to the local bare repo.
+real_git="$(command -v git)"
+cat > "$tmp/bin/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do if [ "\$a" = push ]; then
+  { echo "push askpass=\$([ "\$("\$GIT_ASKPASS" Password)" = "\$TOKEN" ] && echo ok || echo bad) helper=\$(case " \$* " in *" credential.helper= "*) echo cleared ;; *) echo inherited ;; esac)"; } >> "$tmp/git.log" 2>/dev/null || true
+  exec "$real_git" -c "url.$tmp/remote.git.insteadOf=https://github.com/o/demo.git" "\$@"; fi; done
+exec "$real_git" "\$@"
+EOF
+# gh stub: records args and whether GH_TOKEN is the agent token.
+cat > "$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $* token=$([ "${GH_TOKEN:-}" = "$TOKEN" ] && echo agent || echo other)" >> "$FACTORY_ROOT/gh.log"
+echo "https://github.com/o/demo/pull/1"
+EOF
+chmod +x "$tmp/bin/"* "$tmp/skills/breach/scripts/agent-token.sh"; export PATH="$tmp/bin:$PATH"
 git init -q --bare -b main "$tmp/remote.git"
 git clone -q "$tmp/remote.git" "$tmp/projects/demo" 2>/dev/null
 ( cd "$tmp/projects/demo" && echo hi > README.md && git add . && git commit -qm init && git push -q origin main )
@@ -55,11 +83,12 @@ t expect_check atlas atlas "npm run check"
 t expect_check handoff handoff "make check"
 mv "$tmp/ops/projects.tsv.orig" "$tmp/ops/projects.tsv"
 
-# push: refuses dirty tree, pushes the branch, never main
+# push: refuses dirty tree, pushes the branch, never main (origin is the HTTPS github.com URL, as in the registry)
+git -C "$tmp/projects/demo" remote set-url origin https://github.com/o/demo.git
 echo change > "$wt/x.txt"
 t [ "$(code_of bash "$push" "$wt")" -eq 7 ]
 ( cd "$wt" && git add x.txt && git commit -qm "x" )
-t [ "$(code_of bash "$push" "$wt")" -eq 0 ]
+t [ "$(code_of bash "$push" "$wt" o/demo)" -eq 0 ]
 t [ -n "$(git -C "$tmp/remote.git" rev-parse -q --verify refs/heads/saltylvn/sal-1-thing)" ]
 t [ "$(code_of bash "$push" "$tmp/projects/demo")" -eq 6 ]         # on main
 git -C "$tmp/projects/demo" checkout -q --detach
@@ -73,4 +102,92 @@ rm -f "$tmp/.stand-down"
 mv "$ks" "$ks.gone"
 t [ "$(code_of bash "$push" "$wt")" -eq 3 ]                        # missing switch fails closed
 mv "$ks.gone" "$ks"
+
+# push: agent token absent -> exit 8, nothing pushed; present -> askpass hands over the token, helpers cleared
+( cd "$wt" && echo y > y.txt && git add y.txt && git commit -qm "y" )
+before="$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)"
+: > "$tmp/git.log"
+t [ "$(STUB_NO_TOKEN=1 code_of bash "$push" "$wt" o/demo)" -eq 8 ]
+t grep -q 'agent token missing: refusing to push' <<<"$(STUB_NO_TOKEN=1 bash "$push" "$wt" o/demo 2>&1 || true)"
+t [ ! -s "$tmp/git.log" ]                                           # no push attempted
+t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$before" ]
+out="$(bash "$push" "$wt" o/demo 2>&1)"
+t grep -q '^push askpass=ok helper=cleared$' "$tmp/git.log"
+t [ "$(cat "$tmp/minted-for")" = "o/demo" ]
+t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$(git -C "$wt" rev-parse HEAD)" ]
+t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$out"
+t bash -c '! grep -rqs "$TOKEN" "$1/.git/config" "$(git -C "$2" rev-parse --git-common-dir)/config" "$(git -C "$2" rev-parse --git-dir)"' _ "$tmp/projects/demo" "$wt"
+rm -f "$tmp/minted-for"
+( cd "$wt" && echo z > z.txt && git add z.txt && git commit -qm "z" )
+t [ "$(code_of bash "$push" "$wt")" -eq 0 ]                         # owner/repo derived from origin
+t [ "$(cat "$tmp/minted-for")" = "o/demo" ]
+
+# push: the effective push URL must be https://github.com/<the token's repo>; anything else -> exit 9, nothing uploaded
+( cd "$wt" && echo w > w.txt && git add w.txt && git commit -qm "w" )
+before="$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)"
+refused() { # <expected code> <owner/repo or ""> : no token minted, no push attempted, remote ref unchanged
+  : > "$tmp/git.log"; rm -f "$tmp/minted-for"
+  t [ "$(code_of bash "$push" "$wt" ${2:+"$2"})" -eq "$1" ]
+  t [ ! -s "$tmp/git.log" ]; t [ ! -e "$tmp/minted-for" ]
+  t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$before" ]
+}
+git -C "$wt" remote set-url origin git@github.com:o/demo.git;          refused 9 o/demo   # SSH (Commander's key)
+t grep -q 'refusing to push' <<<"$(bash "$push" "$wt" o/demo 2>&1 || true)"
+refused 2 ""                                                            # SSH and no owner/repo given
+git -C "$wt" remote set-url origin ssh://git@github.com/o/demo.git;    refused 9 o/demo
+git -C "$wt" remote set-url origin https://github.com/o/other.git;     refused 9 o/demo   # another repo
+refused 2 o/../demo                                                     # not a plain owner/repo
+git -C "$wt" remote set-url origin https://example.test/o/demo.git;    refused 9 o/demo   # another host
+git -C "$wt" remote set-url origin https://github.com/o/demo.git
+git -C "$wt" remote set-url --push origin git@github.com:o/demo.git;   refused 9 o/demo   # pushurl
+git -C "$wt" config --unset remote.origin.pushurl
+git -C "$wt" config url.git@github.com:.pushInsteadOf https://github.com/; refused 9 o/demo   # pushInsteadOf rewrite
+git -C "$wt" config --unset url.git@github.com:.pushInsteadOf
+git -C "$wt" config url.ssh://git@github.com/.insteadOf https://github.com/; refused 9 o/demo # insteadOf rewrite
+git -C "$wt" config --unset url.ssh://git@github.com/.insteadOf
+
+# pr: token absent -> exit 8 and gh never runs; present -> gh pr create with GH_TOKEN = agent token
+: > "$tmp/gh.log"
+t [ "$(STUB_NO_TOKEN=1 code_of bash "$prs" o/demo --title x)" -eq 8 ]
+t [ ! -s "$tmp/gh.log" ]
+out="$(bash "$prs" o/demo --title "T (OPS-1)" --draft 2>&1)"
+t grep -q '^gh pr create --repo o/demo --title T (OPS-1) --draft token=agent$' "$tmp/gh.log"
+t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$out"
+t [ "$(code_of bash "$prs" 'bad repo' --title x)" -eq 2 ]
+bash "$ks" on "test" >/dev/null
+t [ "$(code_of bash "$prs" o/demo --title x)" -eq 3 ]
+bash "$ks" off >/dev/null
+touch "$tmp/.stand-down"; t [ "$(code_of bash "$prs" o/demo --title x)" -eq 3 ]   # legacy flag still stops
+rm -f "$tmp/.stand-down"
+
+# agent-token: stub openssl + curl, fake config dir; fails closed with exit 8
+cfg="$tmp/cfg"; mkdir -p "$cfg" "$tmp/bin2"
+printf 'FACTORY_APP_ID=6107122\nFACTORY_APP_INSTALLATION_ID=190240277\n' > "$cfg/app.env"
+echo "fake key" > "$cfg/agent-app.pem"
+cat > "$tmp/bin2/openssl" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in base64) base64 | tr -d '\n' ;; dgst) cat >/dev/null; [ -z "${STUB_SIGN_FAIL:-}" ] || exit 1; printf 'sig' ;; *) exit 1 ;; esac
+EOF
+cat > "$tmp/bin2/curl" <<'EOF'
+#!/usr/bin/env bash
+{ printf '%s\n' "$@"; cat; } > "$FACTORY_ROOT/curl.log"
+[ -z "${STUB_API_FAIL:-}" ] || exit 22
+[ -n "${STUB_NO_TOKEN_FIELD:-}" ] && echo '{"message":"x"}' || printf '{"token":"%s"}' "$TOKEN"
+EOF
+chmod +x "$tmp/bin2/"*
+mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mint" "$@"; }
+mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
+out="$(mt saltylvn/factory 2>"$tmp/mint.err")"
+t [ "$out" = "$TOKEN" ]
+t [ ! -s "$tmp/mint.err" ]
+t grep -q '^https://api.github.com/app/installations/190240277/access_tokens$' "$tmp/curl.log"
+t grep -qF '{"repositories":["factory"],"permissions":{"contents":"write","pull_requests":"write"}}' "$tmp/curl.log"
+t grep -q '^Authorization: Bearer [A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.c2ln$' "$tmp/curl.log"   # JWT on stdin, not argv
+t [ "$(STUB_API_FAIL=1 mcode o/r)" -eq 8 ]
+t [ "$(STUB_NO_TOKEN_FIELD=1 mcode o/r)" -eq 8 ]
+t [ "$(STUB_SIGN_FAIL=1 mcode o/r)" -eq 8 ]
+t [ "$(mcode 'no-slash')" -eq 2 ]
+chmod 000 "$cfg/agent-app.pem"; [ -r "$cfg/agent-app.pem" ] || t [ "$(mcode o/r)" -eq 8 ]   # unreadable (skipped as root)
+rm -f "$cfg/agent-app.pem"; t [ "$(mcode o/r)" -eq 8 ]                                    # missing
+echo "fake key" > "$cfg/agent-app.pem"; printf 'FACTORY_APP_ID=\n' > "$cfg/app.env"; t [ "$(mcode o/r)" -eq 8 ]
 echo "breach: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
