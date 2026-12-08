@@ -52,7 +52,7 @@ Run CHECK (or, if `-`, the repo's lint, typecheck and tests from its package.jso
 1. Small commits with clear messages; end each with the co-author line from the session's commit rules; include the ticket id.
 2. Push only with `bash ~/Builder/skills/breach/scripts/breach-push.sh "<WORKTREE>"`.
 3. `gh pr create` (add `--draft` when PR_MODE=draft) on GITHUB, base = DEFAULT_BRANCH. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Checks (commands run and results) · `Closes OPS-N`.
-4. Watch CI once: `gh pr checks <n> --watch --fail-fast` (up to 10 minutes). If it fails, fix in the same branch (counts toward the 3 attempts).
+4. Watch CI once: `gh pr checks <n> --watch --fail-fast` (up to 10 minutes; give the Bash call `timeout: 600000`, since the 2-minute default cuts the watch short). If it fails, fix in the same branch (counts toward the 3 attempts).
 
 ## Step 8: report
 Linear: comment (`[Breacher] …`) on the ticket with PR link, checks run and results, CI status; set **In Review**.
