@@ -8,6 +8,7 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 | `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
+| `sentinel-team.md` | Sentinel Teams (Team Alpha, Team Bravo) | No skill of its own: `/dispatch` starts both in parallel before each review (`skills/sentinel/team.md`); read-only, no Linear writes, no PR review or comment; each run is one dispatch action |
 | `recon.md` | Recon (scout) | `/recon` runs inline; read-only (no Write/Edit, installs, `curl`, PRs); Firecrawl use capped by `skills/recon/scripts/credits.sh` |
 
 **Dispatcher:** `/dispatch` (skill only, runs as Overwatch) reads the board, runs `skills/dispatch/scripts/route.sh` (deterministic routing, capped at 2 Breacher and 5 actions per run) and starts the agents above headless. Log: `logs/dispatch.log` (local), mirrored as one `[Overwatch] Dispatch run <line>` comment per run on the Linear log issue (`DISPATCH_LOG_ISSUE` in `ops/dispatch.env`); `budget.sh check` uses the higher of the two counts, so deleting the local log never raises the daily budget, and reports `drift=yes` when they disagree.
