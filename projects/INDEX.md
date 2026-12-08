@@ -32,4 +32,3 @@ Last updated 2026-11-20. Folder names are local; the repo column is the GitHub n
 | [n8n-https](n8n-https/) | Docker Compose + Caddy for local n8n over HTTPS | Same folder name, so the Compose project and its volumes are unchanged |
 | [_sandbox/flask-app](_sandbox/flask-app/) | Small Flask practice app | venv paths repointed |
 | `_archive/home-venv-unused` | Empty Python venv that sat at `~/.venv` (only pip installed) | Safe to delete |
-| [_archive/job-hunt](_archive/job-hunt/) | horizon-bot: private job-search tracker (repo: saltylvn/horizon-system, archived on GitHub) | Archived 2026-12-08; not connected to the Factory or War Room |
