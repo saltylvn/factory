@@ -40,7 +40,7 @@ test_neither_label_no_research() { t [ "$(m SLTY-5 'In Progress' agent-ok,Featur
 test_no_workspace_research_label_fails_closed() {
   local out err
   out="$( { m SLTY-5 'In Progress' agent-ok,needs-intel; m SLTY-6 Todo agent-ok; } | board \
-    | FACTORY_ROOT="$root" DISPATCH_LOG="$root/logs/dispatch.log" ROUTE_RESEARCH_LABELS= bash "$rt" 2>"$root/err")"
+    | FACTORY_ROOT="$root" DISPATCH_LOG="$root/logs/dispatch.log" ROUTE_RESEARCH_LABELS='' bash "$rt" 2>"$root/err")"
   t [ "$(jq -r '[.actions[] | "\(.mission) \(.action)"] | join(",")' <<<"$out")" = "SLTY-6 build" ]
   t [ "$(jq -c '.deferred' <<<"$out")" = "[]" ]
   err="$(cat "$root/err")"; t [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ]; t grep -q 'needs-research' <<<"$err"
