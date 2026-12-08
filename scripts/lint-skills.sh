@@ -23,12 +23,30 @@ shopt -s nullglob
 set +e; bash "$here/lint-frontmatter.sh" "$root"; rc=$?; set -e
 case "$rc" in 0) ;; 1) fail=1 ;; *) exit 2 ;; esac
 
-# frontmatter_json <file>: the frontmatter as a JSON object. Fails when there is none or it does
-# not parse; lint-frontmatter.sh above has already reported that file, so skip it quietly here.
+# frontmatter_json <file>: the frontmatter as a JSON object on stdout. Exit 3 when there is none,
+# it is never closed, or YAML.safe_load rejects it or returns a non-mapping: lint-frontmatter.sh
+# runs that same parse above and has reported the file. Any other failure (valid YAML with no JSON
+# form, such as .nan) exits 1 with the reason on stderr, so the caller reports it.
 frontmatter_json() {
   local fm
-  fm="$(awk 'NR==1 { if ($0 != "---") exit 3; next } $0 == "---" { closed=1; exit } { print } END { if (!closed) exit 4 }' "$1")" || return 1
-  printf '%s\n' "$fm" | ruby -ryaml -rjson -e 'd = YAML.safe_load($stdin.read); exit 1 unless d.is_a?(Hash); puts JSON.generate(d)' 2>/dev/null
+  fm="$(awk 'NR==1 { if ($0 != "---") exit 3; next } $0 == "---" { closed=1; exit } { print } END { if (!closed) exit 4 }' "$1")" || return 3
+  printf '%s\n' "$fm" | ruby -ryaml -rjson -e '
+    begin; d = YAML.safe_load($stdin.read); rescue StandardError; exit 3; end
+    exit 3 unless d.is_a?(Hash)
+    begin; puts JSON.generate(d); rescue StandardError => e; warn "#{e.class}: #{e.message}"; exit 1; end'
+}
+# load_json <file> <rel>: sets $json and succeeds when the file's frontmatter can be checked;
+# otherwise reports why (unless lint-frontmatter.sh already did), sets fail=1 and returns 1.
+jtmp="$(mktemp)"; trap 'rm -f "$jtmp"' EXIT
+load_json() {
+  local err rc
+  [[ -r "$1" ]] || { echo "  unreadable file: $2"; fail=1; return 1; }
+  set +e; err="$(frontmatter_json "$1" 2>&1 >"$jtmp")"; rc=$?; set -e
+  case "$rc" in
+    0) json="$(cat "$jtmp")" ;;
+    3) fail=1; return 1 ;;
+    *) echo "  $2: frontmatter could not be checked: ${err:-ruby exited $rc}" | head -1; fail=1; return 1 ;;
+  esac
 }
 
 # Spec keys, then documented Claude Code extensions (code.claude.com/docs/en/skills, frontmatter reference).
@@ -73,7 +91,7 @@ JQ
 # refs <skill-file>: path references to check, one per line, as "<resolved>\t<as written>".
 #  ~/Builder/(skills|playbook|toolbox|agents|ops|scripts)/…  -> repo root
 #  skills/… playbook/… toolbox/… agents/… (bare)            -> repo root
-#  scripts/… references/… assets/… (bare) and [text](link)   -> the skill's folder
+#  scripts/… references/… assets/… (bare), ./…, ${CLAUDE_SKILL_DIR}/… and [text](link) -> the skill's folder
 # Runtime and gitignored paths (~/Builder/projects, logs/, ~/.config) are not checked; a
 # <placeholder> cuts the path there, so only the part before it is checked.
 # shellcheck disable=SC2088  # '~/Builder/' is matched as literal text in the skill, never expanded
@@ -85,6 +103,11 @@ refs() {
     | sed -E 's/^[^a-z]//' | while IFS= read -r p; do printf '%s\t%s\n' "$root/$p" "$p"; done
   { grep -oE '(^|[^A-Za-z0-9_./~-])(scripts|references|assets)/[A-Za-z0-9_./-]+' "$f" || true; } \
     | sed -E 's/^[^a-z]//' | while IFS= read -r p; do printf '%s\t%s\n' "$sdir/$p" "$p"; done
+  # shellcheck disable=SC2016  # ${CLAUDE_SKILL_DIR} is literal text in the skill
+  { grep -oE '(\$\{CLAUDE_SKILL_DIR\}|\$CLAUDE_SKILL_DIR)/[A-Za-z0-9_./-]+' "$f" || true; } \
+    | while IFS= read -r p; do printf '%s\t%s\n' "$sdir/${p#*/}" "$p"; done
+  { grep -oE '(^|[^A-Za-z0-9_./~}-])\./[A-Za-z0-9_-][A-Za-z0-9_./-]*' "$f" || true; } \
+    | sed -E 's/^[^.]//' | while IFS= read -r p; do printf '%s\t%s\n' "$sdir/${p#./}" "$p"; done
   { grep -oE '\]\([^)[:space:]]+\)' "$f" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*//' \
     | while IFS= read -r p; do
         case "$p" in ''|*://*|mailto:*|/*) continue ;; "~/Builder/"*) printf '%s\t%s\n' "$root/${p#\~/Builder/}" "$p" ;;
@@ -92,9 +115,27 @@ refs() {
       done
 }
 
+# check_refs <rel>: reads "<resolved>\t<as written>" lines and reports each that is missing or
+# whose real path (after .. and symlinks) is outside the repo root. One ruby call per file.
+check_refs() {
+  ruby -e '
+    root = File.realpath(ARGV[0])
+    $stdin.each_line do |line|
+      path, written = line.chomp.split("\t", 2)
+      path = path.sub(/\.+\z/, ""); written = written.sub(/\.+\z/, "")
+      begin
+        real = File.realpath(path)
+      rescue SystemCallError
+        puts "references missing file #{written}"; next
+      end
+      puts "reference leaves the repo: #{written}" unless real == root || real.start_with?(root + "/")
+    end' "$root" | while IFS= read -r msg; do echo "  $1: $msg"; done
+}
+
 for f in "$dir"/*/SKILL.md; do
   rel="${f#"$root"/}"; folder="$(basename "$(dirname "$f")")"
-  if json="$(frontmatter_json "$f")"; then
+  [[ -r "$f" ]] || { echo "  unreadable file: $rel"; fail=1; continue; }
+  if load_json "$f" "$rel"; then
     while IFS= read -r msg; do echo "  $rel: $msg"; fail=1; done \
       < <(jq -r --arg folder "$folder" --argjson allowed "$allowed" "$skill_rules" <<<"$json")
   fi
@@ -104,16 +145,14 @@ for f in "$dir"/*/SKILL.md; do
   elif (( body >= 400 )); then
     echo "  warning: $rel: body is $body lines (spec limit 500; consider references/)"
   fi
-  while IFS=$'\t' read -r path written; do
-    while [[ "$written" == *. ]]; do written="${written%.}"; path="${path%.}"; done
-    [[ -e "$path" ]] || { echo "  $rel: references missing file $written"; fail=1; }
-  done < <(refs "$f" | sort -u)
+  bad="$(refs "$f" | sort -u | check_refs "$rel")"
+  if [[ -n "$bad" ]]; then echo "$bad"; fail=1; fi
 done
 
 for f in "$root"/agents/*.md; do
   [[ "$(basename "$f")" == README.md ]] && continue
   rel="${f#"$root"/}"
-  json="$(frontmatter_json "$f")" || continue
+  load_json "$f" "$rel" || continue
   while IFS= read -r msg; do echo "  $rel: $msg"; fail=1; done < <(jq -r "$agent_rules" <<<"$json")
 done
 

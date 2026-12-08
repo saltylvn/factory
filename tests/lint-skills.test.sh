@@ -38,6 +38,39 @@ expect_fail unknown-key "unknown frontmatter key 'tags'"
 expect_fail missing-script 'skills/missing-script/SKILL.md: references missing file scripts/nope.sh'
 expect_fail missing-link 'references missing file references/NOPE.md'
 expect_fail missing-repo-ref 'references missing file ~/Builder/playbook/patterns/nope.md'
+expect_fail name-leading-hyphen "name '-name-leading-hyphen' must be lowercase letters, digits and single hyphens"
+expect_fail name-trailing-hyphen "name 'name-trailing-hyphen-' must be lowercase letters, digits and single hyphens"
+# Valid YAML with no JSON form (.nan) must fail, not skip the file (Sentinel Round 1).
+expect_fail non-json-value 'skills/non-json-value/SKILL.md: frontmatter could not be checked'
+
+# Skill-folder references: ./… and ${CLAUDE_SKILL_DIR}/… resolve from the skill folder.
+case_from skilldir
+# shellcheck disable=SC2016  # ${CLAUDE_SKILL_DIR} is literal skill text
+printf -- '---\nname: skilldir\ndescription: d\n---\nRun ${CLAUDE_SKILL_DIR}/scripts/ok.sh and ./scripts/ok.sh.\n' > "$tmp/x.md"
+drop_skill skilldir skilldir "$tmp/x.md"; mkdir -p "$tmp/skilldir/skills/skilldir/scripts"; : > "$tmp/skilldir/skills/skilldir/scripts/ok.sh"
+t [ "$(code_of "$tmp/skilldir/skills")" -eq 0 ]
+rm "$tmp/skilldir/skills/skilldir/scripts/ok.sh"
+expect_fail skilldir 'references missing file ${CLAUDE_SKILL_DIR}/scripts/ok.sh'
+t said 'references missing file ./scripts/ok.sh'
+
+# References that resolve outside the repo root fail even when the target exists: .. and symlinks.
+printf 'outside\n' > "$tmp/outside.md"
+case_from dotdot
+printf -- '---\nname: dotdot\ndescription: d\n---\nSee [x](../../../outside.md).\n' > "$tmp/x.md"; drop_skill dotdot dotdot "$tmp/x.md"
+expect_fail dotdot 'reference leaves the repo: ../../../outside.md'
+case_from symlink
+printf -- '---\nname: symlink\ndescription: d\n---\nSee [x](references/link.md).\n' > "$tmp/x.md"; drop_skill symlink symlink "$tmp/x.md"
+mkdir -p "$tmp/symlink/skills/symlink/references"; ln -s "$tmp/outside.md" "$tmp/symlink/skills/symlink/references/link.md"
+expect_fail symlink 'reference leaves the repo: references/link.md'
+
+# An unreadable SKILL.md is reported as unreadable (skipped as root, who can read anything).
+if [ "$(id -u)" -ne 0 ]; then
+  case_from unreadable; drop_skill unreadable unreadable "$fx/pass/skills/minimal/SKILL.md"
+  sed -i.bak 's/^name: minimal/name: unreadable/' "$tmp/unreadable/skills/unreadable/SKILL.md"
+  chmod 000 "$tmp/unreadable/skills/unreadable/SKILL.md"
+  expect_fail unreadable 'unreadable file: skills/unreadable/SKILL.md'
+  chmod 644 "$tmp/unreadable/skills/unreadable/SKILL.md"
+fi
 
 # metadata must be a map at all.
 case_from meta-scalar
@@ -79,7 +112,8 @@ for f in "$fx"/fail/agents/*.md; do
   a="agent-$(basename "$f" .md)"; case_from "$a"; cp "$f" "$tmp/$a/agents/"
 done
 expect_fail agent-no-description 'agents/no-description.md: missing description'
-expect_fail agent-bad-yaml 'agents/bad-yaml.md'
+expect_fail agent-bad-yaml 'invalid YAML frontmatter: agents/bad-yaml.md'
+expect_fail agent-non-json-value 'agents/non-json-value.md: frontmatter could not be checked'
 
 # --- Factory conventions (Special Ops skills) -------------------------------------------
 # skill <case> <name> <body>: a special-ops skill in a fresh copy of the passing repo.
