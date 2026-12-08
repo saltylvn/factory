@@ -54,7 +54,7 @@ reset() {
 }
 # review <verdict> <commit> <at> [author] [state] [body]: a Sentinel review (author saltylvn, state COMMENTED by default)
 review() { jq -cn --arg v "$1" --arg c "$2" --arg at "$3" --arg a "${4:-saltylvn}" --arg s "${5:-COMMENTED}" --arg b "${6:-}" \
-  '{author: {login: $a}, state: $s, body: (if $b == "" then "[Sentinel] Round 1/3 · \($v)\nHead: x" else $b end), submittedAt: $at, commit: {oid: $c}}'; }
+  '{author: {login: $a}, state: $s, includesCreatedEdit: false, body: (if $b == "" then "[Sentinel] Round 1/3 · \($v)\nHead: x" else $b end), submittedAt: $at, commit: {oid: $c}}'; }
 pr_fix() { jq -n --arg h "$HEAD" --argjson ci "$1" --argjson rv "$2" --argjson lb "$3" \
   '{state: "OPEN", headRefOid: $h, baseRefName: "main", body: "What and why\n\nCloses OPS-7\n", labels: $lb, reviews: $rv, statusCheckRollup: $ci, mergeCommit: null}' > "$FIX_PR"; }
 set_pr() { jq "$1" "$FIX_PR" > "$tmp/x" && mv "$tmp/x" "$FIX_PR"; }
@@ -179,6 +179,15 @@ test_gate_disabled_until_ops165() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\
 test_gate_enabled_must_be_1() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=yes\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings; }
 test_repo_config_ships_disabled() { t grep -qx 'MERGE_GATE_REVIEWER=saltylvn' "$here/ops/dispatch.env"
   t [ "$(grep -cE '^MERGE_GATE_ENABLED=' "$here/ops/dispatch.env" || true)" -eq 0 ]; }
+# Edited reviews: editing keeps submittedAt and commit.oid, so an edited verdict never counts (fail closed).
+test_edited_approve_holds() { reset; set_pr '.reviews[0].includesCreatedEdit = true'; gate; hold sentinel
+  t grep -q 'approval:edited' < <(actions | jq -r '.[0].comment'); }
+test_edited_changes_turned_approve_holds() { reset
+  set_pr ".reviews = [$(review APPROVE "$HEAD" 2026-12-08T08:00:00Z), ($(review APPROVE "$HEAD" 2026-12-08T09:00:00Z) | .includesCreatedEdit = true)]"; gate; hold sentinel; }
+test_unedited_approve_passes() { reset; gate; t [ "$code" -eq 0 ]; }
+test_edit_field_missing_holds() { reset; set_pr 'del(.reviews[0].includesCreatedEdit)'; gate; hold sentinel; }
+# gh has no per-subfield selection: "--json reviews" returns includesCreatedEdit on every review (gh 2.103).
+test_requests_reviews() { reset; gate; t grep -q '^pr view 7 --repo saltylvn/factory --json .*reviews' "$GH_LOG"; }
 # Inputs the gate must not trust.
 test_unknown_pr_state() { reset; set_pr '.state = "WEIRD"'; gate; hold ci; }
 test_bad_base_branch() { reset; set_pr '.baseRefName = "main;rm -rf"'; gate; hold ci; }

@@ -135,7 +135,8 @@ ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
 
 # 2. Sentinel APPROVE on the head commit. Only reviews by MERGE_GATE_REVIEWER (ops/dispatch.env), state COMMENTED
 #    or APPROVED, whose body STARTS with the verdict line; the latest one on the head wins. Any author whose
-#    latest native review is CHANGES_REQUESTED holds too.
+#    latest native review is CHANGES_REQUESTED holds too. Editing keeps submittedAt and commit.oid, so any such
+#    verdict review on the head with includesCreatedEdit true or missing holds (approval:edited).
 reviewer="$(cfg MERGE_GATE_REVIEWER)"
 [[ "$reviewer" =~ ^[A-Za-z0-9-]+$ ]] || hold sentinel "MERGE_GATE_REVIEWER is not set in ops/dispatch.env"
 cr="$(jq -r '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
@@ -145,14 +146,16 @@ cr="$(jq -r '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "
 sv="$(jq -r --arg who "$reviewer" --arg h "$head" '
   [.reviews[] | select((.author.login // "") == $who and (.state | IN("COMMENTED", "APPROVED")) and (.body | type) == "string")
    | (.body | capture("\\A\\[Sentinel\\] Round [1-3]/3 · (?<v>APPROVE|CHANGES|ESCALATE)(?=\\r?\\n|\\z)")) as $m
-   | {v: $m.v, at: (.submittedAt // ""), c: (.commit.oid // "")}] as $all
+   | {v: $m.v, at: (.submittedAt // ""), c: (.commit.oid // ""), e: (.includesCreatedEdit != false)}] as $all
   | ([$all[] | select(.c == $h)] | sort_by(.at) | last) as $onhead | ($all | sort_by(.at) | last) as $latest
-  | if $onhead != null then "\($onhead.v) \($h)"
+  | if any($all[]; .c == $h and .e) then "EDITED \($h)"
+    elif $onhead != null then "\($onhead.v) \($h)"
     elif $latest != null then "STALE \(if $latest.c == "" then "-" else $latest.c end)" else "none -" end' <<<"$pj" 2>/dev/null)" \
   || hold sentinel "could not read the reviews"
 read -r verdict on <<<"$sv"
 case "$verdict" in
   APPROVE) ;;
+  EDITED) hold sentinel "approval:edited: a Sentinel verdict review on the head was edited after posting (or its edit flag is missing)" ;;
   none) hold sentinel "no Sentinel verdict from $reviewer on the PR" ;;
   STALE) hold sentinel "the latest Sentinel verdict is on ${on:0:7}, head is ${head:0:7}" ;;
   *) hold sentinel "latest Sentinel verdict on the head is $verdict" ;;
