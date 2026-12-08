@@ -2,6 +2,7 @@
 # Tests for skills/breach/scripts/{breach-prepare,breach-push,breach-pr,agent-token}.sh using throwaway
 # git repos and stub curl/openssl/gh/agent-token (no network).
 set -euo pipefail
+unset BASH_ENV ENV; export -n PS4 2>/dev/null || true   # deterministic: the ship scripts refuse these (OPS-100)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"
@@ -175,7 +176,11 @@ cat > "$tmp/bin2/curl" <<'EOF'
 [ -n "${STUB_NO_TOKEN_FIELD:-}" ] && echo '{"message":"x"}' || printf '{"token":"%s"}' "$TOKEN"
 EOF
 chmod +x "$tmp/bin2/"*
-mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mint" "$@"; }
+# OPS-100: agent-token.sh only runs for breach-push.sh / breach-pr.sh in its own folder. The mint tests
+# call a copy through a minimal breach-pr.sh beside it (an allowed caller), not directly.
+mfx="$tmp/mintfx"; mkdir -p "$mfx"; cp "$mint" "$mfx/"
+printf '#!/usr/bin/env bash\nt="$(bash "$(dirname "$0")/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$mfx/breach-pr.sh"
+mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mfx/breach-pr.sh" "$@"; }
 mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 out="$(mt saltylvn/factory 2>"$tmp/mint.err")"
 t [ "$out" = "$TOKEN" ]
@@ -183,6 +188,76 @@ t [ ! -s "$tmp/mint.err" ]
 t grep -q '^https://api.github.com/app/installations/190240277/access_tokens$' "$tmp/curl.log"
 t grep -qF '{"repositories":["factory"],"permissions":{"contents":"write","pull_requests":"write"}}' "$tmp/curl.log"
 t grep -q '^Authorization: Bearer [A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.c2ln$' "$tmp/curl.log"   # JWT on stdin, not argv
+
+# agent-token caller check (OPS-100): any other caller -> exit 10, nothing minted (curl never runs)
+denied() { # <command...> : exit 10, no API call, no token on stdout
+  rm -f "$tmp/curl.log"; local o c
+  set +e; o="$(FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@" 2>/dev/null)"; c=$?; set -e
+  t [ "$c" -eq 10 ]; t [ ! -e "$tmp/curl.log" ]; t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$o"
+}
+denied bash "$mint" o/r                                                  # run directly
+denied bash "$mfx/agent-token.sh" o/r                                    # the copy, run directly
+denied bash -c "bash '$mfx/agent-token.sh' o/r"                          # via a shell one-liner
+cp "$mfx/breach-pr.sh" "$mfx/sneaky.sh"; denied bash "$mfx/sneaky.sh" o/r      # sibling with another name
+mkdir -p "$tmp/evil"; sed "s#\$(dirname \"\$0\")#$mfx#" "$mfx/breach-pr.sh" > "$tmp/evil/breach-pr.sh"
+denied bash "$tmp/evil/breach-pr.sh" o/r                                 # lookalike name in another folder
+cp "$mfx/breach-pr.sh" "$mfx/breach-push.sh"
+t [ "$(cd "$mfx" && FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash breach-push.sh o/r)" = "$TOKEN" ]   # relative path resolves
+chmod +x "$mfx/breach-push.sh"
+t [ "$(FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$mfx/breach-push.sh" o/r)" = "$TOKEN" ]              # executed via shebang
+# Sentinel round 1 bypasses (no recursion: nothing here re-reads BASH_ENV or calls itself)
+denied bash -c "exec -a 'bash $mfx/breach-pr.sh' bash -c 'bash $mfx/agent-token.sh o/r; exit \$?'"   # argv0 spoof
+denied bash -c "exec -a bash bash -c 'exec 255<$mfx/breach-pr.sh; bash $mfx/agent-token.sh o/r; exit \$?'"  # fd 255 spoof
+denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"                       # exported function
+
+# The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
+real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
+cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
+rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
+: > "$real/gh.log"
+out="$(rp bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title "Real (OPS-100)" 2>&1)"
+t grep -q '^gh pr create --repo o/demo --title Real (OPS-100) token=agent$' "$real/gh.log"
+t bash -c '! grep -q "$TOKEN" <<<"$1"' _ "$out"
+: > "$real/gh.log"
+( cd "$real/skills/breach/scripts" && rp bash breach-pr.sh o/demo --title rel >/dev/null 2>&1 )
+t grep -q '^gh pr create --repo o/demo --title rel token=agent$' "$real/gh.log"         # relative invocation
+# BASH_ENV runs caller code inside the real ship script: the token script refuses it (exit 10, no API call)
+# even when that code unsets BASH_ENV first; the evil file unsets it before anything else, so no recursion.
+printf 'unset BASH_ENV ENV\nbash "%s" o/demo > "%s/leak" 2>/dev/null; echo $? > "%s/leak.rc"\n' \
+  "$real/skills/breach/scripts/agent-token.sh" "$tmp" "$tmp" > "$tmp/evil.sh"
+rm -f "$tmp/curl.log" "$tmp/leak" "$tmp/leak.rc"; : > "$real/gh.log"
+BASH_ENV="$tmp/evil.sh" rp bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title evil >/dev/null 2>&1 || true
+t [ "$(cat "$tmp/leak.rc")" = 10 ]; t [ ! -s "$tmp/leak" ]; t [ ! -e "$tmp/curl.log" ]
+# The ship scripts refuse to start with BASH_ENV or ENV set (harmless empty file; gh and git never run)
+: > "$tmp/empty.sh"; : > "$tmp/git.log"; : > "$real/gh.log"
+t [ "$(BASH_ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
+t [ "$(ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
+t [ "$(BASH_ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+t [ "$(ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+# ...and SHELLOPTS, BASHOPTS or PS4 from the environment (Sentinel round 2)
+for sv in SHELLOPTS=xtrace BASHOPTS=extglob "PS4=+ "; do
+  t [ "$(rp code_of env "$sv" bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
+  t [ "$(rp code_of env "$sv" bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+done
+t [ ! -s "$real/gh.log" ]; t [ ! -s "$tmp/git.log" ]
+# SHELLOPTS=xtrace + PS4='$(...)' runs caller code on the real ship script's first line, before it can refuse.
+# The token script refuses it from the parent's start-up environment (exit 10, no API call). No recursion:
+# bash turns xtrace off while it expands PS4, the payload's child runs without SHELLOPTS/PS4, and a
+# once-file and a timeout cap it anyway.
+pl="\$([ -e '$tmp/once' ] || { : > '$tmp/once'; env -u SHELLOPTS -u PS4 bash '$real/skills/breach/scripts/agent-token.sh' o/demo > '$tmp/leak' 2>/dev/null; echo \$? > '$tmp/leak.rc'; })+ "
+rm -f "$tmp/once" "$tmp/curl.log" "$tmp/leak" "$tmp/leak.rc"; : > "$real/gh.log"
+to=(); command -v timeout >/dev/null 2>&1 && to=(timeout 60)
+rp "${to[@]}" env SHELLOPTS=xtrace PS4="$pl" bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title ps4 >/dev/null 2>&1 || true
+t [ "$(cat "$tmp/leak.rc" 2>/dev/null)" = 10 ]; t [ ! -s "$tmp/leak" ]; t [ ! -e "$tmp/curl.log" ]; t [ ! -s "$real/gh.log" ]
+# Loader injection runs a library inside the parent bash itself: refused from its start-up environment
+denied env LD_PRELOAD=/nonexistent/x.so bash "$mfx/breach-pr.sh" o/r
+denied env DYLD_LIBRARY_PATH=/nonexistent bash "$mfx/breach-pr.sh" o/r   # (a missing DYLD_INSERT_LIBRARIES aborts bash)
+t [ ! -s "$real/gh.log" ]; t [ ! -s "$tmp/git.log" ]
+( cd "$wt" && echo v > v.txt && git add v.txt && git commit -qm "v" )
+: > "$tmp/git.log"
+t [ "$(rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 0 ]
+t grep -q '^push askpass=ok helper=cleared$' "$tmp/git.log"
+t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$(git -C "$wt" rev-parse HEAD)" ]
 t [ "$(STUB_API_FAIL=1 mcode o/r)" -eq 8 ]
 t [ "$(STUB_NO_TOKEN_FIELD=1 mcode o/r)" -eq 8 ]
 t [ "$(STUB_SIGN_FAIL=1 mcode o/r)" -eq 8 ]
