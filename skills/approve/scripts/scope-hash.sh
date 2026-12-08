@@ -1,46 +1,89 @@
 #!/usr/bin/env bash
-# Approved scope revision (OPS-140, design doc "Accountability" 3.4): a content hash of a ticket's
-# Acceptance criteria section, so later changes and the acceptance record can be checked against it.
-# Stdin: a ticket description, exactly as Linear's get_issue returns it. Out: 12 lowercase hex chars.
-# Rules (playbook/patterns/accountability.md, "Scope revision"; changing them changes every hash):
-#   Section: the lines after the first heading line `**Acceptance criteria**` / `**Acceptance criteria:**`
-#     (any text after it on that line, case-insensitive) or `#..###### Acceptance criteria`, up to the next
-#     `**<Name>:**` line, the next `#` heading, or the end. The heading line itself is not hashed.
-#   Each line: CR removed; markdown backslash escapes undone (`\_` -> `_`); a link whose text and target
-#     are the same once `http(s)://` is dropped becomes its text (`[route.sh](<http://route.sh>)` -> `route.sh`),
-#     other links lose the `<>` around the target; leading/trailing whitespace removed, inner runs of spaces
-#     and tabs become one space; a `-`, `*` or `+` bullet becomes `-`; a checkbox `[ ]`/`[x]`/`[X]` after
-#     a bullet is dropped. Blank lines are dropped (Linear adds or removes them between list items).
-#   Hash: the remaining lines joined with LF, ending in LF; sha256 (shasum -a 256, else sha256sum); first 12 hex.
-# Exit 2 = empty input, 3 = no Acceptance criteria section (or one with no lines), 4 = no sha256 tool.
+# Approved scope revision (OPS-140, design doc "Accountability" 3.4): a content hash of a ticket's description,
+# recorded at approval (`scope=<hash>`) so later edits and the acceptance record can be checked against it.
+# Usage: scope-hash.sh          stdin = the description text, exactly as Linear's get_issue returns it
+#        scope-hash.sh --json   stdin = a JSON object with `description` (string or null), e.g. get_issue's output
+# Out:   32 lowercase hex chars (the first 128 bits of sha256; shasum -a 256, else sha256sum).
+# What is hashed: the WHOLE description except the Readiness block (a column-0 line starting `**Readiness:**`
+#   and the blank and list lines directly under it, since that block holds the hash itself). It must have
+#   exactly one Acceptance criteria heading (`**Acceptance criteria**...`, `**Acceptance criteria:**...` or
+#   `#..###### Acceptance criteria`, case-insensitive, outside code fences) and at most one Readiness block.
+# Normalisation (only what Linear rewrites on save; changing it changes every hash: a Commander decision):
+#   - `\r\n` and a lone `\r` are line ends (never deleted inside a line).
+#   - Inside ``` / ~~~ fences (delimiter lines included) and inside backtick code spans nothing else changes.
+#   - Elsewhere: markdown backslash escapes are undone (`\_` -> `_`); Linear's autolinks become their text, only
+#     when the target is the text itself or `http://` + the text (`[route.sh](<http://route.sh>)` -> `route.sh`;
+#     an https -> http change stays a link and changes the hash); other links lose the `<>` around the target;
+#     runs of spaces/tabs become one space and line ends are trimmed; a `-`, `*` or `+` bullet becomes `-`;
+#     a checkbox `[ ]`/`[x]`/`[X]` after a bullet is dropped (ticking a box is not a change); blank lines are
+#     dropped (Linear adds or removes them between list items).
+#   - Lines are joined with LF, ending in LF.
+# Exit: 2 empty description (callers record scope=none); 3 no Acceptance criteria heading (scope=none);
+#   4 no sha256 tool; 5 more than one Acceptance criteria heading or Readiness block (callers hold/stop, never none);
+#   6 jq missing or the input unreadable (callers stop).
+# For checkers (OPS-144 dispatch hold, OPS-147 readiness): compare against the recorded hash; a current `none`
+#   or ANY non-zero exit when a hash was recorded is a MISMATCH (hold), never a pass.
 set -euo pipefail
 die() { echo "scope-hash.sh: $1" >&2; exit "$2"; }
+mode=text
+case "${1:-}" in --json) mode=json ;; "") ;; *) die "usage: scope-hash.sh [--json] < description" 6 ;; esac
+command -v jq >/dev/null 2>&1 || die "needs jq" 6
 
-input="$(</dev/stdin)"
-[ -n "${input//[[:space:]]/}" ] || die "empty input" 2
+prog='
+def norm:
+  gsub("(?<code>(?<!`)(?<tick>`+)(?!`).*?(?<!`)\\k<tick>(?!`))|(?<esc>\\\\[!-/:-@\\[-`{-~])|(?<link>\\[(?<t>[^\\]]*)\\]\\(<?(?<u>[^()<>\\s]*)>?\\))|(?<ws>[ \t]+)";
+    if .code then .code
+    elif .esc then .esc[1:]
+    elif .link then (if .u == .t or .u == "http://" + .t then .t else "[\(.t)](\(.u))" end)
+    else " " end)
+  | sub("^ "; "") | sub(" $"; "")
+  | sub("^[-*+] "; "- ") | sub("^- \\[[ xX]\\]( |$)"; "- ");
+def ac_heading: test("^ {0,3}(\\*\\*acceptance criteria(\\*\\*|:\\*\\*)|#{1,6}[ \t]+acceptance criteria([ \t:]|$))"; "i");
+def readiness: test("^\\*\\*Readiness:\\*\\*");
+def under_readiness: test("^[ \t]*$|^[ \t]*([-*+]|[0-9]+[.)])[ \t]");
+def scope:
+  if gsub("\\s"; "") == "" then {status: "empty"}
+  else
+    # 1. Line ends, then mark fenced lines (fence delimiters included).
+    (gsub("\r\n?"; "\n") | split("\n")
+     | reduce .[] as $l ({fence: null, out: []};
+         if .fence then
+           .fence as $fc | .out += [{f: true, s: $l}]
+           | if ($l | test("^[ \t]*" + $fc[0:1] + "{\($fc | length),}[ \t]*$")) then .fence = null else . end
+         else
+           ($l | capture("^[ \t]*(?<f>`{3,}|~{3,})") // null) as $o
+           | if $o then .fence = $o.f | .out += [{f: true, s: $l}] else .out += [{f: false, s: $l}] end
+         end)
+     | .out) as $lines
+    # 2. Drop the Readiness block: its line and the blank/list lines directly under it.
+    | (reduce $lines[] as $x ({skip: false, n: 0, out: []};
+         if ($x.f | not) and ($x.s | readiness) then .skip = true | .n += 1
+         elif .skip and ($x.f | not) and ($x.s | under_readiness) then .
+         else .skip = false | .out += [$x] end)) as $r
+    | ([$r.out[] | select((.f | not) and (.s | ac_heading))] | length) as $ac
+    | if $ac > 1 or $r.n > 1 then {status: "ambiguous"}
+      elif $ac == 0 then {status: "none"}
+      else {status: "ok", body: ([$r.out[] | if .f then .s else (.s | norm | select(. != "")) end] | join("\n") + "\n")}
+      end
+  end;
+'
+input="$(</dev/stdin)" || die "could not read stdin" 6
+if [ "$mode" = json ]; then
+  res="$(jq -c "$prog"'
+    if type == "object" and ((.description | type) | IN("string", "null")) then (.description // "") | scope
+    else {status: "bad"} end' <<<"$input" 2>/dev/null)" || die "input is not JSON" 6
+else
+  res="$(jq -Rs -c "$prog scope" <<<"$input")" || die "jq failed" 6
+fi
+case "$(jq -r .status <<<"$res")" in
+  ok) ;;
+  empty) die "empty description" 2 ;;
+  none) die "no Acceptance criteria heading" 3 ;;
+  ambiguous) die "more than one Acceptance criteria heading or Readiness block" 5 ;;
+  *) die "--json input must be an object with a string or null description" 6 ;;
+esac
 
-body="$(jq -Rs -c '
-  def strip_scheme: sub("^https?://"; "");
-  def norm:
-    gsub("\r"; "")
-    | gsub("\\\\(?<c>[!-/:-@\\[-`{-~])"; .c)
-    | gsub("\\[(?<t>[^\\]\\n]*)\\]\\(<?(?<u>[^()<>\\s]*)>?\\)";
-        if (.u | strip_scheme) == (.t | strip_scheme) then .t else "[\(.t)](\(.u))" end)
-    | gsub("[ \t]+"; " ") | sub("^ "; "") | sub(" $"; "")
-    | sub("^[-*+] "; "- ")
-    | sub("^- \\[[ xX]\\]( |$)"; "- ");
-  def heading: test("^\\s*(\\*\\*acceptance criteria:?\\*\\*|#{1,6}\\s+acceptance criteria\\b)"; "i");
-  def next_section: test("^\\s*(\\*\\*[^*]+:\\*\\*|#{1,6}\\s)");
-  split("\n") as $l
-  | ([range(0; $l | length) | select($l[.] | heading)] | first) as $i
-  | if $i == null then null
-    else ([range($i + 1; $l | length) | select($l[.] | next_section)] | first // ($l | length)) as $j
-    | [$l[$i + 1:$j][] | norm | select(. != "")]
-    | if length == 0 then null else join("\n") + "\n" end
-    end' <<<"$input")" || die "could not parse the description" 2
-[ "$body" != null ] || die "no Acceptance criteria section" 3
-
-if command -v shasum >/dev/null 2>&1; then sum="$(jq -j . <<<"$body" | shasum -a 256)"
-elif command -v sha256sum >/dev/null 2>&1; then sum="$(jq -j . <<<"$body" | sha256sum)"
+if command -v shasum >/dev/null 2>&1; then sum="$(jq -j .body <<<"$res" | shasum -a 256)"
+elif command -v sha256sum >/dev/null 2>&1; then sum="$(jq -j .body <<<"$res" | sha256sum)"
 else die "needs shasum or sha256sum" 4; fi
-echo "${sum:0:12}"
+echo "${sum:0:32}"

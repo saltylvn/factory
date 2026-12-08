@@ -48,7 +48,10 @@ test_missing_state()   { t [ "$(code '[{"id":"OPS-1","labels":["agent-ok"]}]' OP
 # Scope revision (OPS-140): Step 3 records the approved criteria hash in the exact comment, none when missing.
 skill="$here/skills/approve/SKILL.md"
 test_skill_comment_has_scope() { t grep -qF 'Comment exactly: `[Commander] Human approval via /approve. scope=<hash>`' "$skill"
-  t grep -qF 'skills/approve/scripts/scope-hash.sh' "$skill"; t grep -qF 'scope=none' "$skill"; }
+  t grep -qF 'skills/approve/scripts/scope-hash.sh --json' "$skill"; t grep -qF 'scope=none' "$skill"
+  t grep -qE 'scope=[0-9a-f]{32}`' "$skill"; t grep -qF 'never record `none` for them' "$skill"
+  # Untrusted description never sits raw in a fixed-marker heredoc (Sentinel Round 1, OPS-140).
+  t grep -qF "<<'SCOPE_JSON'" "$skill"; ! grep -qF 'SCOPE_DESCRIPTION_END' "$skill" || t false; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "approve: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -6,7 +6,7 @@
 #        description = the ticket description exactly as get_issue returns it (string or null).
 # Out:   {mode, approve: [ids], skip: [{id, reason}], comment: "[Overwatch] Auto-approved (Express)",
 #         comments: {<approved id>: "<comment> scope=<hash|none>"}} (scope revision, OPS-140: hash by
-#        skills/approve/scripts/scope-hash.sh; none when there is no description or no Acceptance criteria section).
+#        skills/approve/scripts/scope-hash.sh --json; none when there is no description or no Acceptance criteria heading).
 #        A ticket is approved only when ALL hold: mode is express; Backlog, agent-ok, not human (approve-check.sh);
 #        every blocker is Done; its project's repo (ops/projects.tsv) is set to express or prototype (settings.sh,
 #        so the locked rules apply). Unlisted repo = guarded. Reasons: not-backlog|human|no-agent-ok|blocked|
@@ -44,12 +44,13 @@ out="$(jq -c --argjson gate "$gate" --argjson repos "$repos" --argjson reg "$reg
   | {mode: "express", approve: [$r[] | select(.reason == null) | .id],
      skip: ($gate.skip + [$r[] | select(.reason != null)]), comment: $c}' <<<"$input")" || die "could not decide"
 
-# Scope revision per approved ticket: scope-hash.sh exit 2 (empty) or 3 (no section) -> none; anything else fails.
+# Scope revision per approved ticket: scope-hash.sh exit 2 (empty) or 3 (no criteria heading) -> none; any other
+# exit (5 ambiguous, 6 unreadable, 4 no sha256) stops the run with exit 2, so nothing is auto-approved.
 scopes='{}'
 while IFS= read -r id; do
   [ -n "$id" ] || continue
-  rc=0; h="$(jq -j --arg id "$id" '[.tickets[] | select(.id == $id) | .description // ""][0]' <<<"$input" \
-    | bash "$here/../../approve/scripts/scope-hash.sh" 2>/dev/null)" || rc=$?
+  rc=0; h="$(jq -c --arg id "$id" '[.tickets[] | select(.id == $id)][0] | {description}' <<<"$input" \
+    | bash "$here/../../approve/scripts/scope-hash.sh" --json 2>/dev/null)" || rc=$?
   case "$rc" in 0) ;; 2|3) h=none ;; *) die "scope hash failed for $id" ;; esac
   scopes="$(jq -c --arg id "$id" --arg h "$h" '. + {($id): $h}' <<<"$scopes")"
 done < <(jq -r '.approve[]' <<<"$out")

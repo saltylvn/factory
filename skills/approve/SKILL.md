@@ -34,18 +34,18 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 
 ## Step 3: approve
 For each id in `approve`, in order:
-1. `get_issue` with `includeRelations`. Pipe its `description`, exactly as returned (never retyped or reformatted), into the scope hash with a quoted heredoc:
+1. `get_issue` with `includeRelations`. Build `{"description": <its description>}` with `jq -c` (never by hand) as **one compact JSON line**: the description stays JSON-escaped, so no line of it can end the heredoc. Pipe that line in with a quoted heredoc:
    ```bash
-   bash ~/Builder/skills/approve/scripts/scope-hash.sh <<'SCOPE_DESCRIPTION_END'
-   <description>
-   SCOPE_DESCRIPTION_END
+   bash ~/Builder/skills/approve/scripts/scope-hash.sh --json <<'SCOPE_JSON'
+   {"description":"<the description, JSON-escaped, exactly as returned>"}
+   SCOPE_JSON
    ```
-   It prints 12 hex chars: the hash. Exit 2 (no description) or 3 (no **Acceptance criteria** section) → the hash is `none` (the acceptance record will show it as a gap). Any other non-zero exit → stop and report.
+   If the heredoc body is more than one line or any of its lines equals `SCOPE_JSON`, stop and report: never run it. The script prints 32 hex chars: the hash. Exit 2 (no description) or 3 (no **Acceptance criteria** heading) → the hash is `none` (the acceptance record will show it as a gap). Exit 5 (two Acceptance criteria headings or Readiness blocks), 6 (jq missing or unreadable input) or any other non-zero exit → stop and report, before `save_issue`: never record `none` for them.
 2. `save_issue` with `state: Todo`. Change nothing else.
-3. Comment exactly: `[Commander] Human approval via /approve. scope=<hash>` (e.g. `scope=6c098f73b6ab` or `scope=none`).
+3. Comment exactly: `[Commander] Human approval via /approve. scope=<hash>` (e.g. `scope=bd59eb0068bdbf342d0545dd989655e9` or `scope=none`).
 4. From the step 1 relations, keep the `blockedBy` ids whose status is not **Done** or **Canceled**. They do not stop the approval: dispatch holds the ticket until they close.
 
-**Scope revision** (design doc "Accountability" 3.4, OPS-140): `scope=<hash>` records which revision of the acceptance criteria was approved, so later edits and the acceptance record can be checked against it. Express auto-approval adds the same suffix (`auto-approve.sh`). The hash covers only the **Acceptance criteria** section, normalised so Linear's own rewrites on save do not change it: CR removed; markdown escapes undone; a link whose text equals its target (minus `http(s)://`), as Linear makes of bare file names (`[route.sh](<http://route.sh>)`), becomes its text; whitespace trimmed and collapsed; `-`/`*`/`+` bullets read as `-`; checkbox state ignored (ticking a box is not a change); blank lines dropped. The exact rules are in the header of `scope-hash.sh`; changing them changes every hash, so it is a Commander decision.
+**Scope revision** (design doc "Accountability" 3.4, OPS-140): `scope=<hash>` records which revision of the ticket was approved, so later edits and the acceptance record can be checked against it. Express auto-approval adds the same suffix (`auto-approve.sh`). The hash covers the whole description except its Readiness block (the column-0 `**Readiness:**` line and the list under it), so any change to the ticket body voids the approval. It is normalised only for what Linear rewrites on save: line ends; outside code fences and backtick spans, markdown escapes undone, Linear's autolinks of bare names (`[route.sh](<http://route.sh>)`) read as their text, whitespace trimmed and collapsed, `-`/`*`/`+` bullets read as `-`, checkbox state ignored (ticking a box is not a change) and blank lines dropped. Code is hashed as written. The exact rules are in the header of `scope-hash.sh`; changing them changes every hash, so it is a Commander decision. A checker that finds `none` or any non-zero exit where a hash was recorded treats it as a mismatch.
 
 If a Linear call fails, stop and report which tickets were approved before it. Never touch ids that are under `skip`.
 

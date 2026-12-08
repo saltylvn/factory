@@ -133,6 +133,9 @@ test_auto_comment_has_scope() { fresh
   t [ "$(jq -r '.comments | keys | join(",")' <<<"$out")" = "OPS-1,OPS-2,OPS-3" ]; }
 test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
   t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c .comments)" = '{}' ]; }
+# Two Acceptance criteria headings (scope-hash.sh exit 5) stop the run: nothing is auto-approved (exit 2).
+test_auto_ambiguous_scope_stops() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a\n## Acceptance criteria\n- b' > "$tmp/in"
+  local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
 test_auto_bad_description() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c '. + {description: 5}' > "$tmp/in"
   auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 
