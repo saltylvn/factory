@@ -40,17 +40,19 @@ flowchart LR
 ## Commands
 | Command | Agent | Effect |
 |---|---|---|
-| `/sitrep` | Overwatch | Read-only status report: tickets in flight, PRs + CI, what needs me |
+| `/status-report` | Overwatch | Read-only status report: tickets in flight, PRs + CI, what needs me |
 | `/plan "<idea>"` | Planner | Design doc + tickets in Backlog |
 | `/breach OPS-12` | Breacher | Executes one ticket to a PR |
 | `/sentinel <PR>` | Sentinel | Review verdict on a PR |
 | `/recon <topic or tool>` | Recon | Research brief or tool audit |
-| `/stand-down` | all | Kill switch: creates the `.stand-down` flag; every agent checks it first and stops |
+| `/kill-switch` | all | Kill switch: creates the `.kill-switch` flag; every agent checks it first and stops |
+
+The old names `/sitrep` and `/stand-down` are deprecated aliases kept for one release.
 
 ## Operating rules (guardrails)
 1. **Commander-only:** moving tickets to Todo (approval), merging, anything outward (emails, CRM, publishing, accounts, spend).
 2. **One ticket per Breacher session**; it stops and asks if acceptance criteria are unclear instead of guessing.
-3. **Kill switch:** `~/Builder/.stand-down` exists → every agent exits before acting.
+3. **Kill switch:** `~/Builder/.kill-switch` (or the legacy `~/Builder/.stand-down`) exists → every agent exits before acting.
 4. **Audit:** every agent comments on the Linear ticket (what it did, links); hooks log tool calls locally.
 5. **Caps:** manual runs only at first; when scheduled, max 2 tickets per night. Claude usage limits are the real budget.
 6. **Data:** no client, personal or health data to Gemini/Groq free tiers (Operators use the `private` profile for personal data).
@@ -61,7 +63,7 @@ flowchart LR
 - No new services: Claude Code, Linear and GitHub connectors already in place. $0.
 
 ## Phases
-1. **Overwatch status report (`/sitrep`) + kill switch (`/stand-down`)** (read-only, safest; proves the Linear and GitHub reads).
+1. **Overwatch status report (`/status-report`) + kill switch (`/kill-switch`)** (read-only, safest; proves the Linear and GitHub reads).
 2. **Planner + Breacher**, manual, on the Factory repo and one project.
 3. **Sentinel + Recon**; Breacher hands every PR to Sentinel.
 4. **Scheduled status report** each morning; **nightly Breacher** only after 3 clean tickets.
