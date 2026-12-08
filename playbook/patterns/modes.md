@@ -43,4 +43,4 @@ Prints `MODE=<mode>`, then one `REPO <owner/repo> <setting>` line per listed rep
 Each override prints a one-line note on stderr. Changing a locked rule is a Commander decision.
 
 ## Seed document
-The seed "Factory settings" doc holds the block above (mode guarded; factory and war-room guarded). Find it in Linear under Factory project → Documents → "Factory settings".
+The seed "Factory settings" doc holds the block above (mode guarded; factory and war-room guarded). Linear: [Factory settings](https://linear.app/saltylvn/document/factory-settings-98355a6462a6) (Factory project → Documents).

@@ -41,7 +41,7 @@ lines="$(printf '%s\n' "$block" | jq -er '
   def enum($xs): . as $v | $xs | index([$v]) != null;
   if type != "object" then error("not an object")
   elif .version != 1 then error("version must be 1")
-  elif ((.mode | type) != "string" or (.mode | enum(["guarded","express"])) | not) then error("bad mode")
+  elif ((.mode | type) != "string" or ((.mode | enum(["guarded","express"])) | not)) then error("bad mode")
   elif (.repos | type) != "object" then error("repos must be an object")
   elif ((.updatedAt | type) != "string"
         or (.updatedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})$") | not))

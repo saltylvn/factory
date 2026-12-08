@@ -43,6 +43,9 @@ test_two_blocks()        { doc "$valid" "$valid" >"$tmp/in"; run; t guarded_fall
 test_unclosed_block()    { printf '```json\n%s\n' "$valid" >"$tmp/in"; run; t guarded_fallback; }
 test_not_json()          { doc '{"version": 1, "mode":' >"$tmp/in"; run; t guarded_fallback; }
 test_bad_mode_enum()     { doc "$(J turbo '"saltylvn/factory":"guarded"')" >"$tmp/in"; run; t guarded_fallback; }
+test_mode_missing()       { doc '{"version":1,"repos":{},"updatedAt":"2026-12-08T09:00:00Z"}' >"$tmp/in"; run; t guarded_fallback; }
+test_mode_number()        { doc '{"version":1,"mode":5,"repos":{},"updatedAt":"2026-12-08T09:00:00Z"}' >"$tmp/in"; run; t guarded_fallback; }
+test_mode_null()          { doc '{"version":1,"mode":null,"repos":{},"updatedAt":"2026-12-08T09:00:00Z"}' >"$tmp/in"; run; t guarded_fallback; }
 test_bad_repo_enum()     { doc "$(J guarded '"saltylvn/factory":"yolo"')" >"$tmp/in"; run; t guarded_fallback; }
 test_bad_repo_name()     { doc "$(J guarded '"factory":"guarded"')" >"$tmp/in"; run; t guarded_fallback; }
 test_bad_version()       { doc '{"version":2,"mode":"guarded","repos":{},"updatedAt":"2026-12-08T09:00:00Z"}' >"$tmp/in"; run; t guarded_fallback; }
