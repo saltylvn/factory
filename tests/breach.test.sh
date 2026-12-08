@@ -12,7 +12,7 @@ ks="$tmp/skills/kill-switch/scripts/kill-switch.sh"
 git init -q --bare -b main "$tmp/remote.git"
 git clone -q "$tmp/remote.git" "$tmp/projects/demo" 2>/dev/null
 ( cd "$tmp/projects/demo" && echo hi > README.md && git add . && git commit -qm init && git push -q origin main )
-printf '# header\nDemo\to/demo\tprojects/demo\tbash check.sh\tdraft\nGhost\to/ghost\tprojects/ghost\t-\tready\nWar Room\to/war-room\tprojects/demo\t-\tready\n' > "$tmp/ops/projects.tsv"
+printf '# header\nDemo\to/demo\tprojects/demo\tbash check.sh\tdraft\t-\nGhost\to/ghost\tprojects/ghost\t-\tready\t-\nWar Room\to/war-room\tprojects/demo\t-\tready\tnpx playwright test --project=smoke\n' > "$tmp/ops/projects.tsv"
 
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
@@ -27,8 +27,12 @@ t grep -q '^CHECK=bash check.sh$' <<<"$out"
 t grep -q '^PR_MODE=draft$' <<<"$out"
 t grep -q '^DEFAULT_BRANCH=main$' <<<"$out"
 t grep -q "^WORKTREE=$tmp/_worktrees/demo/saltylvn__sal-1-thing$" <<<"$out"
+t grep -q '^UI_CHECK=-$' <<<"$out"                                  # no UI check for this project
 # prepare: a project name with a space (as Linear names it) resolves, case-insensitively
-t grep -q '^GITHUB=o/war-room$' <<<"$(bash "$prep" "war room" saltylvn/sal-2-space)"
+out2="$(bash "$prep" "war room" saltylvn/sal-2-space)"
+t grep -q '^GITHUB=o/war-room$' <<<"$out2"
+t grep -q '^UI_CHECK=npx playwright test --project=smoke$' <<<"$out2"   # UI check command, spaces intact
+t grep -q '^PR_MODE=ready$' <<<"$out2"                             # 6th column does not leak into PR_MODE
 # prepare: refusals
 t [ "$(code_of bash "$prep" demo saltylvn/sal-1-thing)" -eq 5 ]   # branch already exists
 t [ "$(code_of bash "$prep" nope b1)" -eq 2 ]                      # unknown project

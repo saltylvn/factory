@@ -72,5 +72,5 @@ Auto-merge · more agents · agents on client data · paid models or services.
 ## Decided
 - **Design docs live in Linear** as project documents (not repo `docs/`): Planner needs no repo write access, and the Commander sees plans next to tickets. A ticket can copy one into the repo when it matters there.
 - **`/plan` and `/breach` run inline** (they ask questions and send Teams); `agents/planner.md` and `agents/breacher.md` are for headless runs in Phase 4.
-- **Project registry:** `ops/projects.tsv` maps Linear projects to repos, paths, checks and PR mode.
+- **Project registry:** `ops/projects.tsv` maps Linear projects to repos, paths, checks, PR mode and UI check (browser smoke test for tickets labelled `ui`).
 - **Phase 2 project: Scope** (`saltylvn/scope`, public repo). Agents use seeded demo data only; no client CRM data, and nothing client-related to Gemini/Groq free tiers. Public repo means agent PRs are publicly visible.

@@ -28,11 +28,11 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 - its project is in `~/Builder/ops/projects.tsv`.
 If any fails, tell the Commander which and stop. Do not comment or change anything.
 
-**Fix mode** (the dispatcher's `fix` action): instead of Todo, the ticket is **In Review** with an open PR whose CI is red or whose latest `[Sentinel] Round N/3` review says CHANGES (and N < 3). Skip Step 3's prepare: work in the existing worktree `~/Builder/_worktrees/<repo>/<branch with / as __>` (if it is missing, escalate and stop). Fix only the numbered findings or the failing check, then Steps 6–7 on the same branch and PR (no new PR), and comment `[Breacher] Round N/3 fixes pushed: <one line per finding>`. Leave the ticket In Review.
+**Fix mode** (the dispatcher's `fix` action): instead of Todo, the ticket is **In Review** with an open PR whose CI is red or whose latest `[Sentinel] Round N/3` review says CHANGES (and N < 3). Skip Step 3's prepare: work in the existing worktree `~/Builder/_worktrees/<repo>/<branch with / as __>` (if it is missing, escalate and stop); take CHECK and UI_CHECK from the project's `check_cmd` and `ui_check_cmd` columns in the registry. Fix only the numbered findings or the failing check, then Steps 6–7 on the same branch and PR (no new PR), and comment `[Breacher] Round N/3 fixes pushed: <one line per finding>`. Leave the ticket In Review.
 
 ## Step 3: prepare
 Run `bash ~/Builder/skills/breach/scripts/breach-prepare.sh "<project>" "<issue gitBranchName>"`.
-Non-zero exit → report the message and stop. Otherwise note WORKTREE, CHECK, PR_MODE, GITHUB. Do all work inside WORKTREE.
+Non-zero exit → report the message and stop. Otherwise note WORKTREE, CHECK, UI_CHECK, PR_MODE, GITHUB. Do all work inside WORKTREE.
 
 Then on Linear: set the ticket **In Progress**, **replace** its Agent-group label with **Breacher** (the group allows one; pass the full label list), and comment: `[Breacher] Started. Branch <branch>.`
 
@@ -47,11 +47,12 @@ For each acceptance criterion: write a failing test, make it pass, refactor. Fol
 
 ## Step 6: verify
 Run CHECK (or, if `-`, the repo's lint, typecheck and tests from its package.json, pyproject or CLAUDE.md). All must pass. Never skip, weaken or delete a test to get green. Up to 3 fix attempts; then escalate with what fails and stop.
+**UI missions** (the ticket carries the **ui** label): if UI_CHECK is `-`, escalate (`Needs Commander: project has no UI check`) and stop. Otherwise run UI_CHECK after CHECK passes; it must pass too, and its fixes count toward the same 3 attempts.
 
 ## Step 7: ship the PR
 1. Small commits with clear messages; end each with the co-author line from the session's commit rules; include the ticket id.
 2. Push only with `bash ~/Builder/skills/breach/scripts/breach-push.sh "<WORKTREE>"`.
-3. `gh pr create` (add `--draft` when PR_MODE=draft) on GITHUB, base = DEFAULT_BRANCH. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Checks (commands run and results) · `Closes OPS-N`.
+3. `gh pr create` (add `--draft` when PR_MODE=draft) on GITHUB, base = DEFAULT_BRANCH. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Checks (commands run and results; for a UI mission, a `UI check:` line with the UI_CHECK command and its result) · `Closes OPS-N`.
 4. Watch CI once: `gh pr checks <n> --watch --fail-fast` (up to 10 minutes; give the Bash call `timeout: 600000`, since the 2-minute default cuts the watch short). If it fails, fix in the same branch (counts toward the 3 attempts).
 
 ## Step 8: report

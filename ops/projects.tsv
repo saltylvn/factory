@@ -1,10 +1,10 @@
 # Factory project registry: one row per Linear project the Special Ops team may work in.
-# Columns (tab-separated): linear_project  github_repo  local_path (relative to ~/Builder)  check_cmd ("-" = discover from the repo)  pr_mode (ready|draft)
+# Columns (tab-separated): linear_project  github_repo  local_path (relative to ~/Builder)  check_cmd ("-" = discover from the repo)  pr_mode (ready|draft)  ui_check_cmd (browser smoke test run after check_cmd on tickets labelled ui; "-" = none)
 # Overwatch watches every github_repo here; Breacher only works in rows whose local_path is a git checkout.
-Factory	saltylvn/factory	.	bash scripts/check.sh	ready
-frisco	saltylvn/frisco	projects/frisco	-	ready
-scope	saltylvn/scope	projects/scope	make check	draft
-atlas	saltylvn/atlas-optim	projects/atlas-flow	-	ready
-benchmark	saltylvn/benchmark	projects/benchmark-ai	-	ready
-handoff	saltylvn/handoff	projects/handoff-triage	-	ready
-War Room	saltylvn/war-room	projects/war-room	-	ready
+Factory	saltylvn/factory	.	bash scripts/check.sh	ready	-
+frisco	saltylvn/frisco	projects/frisco	-	ready	-
+scope	saltylvn/scope	projects/scope	make check	draft	-
+atlas	saltylvn/atlas-optim	projects/atlas-flow	-	ready	-
+benchmark	saltylvn/benchmark	projects/benchmark-ai	-	ready	-
+handoff	saltylvn/handoff	projects/handoff-triage	-	ready	-
+War Room	saltylvn/war-room	projects/war-room	-	ready	-

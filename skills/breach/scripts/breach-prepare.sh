@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Breacher pre-flight: resolve a Linear project to its repo and create an isolated worktree on a new branch.
 # Usage: breach-prepare.sh <linear-project> <branch>
-# Prints KEY=value facts (REPO, GITHUB, DEFAULT_BRANCH, WORKTREE, CHECK, PR_MODE).
+# Prints KEY=value facts (REPO, GITHUB, DEFAULT_BRANCH, WORKTREE, CHECK, PR_MODE, UI_CHECK; UI_CHECK=- means no UI check).
 # Exit: 2 bad input/unknown project · 3 kill switch on · 4 repo not a checkout · 5 branch exists
 set -euo pipefail
 
@@ -18,7 +18,7 @@ case "$branch" in main|master|develop|trunk) echo "refusing protected branch nam
 
 row="$(grep -v '^#' "$registry" | awk -F'\t' -v p="$project" 'tolower($1)==tolower(p)' | head -1)"
 [[ -n "$row" ]] || { echo "project not in registry ($registry): $project" >&2; exit 2; }
-IFS=$'\t' read -r _ github local_path check pr_mode <<<"$row"
+IFS=$'\t' read -r _ github local_path check pr_mode ui_check <<<"$row"
 
 repo="$root/$local_path"; [[ "$local_path" == "." ]] && repo="$root"
 if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
@@ -40,5 +40,5 @@ worktree="$root/_worktrees/$(basename "$(cd "$repo" && pwd -P)")/${branch//\//__
 mkdir -p "$(dirname "$worktree")"
 git -C "$repo" worktree add -q -b "$branch" "$worktree" "origin/$default"
 
-printf 'REPO=%s\nGITHUB=%s\nDEFAULT_BRANCH=%s\nWORKTREE=%s\nCHECK=%s\nPR_MODE=%s\n' \
-  "$repo" "$github" "$default" "$worktree" "$check" "${pr_mode:-ready}"
+printf 'REPO=%s\nGITHUB=%s\nDEFAULT_BRANCH=%s\nWORKTREE=%s\nCHECK=%s\nPR_MODE=%s\nUI_CHECK=%s\n' \
+  "$repo" "$github" "$default" "$worktree" "$check" "${pr_mode:-ready}" "${ui_check:--}"
