@@ -4,8 +4,8 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 
 | File | Agent name | Skills that run as it |
 |---|---|---|
-| `overwatch.md` | Overwatch (chief of staff) | `/sitrep` status report (`/stand-down`, the kill switch, runs inline; it only touches the flag file) |
-| `planner.md` | Planner (architect) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
+| `overwatch.md` | Overwatch (chief of staff; guard role `overwatch`, read-only on git) | `/status-report` status report, with `/sitrep` as a deprecated alias (`/kill-switch`, runs inline; it only touches the flag file) |
+| `planner.md` | Planner (architect; guard role `planner`, read-only on git) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
 | `recon.md` | Recon (scout) | `/recon` runs inline; read-only (no Write/Edit, installs, `curl`, PRs); Firecrawl use capped by `skills/recon/scripts/credits.sh` |
@@ -16,6 +16,7 @@ Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander 
 
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.
+- **Each allowlist covers its skill, no more:** `tests/agent-tools.test.sh` fails when a skill uses a tool (named, or by rule: Context7, `[Agent]` comments, design doc links, Firecrawl) its agent lacks, or when an agent holds a write tool its skill never uses.
 - **Never put `Bash(...)` patterns in an agent's `disallowedTools`:** Claude Code removes the whole Bash tool for that subagent. Command-level blocks live in `scripts/agent-guard.sh`, wired as each agent's `PreToolUse` hook (`bash $HOME/Builder/scripts/agent-guard.sh <role>`); `tests/agent-guard.test.sh` checks both. Matching is broad and fails closed.
 - **Breacher writes only in its worktree:** its hook matcher is `Bash|Write|Edit|NotebookEdit`, and the guard allows Write/Edit/NotebookEdit only for paths that resolve (after `..` and symlinks) inside `~/Builder/_worktrees/`. The registry, `logs/` and the Factory checkout are off limits; an unreadable path is blocked.
 - **No agent writes `logs/`:** for every role the guard blocks Bash commands that write a `logs/` path (`>`, `>>`, `tee`, `truncate`, `rm`, `mv`, `cp`); reading stays allowed. `/dispatch` runs inline (no hook), so `budget.sh` still appends the run log.
