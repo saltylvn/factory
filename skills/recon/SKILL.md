@@ -1,6 +1,6 @@
 ---
 name: recon
-description: Recon answers research requests (spikes) on the backlog (tickets labelled needs-intel) with sourced findings, library docs, "does this already exist?" checks and tool audits. Use when the Commander runs /recon OPS-N or a ticket carries the needs-intel label.
+description: Recon answers research requests (spikes) on the backlog (tickets labelled needs-research, or needs-intel until that label is renamed) with sourced findings, library docs, "does this already exist?" checks and tool audits. Use when the Commander runs /recon OPS-N or a ticket carries the needs-research or needs-intel label.
 argument-hint: "OPS-N"
 disable-model-invocation: true
 disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(gh pr:*), Bash(gh api:*), Bash(gh repo:*), Bash(npm install:*), Bash(npm i:*), Bash(npx:*), Bash(pip install:*), Bash(brew install:*), Bash(curl:*), Bash(wget:*)
@@ -22,7 +22,7 @@ Ticket: `$ARGUMENTS`
 Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero exit → report its message and stop.
 
 ## Step 2: gate
-`get_issue` the ticket: it must carry **needs-intel** and not **human**, in a project listed in `~/Builder/ops/projects.tsv`. Otherwise stop with no changes. The question is the latest comment that asks for research, or the description if none does. Restate it in one line for yourself.
+`get_issue` the ticket: it must carry **needs-research** or **needs-intel** (the old name, honored until the rename) and not **human**, in a project listed in `~/Builder/ops/projects.tsv`. Otherwise stop with no changes. The question is the latest comment that asks for research, or the description if none does. Restate it in one line for yourself.
 
 ## Step 3: search, cheapest source first
 1. **Own house:** `~/Builder/toolbox/registry.md`, `~/Builder/toolbox/audits/`, `~/Builder/skills/`, `~/Builder/playbook/`, `~/Builder/projects/INDEX.md` (Grep/Read).
@@ -45,9 +45,9 @@ Sources:
 - <registry row, file path, Context7 library id, or URL>
 Credits: <used/stop_at from credits.sh check, or "none (no web)">
 ```
-Every claim needs a source. Then remove **needs-intel** (pass the full remaining label list; keep the Agent label as it is).
+Every claim needs a source. Then remove whichever of **needs-research** and **needs-intel** is present (both, if both are; pass the full remaining label list; keep the Agent label as it is).
 
-If credits hit the stop line before you have an answer: post what you found, move the ticket to **Needs Commander** (`Needs Commander: Firecrawl credits at the stop line`, options 1. wait for next month (recommended) 2. answer without web), and leave **needs-intel** on.
+If credits hit the stop line before you have an answer: post what you found, move the ticket to **Needs Commander** (`Needs Commander: Firecrawl credits at the stop line`, options 1. wait for next month (recommended) 2. answer without web), and leave the research label on.
 
 ## Step 6: report
 Commander, under 5 lines: ticket, question, answer, credits used.

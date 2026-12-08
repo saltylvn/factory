@@ -11,7 +11,7 @@ Every Linear comment an agent writes starts with its agent name in brackets: `[B
 | Todo + `agent-ok` (approval) | Breacher builds |
 | In Review, CI green, no Sentinel verdict | Team Alpha + Team Bravo check (read-only), then Sentinel reviews |
 | In Review, Sentinel "changes needed", rounds < 3 | Breacher fixes on the same branch |
-| Label `needs-intel` | Recon researches, comments, removes the label |
+| Label `needs-research` (or `needs-intel`, the old name) | Recon researches, comments, removes the label |
 | Anything on the escalation list, or `Round 3/3` | **Needs Commander** |
 
 ## Escalation list (the only things that reach the Commander)
