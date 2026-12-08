@@ -25,8 +25,9 @@ if git grep -nIE '(AIza[0-9A-Za-z_-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9]{20
 fi
 
 echo "4. Special Ops skills check the kill switch first"
-for f in skills/*/SKILL.md; do
-  grep -q '^  team: special-ops' "$f" || continue
+# skills/sentinel/team.md is the Sentinel Teams' brief: no metadata, always checked.
+for f in skills/*/SKILL.md skills/sentinel/team.md; do
+  [[ "$f" == */SKILL.md ]] && { grep -q '^  team: special-ops' "$f" || continue; }
   # The old marker is still accepted during the /stand-down alias release.
   grep -qE 'exempt-from-(kill-switch|stand-down)-check: "true"' "$f" && continue
   grep -q 'kill-switch.sh check' "$f" || { echo "  missing kill switch check: $f"; fail=1; }
@@ -51,6 +52,12 @@ if [[ -d projects/_sandbox/strands-pilot/node_modules ]]; then
 else
   echo "  skipped (run npm ci in projects/_sandbox/strands-pilot)"
 fi
+
+echo "9. Skill and agent frontmatter is strict YAML"
+bash scripts/lint-frontmatter.sh || fail=1
+
+echo "10. Nothing calls a deprecated alias (stand-down.sh, /sitrep)"
+bash scripts/alias-refs.sh || fail=1
 
 if [[ $fail -ne 0 ]]; then echo "FAILED"; exit 1; fi
 echo "All checks passed"

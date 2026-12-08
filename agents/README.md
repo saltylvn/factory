@@ -4,7 +4,7 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 
 | File | Agent name | Skills that run as it |
 |---|---|---|
-| `overwatch.md` | Overwatch (chief of staff; guard role `overwatch`, read-only on git) | `/status-report` status report, with `/sitrep` as a deprecated alias (`/kill-switch`, runs inline; it only touches the flag file) |
+| `overwatch.md` | Overwatch (chief of staff; guard role `overwatch`, read-only on git) | `/status-report` status report (`/kill-switch`, runs inline; it only touches the flag file) |
 | `planner.md` | Planner (architect; guard role `planner`, read-only on git) | `/plan` runs inline (it asks the Commander questions); the agent file is for headless runs |
 | `breacher.md` | Breacher (builder) | `/breach` runs inline (it sends Teams and may ask); the agent file is for headless runs |
 | `sentinel.md` | Sentinel (reviewer) | `/sentinel` runs inline; read-only on code (no Write/Edit, no push, merge, close or `gh api`) |
@@ -25,5 +25,5 @@ Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander 
 
 ## Adding an agent
 1. `agents/<agent-name>.md` with a tool allowlist.
-2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the kill switch check, `stand-down.sh check` (CI enforces this).
+2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the kill switch check, `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check` (CI enforces this). The frontmatter must be strict YAML: quote any value that contains `: ` (`scripts/lint-frontmatter.sh`).
 3. `bash scripts/bootstrap.sh`, then add a label under Agent in Linear.
