@@ -20,8 +20,13 @@ die() { echo "agent-token: $1" >&2; exit 8; }
 #   2. P's argv0 has no whitespace (an `exec -a 'bash <dir>/breach-pr.sh'` spoof has some);
 #   3. P's argv[1] and the script bash holds open (fd 255) are the same file: breach-push.sh or
 #      breach-pr.sh in this folder (a `bash -c` with `exec 255<` has argv[1] = -c);
-#   4. P's start-up environment is readable and has no BASH_ENV, ENV or exported function (BASH_FUNC_*),
-#      which run caller code inside the real ship script (bash has not opened fd 255 yet while BASH_ENV runs).
+#   4. P's start-up environment is readable and has none of the variables that run caller code inside the
+#      real ship script, or leak what it does, before its first line can refuse:
+#      BASH_ENV, ENV (sourced at start-up; fd 255 is not open yet), BASH_FUNC_* (exported functions),
+#      SHELLOPTS / BASHOPTS (e.g. xtrace from line 1) with PS4 (expanded with $(...) on every traced line;
+#      xtrace alone would also print `token=...` to the caller) and BASH_XTRACEFD (where that trace goes),
+#      LD_PRELOAD / LD_AUDIT / LD_LIBRARY_PATH / DYLD_* (the loader runs a library inside bash itself).
+#      Not code: IFS (bash ignores it from the environment), PROMPT_COMMAND / PS0 / PS1 (interactive only).
 # Not covered (follow-up): a caller that controls FACTORY_ROOT or PATH for the ship scripts.
 refuse() { echo "agent-token: refused: only breach-push.sh or breach-pr.sh may mint the agent token ($1)" >&2; exit 10; }
 self_dir="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || refuse "own folder"
@@ -51,7 +56,8 @@ case "${open##*/}" in breach-push.sh|breach-pr.sh) ;; *) refuse "parent script" 
 open="$(phys "$open")" && [[ "$open" == "$self_dir/"* ]] || refuse "parent script"
 [[ "$(phys "$argv1")" == "$open" ]] || refuse "parent argv"
 grep -q '^PATH=' <<<"$penv" || refuse "parent environment unreadable"
-! grep -Eq '^(BASH_ENV|ENV|BASH_FUNC_[^=]*)=' <<<"$penv" || refuse "parent environment"
+! grep -Eq '^(BASH_ENV|ENV|BASH_FUNC_[^=]*|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_[A-Z_]*)=' <<<"$penv" \
+  || refuse "parent environment"
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
 envf="$cfg/app.env"

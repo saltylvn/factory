@@ -65,7 +65,12 @@ test_caller_spoofs_blocked_read_only_roles() {
     blocked "$r" "exec -a 'bash /x/b.sh' bash -c 'bash /x/t.sh'"; blocked "$r" "bash -c \"exec -a x bash\""
     blocked "$r" "exec -ca x bash"; blocked "$r" "BASH_ENV=/tmp/e.sh bash x.sh"; blocked "$r" "export BASH_ENV=/tmp/e"
     blocked "$r" "ENV=/tmp/e.sh sh x.sh"; blocked "$r" "a=1 ENV=/tmp/e sh"
+    blocked "$r" "exec -l -a 'bash /x/b.sh' bash"; blocked "$r" "exec -c -l -a x bash"                # split flags
+    blocked "$r" "SHELLOPTS=xtrace PS4='\$(id)' bash x.sh"; blocked "$r" "BASHOPTS=extglob bash x.sh"
+    blocked "$r" "PS4='\$(id)' bash -x x.sh"; blocked "$r" "export PS4"
+    blocked "$r" "LD_PRELOAD=/tmp/x.so bash x.sh"; blocked "$r" "DYLD_INSERT_LIBRARIES=/tmp/x.dylib bash x.sh"
     allowed "$r" "grep -rn ENVIRONMENT README.md"; allowed "$r" "cat .env.example"; allowed "$r" "NODE_ENV=test ls"
+    allowed "$r" "exec 3<README.md"; allowed "$r" "ls ~/Builder/ops"
   done
 }
 test_sentinel_blocks() {

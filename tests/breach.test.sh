@@ -2,7 +2,7 @@
 # Tests for skills/breach/scripts/{breach-prepare,breach-push,breach-pr,agent-token}.sh using throwaway
 # git repos and stub curl/openssl/gh/agent-token (no network).
 set -euo pipefail
-unset BASH_ENV ENV   # deterministic: the ship scripts refuse both (OPS-100)
+unset BASH_ENV ENV; export -n PS4 2>/dev/null || true   # deterministic: the ship scripts refuse these (OPS-100)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"
@@ -234,6 +234,24 @@ t [ "$(BASH_ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/bre
 t [ "$(ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
 t [ "$(BASH_ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
 t [ "$(ENV="$tmp/empty.sh" rp code_of bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+# ...and SHELLOPTS, BASHOPTS or PS4 from the environment (Sentinel round 2)
+for sv in SHELLOPTS=xtrace BASHOPTS=extglob "PS4=+ "; do
+  t [ "$(rp code_of env "$sv" bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title x)" -eq 2 ]
+  t [ "$(rp code_of env "$sv" bash "$real/skills/breach/scripts/breach-push.sh" "$wt" o/demo)" -eq 2 ]
+done
+t [ ! -s "$real/gh.log" ]; t [ ! -s "$tmp/git.log" ]
+# SHELLOPTS=xtrace + PS4='$(...)' runs caller code on the real ship script's first line, before it can refuse.
+# The token script refuses it from the parent's start-up environment (exit 10, no API call). No recursion:
+# bash turns xtrace off while it expands PS4, the payload's child runs without SHELLOPTS/PS4, and a
+# once-file and a timeout cap it anyway.
+pl="\$([ -e '$tmp/once' ] || { : > '$tmp/once'; env -u SHELLOPTS -u PS4 bash '$real/skills/breach/scripts/agent-token.sh' o/demo > '$tmp/leak' 2>/dev/null; echo \$? > '$tmp/leak.rc'; })+ "
+rm -f "$tmp/once" "$tmp/curl.log" "$tmp/leak" "$tmp/leak.rc"; : > "$real/gh.log"
+to=(); command -v timeout >/dev/null 2>&1 && to=(timeout 60)
+rp "${to[@]}" env SHELLOPTS=xtrace PS4="$pl" bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title ps4 >/dev/null 2>&1 || true
+t [ "$(cat "$tmp/leak.rc" 2>/dev/null)" = 10 ]; t [ ! -s "$tmp/leak" ]; t [ ! -e "$tmp/curl.log" ]; t [ ! -s "$real/gh.log" ]
+# Loader injection runs a library inside the parent bash itself: refused from its start-up environment
+denied env LD_PRELOAD=/nonexistent/x.so bash "$mfx/breach-pr.sh" o/r
+denied env DYLD_LIBRARY_PATH=/nonexistent bash "$mfx/breach-pr.sh" o/r   # (a missing DYLD_INSERT_LIBRARIES aborts bash)
 t [ ! -s "$real/gh.log" ]; t [ ! -s "$tmp/git.log" ]
 ( cd "$wt" && echo v > v.txt && git add v.txt && git commit -qm "v" )
 : > "$tmp/git.log"

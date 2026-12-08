@@ -74,9 +74,12 @@ word()    { echo "${B}($1)(${S}|$)"; }
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
 # Breacher's ship scripts (breach-push.sh, breach-pr.sh; not breach-prepare.sh): every other role is blocked (OPS-100).
 BREACH_SHIP='breach-(push|pr)([^e]|$)'
-# Spoofs of the token script's caller check (OPS-100): a fake argv0 (exec -a) and caller code run inside a
-# real ship script (BASH_ENV, ENV). Read-only roles never need them.
-spoof_rules=("${B}exec${S}+-[[:alnum:]]*a" "BASH_ENV" "(^|[^[:alnum:]_])ENV=")
+# Spoofs of the token script's caller check (OPS-100): a fake argv0 (exec -a, also split as exec -l -a) and
+# start-up variables that run or trace caller code inside a real ship script (BASH_ENV, ENV, SHELLOPTS,
+# BASHOPTS, PS4, BASH_XTRACEFD) or load a library into bash (LD_*, DYLD_*). Read-only roles never need them.
+spoof_rules=("${B}exec(${S}+-[[:alnum:]]+)*${S}+-[[:alnum:]]*a"
+             "BASH_ENV|SHELLOPTS|BASHOPTS|BASH_XTRACEFD|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_"
+             "(^|[^[:alnum:]_])ENV=" "(^|[^[:alnum:]_])PS4([^[:alnum:]_]|$)")
 key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem" "agent-token")
 logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
             "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
