@@ -4,6 +4,9 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 h="$here/scripts/hooks"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(cd -P "$tmp" && pwd -P)"
+# A stand-in Factory repo: a git worktree root containing ops/.
+git init -q "$tmp" && mkdir -p "$tmp/ops"
 export FACTORY_ROOT="$tmp"
 unset HOOK_MODE || true
 pass=0; fail=0
@@ -52,7 +55,7 @@ test_log_activity_line_shape() {
   hook_json PostToolUse Edit '{"file_path":"/x/a.ts"}' '{"success":true}' | FACTORY_ROLE=breacher bash "$h/log-activity.sh"
   line="$(cat "$(logfile)")"
   t [ "$(printf '%s\n' "$line" | wc -l | tr -d ' ')" -eq 1 ]
-  t [ "$(jq -r '[.event,.session,.role,.tool,.path,.ok]|join("|")' <<<"$line")" = "PostToolUse|s1|breacher|Edit|/x/a.ts|true" ]
+  t [ "$(jq -r '[.event,.session,.role,.tool,.path,.ok]|join("|")' <<<"$line")" = "PostToolUse|s1|breacher|Edit|a.ts|true" ]
   t [ "$(jq -r '.ts|test("^[0-9]{4}-")' <<<"$line")" = "true" ]
 }
 test_log_activity_ok_false_on_error() {
@@ -92,6 +95,63 @@ test_log_activity_fails_open() {
   t [ ! -e "$(logfile)" ]
 }
 
+test_log_activity_ok_false_on_success_false() {
+  reset
+  hook_json PostToolUse Edit '{"file_path":"/a"}' '{"success":false}' | bash "$h/log-activity.sh"
+  t [ "$(jq -r .ok "$(logfile)")" = "false" ]
+}
+test_log_activity_non_string_fields_are_not_copied() {
+  reset
+  printf '{"hook_event_name":{"x":1},"session_id":["a"],"tool_name":{"y":2}}' | bash "$h/log-activity.sh"
+  t [ "$(jq -r '[.event,.session,.tool]|join("|")' "$(logfile)")" = "unknown||" ]
+}
+test_log_activity_role_validated() {
+  reset
+  hook_json PostToolUse Read '{"file_path":"/a"}' '{}' | FACTORY_ROLE='Bad;Role' bash "$h/log-activity.sh"
+  t [ "$(jq -r .role "$(logfile)")" = "unknown" ]
+}
+test_log_activity_shell_text_in_path_is_neutralised() {
+  reset
+  hook_json PostToolUse Edit '{"file_path":"/tmp/$(touch /tmp/pwn-x)`id`/a$b"}' '{}' | bash "$h/log-activity.sh"
+  t [ "$(grep -c -e '\$' -e '`' "$(logfile)" || true)" -eq 0 ]
+}
+test_symlinked_logs_dir_refused() {
+  reset; mkdir -p "$tmp/elsewhere"; ln -s "$tmp/elsewhere" "$tmp/logs"
+  printf '{"hook_event_name":"Stop"}' | bash "$h/log-activity.sh" 2>/dev/null
+  t [ -z "$(find "$tmp/elsewhere" -type f)" ]
+  rm -rf "$tmp/logs" "$tmp/elsewhere"
+}
+test_symlinked_activity_dir_refused() {
+  reset; mkdir -p "$tmp/logs" "$tmp/elsewhere"; ln -s "$tmp/elsewhere" "$tmp/logs/activity"
+  printf '{"hook_event_name":"Stop"}' | bash "$h/log-activity.sh" 2>/dev/null
+  t [ -z "$(find "$tmp/elsewhere" -type f)" ]
+  rm -rf "$tmp/logs" "$tmp/elsewhere"
+}
+test_symlinked_day_file_refused() {
+  reset; mkdir -p "$tmp/logs/activity"; : >"$tmp/target.txt"; ln -s "$tmp/target.txt" "$(logfile)"
+  hook_json PostToolUse Edit '{"file_path":"/tmp/$(id)"}' '{}' | bash "$h/log-activity.sh" 2>"$tmp/err.txt"
+  t [ ! -s "$tmp/target.txt" ]
+  t [ -s "$tmp/err.txt" ]
+  rm -f "$tmp/target.txt" "$tmp/err.txt"
+}
+test_dry_run_would_block_refuses_symlinked_file() {
+  reset; mkdir -p "$tmp/logs/activity"; : >"$tmp/target.txt"; ln -s "$tmp/target.txt" "$(logfile)"
+  t [ "$(code_of lib_hook enforce '{}' dry-run)" -eq 0 ]
+  t [ ! -s "$tmp/target.txt" ]
+  rm -f "$tmp/target.txt"
+}
+test_log_files_are_private() {
+  reset
+  printf '{"hook_event_name":"Stop"}' | bash "$h/log-activity.sh"
+  t [ "$(stat -f %Lp "$(logfile)" 2>/dev/null || stat -c %a "$(logfile)")" = "600" ]
+}
+test_bad_factory_root_writes_nothing() {
+  reset; bad="$(mktemp -d)"
+  printf '{"hook_event_name":"Stop"}' | FACTORY_ROOT="$bad" bash "$h/log-activity.sh"
+  t [ ! -e "$bad/logs" ]
+  rm -rf "$bad"
+}
+
 fake_osascript() {
   rm -rf "${tmp:?}/bin" "${tmp:?}/osa.out"; mkdir -p "$tmp/bin"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/osa.out"\n' "$tmp" >"$tmp/bin/osascript"; chmod +x "$tmp/bin/osascript"
@@ -105,7 +165,10 @@ test_notify_event_type_only() {
 }
 test_notify_noop_without_osascript() {
   rm -rf "${tmp:?}/bin" "${tmp:?}/osa.out"; mkdir -p "$tmp/bin"
-  for c in jq cat bash dirname; do ln -sf "$(command -v "$c")" "$tmp/bin/$c"; done
+  for c in jq cat bash dirname git; do ln -sf "$(command -v "$c")" "$tmp/bin/$c"; done
+  # Without the `command -v osascript` guard the trace would show an osascript call.
+  trace="$(printf '{"hook_event_name":"Notification"}' | PATH="$tmp/bin" /bin/bash -x "$h/notify.sh" 2>&1 >/dev/null || true)"
+  t [ "$(printf '%s\n' "$trace" | grep -c '^+* osascript -e' || true)" -eq 0 ]
   t [ "$(code_of bash -c 'printf "{\"hook_event_name\":\"Notification\"}" | PATH="$1" /bin/bash "$2/notify.sh"' _ "$tmp/bin" "$h")" -eq 0 ]
   t [ ! -e "$tmp/osa.out" ]
 }

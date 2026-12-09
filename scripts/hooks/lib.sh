@@ -10,13 +10,27 @@
 #
 # Hooks run as hook processes, not agent Bash, so the guard does not stop them writing logs/.
 
-HOOK_ROOT="${FACTORY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+HOOK_ROOT="$(cd -P "${FACTORY_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}" 2>/dev/null && pwd -P)" || HOOK_ROOT=""
 HOOK_INPUT=""
 
+# True only when HOOK_ROOT is a git worktree root that contains ops/ (the Factory repo).
+hook_root_ok() {
+  local top
+  [[ -n "$HOOK_ROOT" && -d "$HOOK_ROOT/ops" ]] || return 1
+  top="$(git -C "$HOOK_ROOT" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [[ "$(cd -P "$top" 2>/dev/null && pwd -P)" == "$HOOK_ROOT" ]]
+}
+
+# Never writes through a symlink and never outside $HOOK_ROOT/logs/activity. Refusals log nothing.
 hook_log_line() {
-  local dir="$HOOK_ROOT/logs/activity"
-  mkdir -p "$dir" 2>/dev/null || return 0
-  printf '%s\n' "$1" >>"$dir/$(date -u +%F).jsonl" 2>/dev/null || true
+  hook_root_ok || return 0
+  local dir="$HOOK_ROOT/logs/activity" file
+  file="$dir/$(date -u +%F).jsonl"
+  hook_refuse() { echo "hook: refusing to log (unsafe logs path)" >&2; return 0; }
+  if [[ -L "$HOOK_ROOT/logs" || -L "$dir" || -L "$file" ]]; then hook_refuse; return 0; fi
+  (umask 077; mkdir -p "$dir") 2>/dev/null || return 0
+  if [[ -L "$HOOK_ROOT/logs" || -L "$dir" || "$(cd -P "$dir" 2>/dev/null && pwd -P)" != "$dir" ]]; then hook_refuse; return 0; fi
+  (umask 077; printf '%s\n' "$1" >>"$file") 2>/dev/null || true
 }
 
 hook_block() {
