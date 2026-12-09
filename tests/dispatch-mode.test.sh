@@ -177,8 +177,8 @@ test_auto_bad_description() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c '
 # mi <id> <state> <labels csv> <project> [pr json] -> one route.sh mission with its project.
 mi() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson pr "${5:-null}" \
   '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], blockedBy:[], pr:$pr, project:$p}'; }
-offboard() { mi OPS-1 Todo agent-ok "War Room"; mi OPS-2 "In Review" agent-ok "War Room" '{"ci":"red","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
-  mi OPS-3 "In Review" agent-ok "War Room" '{"ci":"green","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
+offboard() { mi OPS-1 Todo agent-ok "War Room"; mi OPS-2 "In Review" agent-ok "War Room" '{"ci":"red","headAt":"2026-12-08T10:00:00Z","number":2,"headSha":"0123456789abcdef0123456789abcdef01234567","reviews":[]}'
+  mi OPS-3 "In Review" agent-ok "War Room" '{"ci":"green","headAt":"2026-12-08T10:00:00Z","number":3,"headSha":"0123456789abcdef0123456789abcdef01234568","reviews":[]}'
   mi OPS-4 "In Progress" needs-intel "War Room"; mi OPS-5 Todo agent-ok Factory; }
 test_off_repo_no_actions() { for d in "$GUARDED" "$EXPRESS"; do fresh; mode "$d" >/dev/null
   t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[], .blocked[]] | unique')" = '["OPS-5"]' ]; done; }
