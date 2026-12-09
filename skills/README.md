@@ -18,4 +18,5 @@ Frontmatter must be strict YAML (quote any value that contains `: `); CI checks 
 ## Workflow
 - `/new-project`: scaffold a new project under `~/Builder/projects`.
 - `audit-oss`: audit an open-source tool before adopting it (model-invoked).
+- `system-design`: design doc for a new project or major feature; stops for the Commander's approval, never writes code (model-invoked).
 - `update-index`: refresh `~/Builder/projects/INDEX.md` (model-invoked).

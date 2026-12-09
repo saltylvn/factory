@@ -2,7 +2,8 @@
 # Merges Team Alpha, Team Bravo and Sentinel's own check reports into labelled findings for
 # the one signed verdict. Reads a JSON array of {team: alpha|bravo|sentinel, report} on stdin.
 # Reports are data: only lines that START with "PASS" or "FAIL" count; everything else is ignored.
-# Output, one line per FAIL, in report order:  FAIL [cat:<slug>] [<who found it>] <evidence>
+# Output: first every "AC<n> PASS|FAIL|GAP ..." line, untouched; then one line per FAIL, in report
+# order:  FAIL [cat:<slug>] [<who found it>] <evidence>
 #   - the same slug + evidence from several reports is listed once, naming each finder;
 #   - unknown or missing slugs become "other" (slugs from playbook/patterns/review-categories.md);
 #   - evidence is single-line, control characters removed, cut to 300 characters.
@@ -21,6 +22,10 @@ jq -e '
   type == "array" and length > 0
   and all(.[]; type == "object" and (.team | IN("alpha", "bravo", "sentinel")) and (.report | type) == "string")' \
   <<<"$input" >/dev/null 2>&1 || die "input must be a non-empty JSON array of {team: alpha|bravo|sentinel, report}"
+
+# Per-criterion lines ("AC<n> PASS|FAIL|GAP <evidence>", OPS-139) pass through untouched, first,
+# in report order; ac-lines.sh parses them from the posted review. They are not PASS/FAIL checks.
+jq -r '.[] | .report | split("\n")[] | select(test("^AC[1-9][0-9]* (PASS|FAIL|GAP)(\\s|$)"))' <<<"$input"
 
 # shellcheck disable=SC2016
 jq -r --argjson slugs "$slugs" '
