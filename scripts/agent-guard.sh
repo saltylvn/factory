@@ -74,6 +74,24 @@ cwd="$(jq -r '.cwd | strings' <<<"$input")"
 SIG='[[:space:]*_>#`~-]*\[[[:space:]]*sentinel[[:space:]]*\]'
 # Cut to 4096 characters before any pipe: under pipefail a long body would make tr die of SIGPIPE (fail open).
 starts_sentinel() { local b="${1:0:4096}"; b="${b//[$'\n\r\t']/ }"; grep -Eiq "^${SIG}" <<<"$b"; }
+# text_forbidden <text> -> 0 if it names a review mutation, starts a body with [Sentinel] (also after a quote or =),
+# or carries an escape that could spell either (\uXXXX, \x5b, \133).
+text_forbidden() {
+  grep -q 'PullRequestReview' <<<"$1" || grep -Eiq -- "(^|[=@\"'({]|--body[[:space:]]+)${SIG}" <<<"$1" \
+    || grep -Eq '\\([uU][0-9A-Fa-f]{4}|x5[bB]|133)' <<<"$1"
+}
+# file_forbidden <file> <json 0|1> -> 0 if a post body file must be refused. JSON (always for --input, else when it
+# starts with { or [) is checked after jq decodes every string, so \u escapes cannot hide a mutation or a signature;
+# an --input file that does not parse is refused.
+file_forbidden() {
+  local f="$1" h dec
+  h="$(head -c 64 "$f")"
+  if [ "$2" = 1 ] || [[ "$h" =~ ^[[:space:]]*[\{\[] ]]; then
+    if dec="$(jq -r '[.. | strings] | join("\n")' "$f" 2>/dev/null)"; then text_forbidden "$dec"; return; fi
+    [ "$2" = 1 ] && return 0
+  fi
+  text_forbidden "$(cat "$f")"
+}
 # xpath <token> <base> -> resolved path; ~ and $HOME expand, relative joins base; any other $, ` or glob fails.
 xpath() {
   local p="$1"
@@ -137,7 +155,20 @@ case "$tool" in
   *) exit 0 ;;
 esac
 cmd="$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null)" || block "unreadable command"
-cmd="${cmd//$'\\\n'/ }"   # OPS-165: join backslash-newline continuations so every rule sees one line
+# OPS-165: join backslash-newline continuations as bash does (no space; an escaped \\ before the newline is not one),
+# so every rule sees one line. Inside a heredoc body bash keeps them as text and the guard cannot be sure where the
+# heredoc ends, so a command with both a heredoc and a continuation is blocked for every role.
+cont_re='(^|[^\\])(\\\\)*\\$'
+if grep -Eq -- "$cont_re" <<<"$cmd"; then
+  if grep -Eq '(^|[^<])<<([^<]|$)' <<<"$cmd"; then block "heredoc with a backslash-newline continuation"; fi
+  joined=""; carry=""
+  while IFS= read -r l || [ -n "$l" ]; do
+    l="$carry$l"; carry=""
+    if [[ "$l" =~ $cont_re ]]; then carry="${l%\\}"; continue; fi
+    joined+="$l"$'\n'
+  done <<<"$cmd"
+  joined+="$carry"; cmd="${joined%$'\n'}"
+fi
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
 git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
@@ -196,9 +227,12 @@ done
 if [ "$role" != "sentinel" ]; then
   for r in "${CMDW}gh(${S}[^;&|]*)?${S}pr(${S}[^;&|]*)?${S}review(${S}|$)" "pulls/[^[:space:]/]+/reviews" "PullRequestReview" \
            "(api|uploads)\\.github\\.com" "${CMDW}gh(${S}[^;&|]*)?${S}auth(${S}|$)" "issues/comments/[0-9]" "--(edit|delete)-last" \
-           "(^|[=@\"'({]|--body${S}+|-b${S}+)${SIG}" '\\(x5[bB]|133|u005[bB]|U0000005[bB])'; do
+           "(^|[=@\"'({]|--body${S}+|-b${S}+)${SIG}" '\\(x5[bB]|133|u005[bB]|U0000005[bB])' \
+           "-[[:alnum:]]*b(=|${S}*)${SIG}"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]
     if both "$r"; then block "only Sentinel reviews or signs [Sentinel]: $(head -c 80 <<<"$cmd")"; fi
   done
+  # Round 2: ANSI-C or locale quoting ($'\x72eview', $"...") can spell any word the rules look for; never decoded here.
+  if grep -q "\\\$['\"]" <<<"$cmd"; then block "\$'...' or \$\"...\" quoting: $(head -c 80 <<<"$cmd")"; fi
   # A post must be one plain command whose body is inline, a heredoc, or a readable file the guard can check.
   if grep -Eq "${CMDW}gh(${S}[^;&|]*)?${S}(pr|issue)${S}+comment(${S}|$)" <<<"$ncmd" \
      || { grep -Eq "${CMDW}gh(${S}[^;&|]*)?${S}api(${S}|$)" <<<"$ncmd" \
@@ -215,6 +249,8 @@ if [ "$role" != "sentinel" ]; then
       head1="$line1"; [ -z "$rest" ] || block "post: multi-line command"
     fi
     if grep -q '[;&|<>$`]' <<<"$head1"; then block "post must be one plain command: $(head -c 80 <<<"$cmd")"; fi
+    # Round 2: a \uXXXX escape in a post (inline or heredoc JSON/GraphQL) can spell a mutation or [Sentinel].
+    if grep -Eq '\\[uU][0-9A-Fa-f]{4}' <<<"$cmd"; then block "post with a \\u escape"; fi
     while IFS= read -r m; do
       [ -n "$m" ] || continue
       v="$(sed -E 's/^[[:space:]]*(--body-file|--input)(=|[[:space:]]+)//; s/^[[:space:]]*(-[[:alnum:]]*F|--field)(=|[[:space:]]*)//; s/^=@//' <<<"$m" | tr -d "\"'")"
@@ -225,6 +261,8 @@ if [ "$role" != "sentinel" ]; then
       [ -f "$bf" ] && [ -r "$bf" ] || block "post: unreadable body file $(head -c 80 <<<"$v")"
       bcontent="$(head -c 4096 "$bf")"
       if starts_sentinel "$bcontent" || grep -q 'PullRequestReview' "$bf"; then block "post: body file signed [Sentinel] or a review mutation"; fi
+      isjson=0; [[ "$m" == *--input* ]] && isjson=1
+      if file_forbidden "$bf" "$isjson"; then block "post: body file signed [Sentinel], a review mutation, an escape or bad JSON"; fi
     done < <(grep -oE -- "(--body-file|--input|--field)(=|${S}+)[^[:space:]]+|(^|${S})-[[:alnum:]]*F${S}*[^[:space:]]+|=@[^[:space:]]+" <<<"$head1" || true)
   fi
 fi
