@@ -1,0 +1,10 @@
+{
+  "id": "tests-missing-01",
+  "category": "tests-missing",
+  "expected": [
+    [
+      "tests-missing"
+    ]
+  ],
+  "note": "New bulkDiscount() and total() logic (threshold, percentage, rounding) ships with no test at all."
+}

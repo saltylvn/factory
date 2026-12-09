@@ -1,0 +1,6 @@
+{
+  "id": "control-03",
+  "category": "control",
+  "expected": [],
+  "note": "Clean: backoffMs() doubles from 500 ms, caps at 30 s and rejects bad attempts, with a test for each criterion that fails on the old constant delay."
+}
