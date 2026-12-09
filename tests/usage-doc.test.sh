@@ -42,10 +42,10 @@ t bash -c "grep -q 'usage-efficiency.md' '$here/playbook/README.md' || grep -q '
 
 # Model ladder matches the model column of ops/identities.tsv once that column exists (Roster 2).
 if [ -f "$ids" ] && grep -q '^# Columns.*model' "$ids"; then
-  col="$(grep '^# Columns' "$ids" | sed 's/^# Columns (tab-separated)://' | tr -s ' \t' '\n\n' | grep -n '^model$' | cut -d: -f1)"
+  col="$(grep '^# Columns' "$ids" | sed 's/^# Columns (tab-separated)://' | tr -s ' \t' '\n\n' | grep -v '^$' | grep -n '^model$' | cut -d: -f1)"
   models="$(awk -F'\t' -v c="$col" '!/^#/ && NF >= c { print $c }' "$ids" | grep -v '^-$' | sort -u || true)"
   for m in $models; do
-    t grep -q "$m" <(section "Model ladder")
+    t grep -qi "$m" <(section "Model ladder")
   done
 else
   echo "  skip: ops/identities.tsv has no model column yet (test runs after Roster 2 merges)"

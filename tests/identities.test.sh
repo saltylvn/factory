@@ -3,7 +3,7 @@
 # Fake keys, stub curl/openssl, throwaway factory root: no network, no real secrets.
 set -euo pipefail
 unset BASH_ENV ENV; export -n PS4 2>/dev/null || true
-here="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && pwd)"; export here
 export FACTORY_TESTING=1   # the token scripts honour FACTORY_* overrides only under this flag (OPS-241)
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
@@ -25,10 +25,11 @@ root="$tmp/root"; mkdir -p "$root/ops"; export FACTORY_ROOT="$root"
 idf="$root/ops/identities.tsv"; id="$here/scripts/identity.sh"
 rows() { # [role=value...] : good registry; "role=row" replaces a role's row, "drop=role" removes it
   local r line
-  for r in commander breacher sentinel merger overwatch planner recon; do
+  for r in commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch; do
     line="$r${TAB}-${TAB}-${TAB}-${TAB}-"
     for o in "$@"; do [[ "$o" == "$r="* ]] && line="$r${TAB}${o#*=}"; [[ "$o" == "drop=$r" ]] && line=""; done
-    [ -z "$line" ] || printf '%s\n' "$line"
+    # the OPS-196 columns (6-15) come from the shipped registry, so a row differs only in the OPS-176 columns under test
+    [ -z "$line" ] || printf '%s\t%s\n' "$line" "$(awk -F'\t' -v r="$r" '$1 == r && !/^#/ { for (i = 6; i <= 15; i++) printf "%s%s", (i > 6 ? "\t" : ""), $i }' "$here/ops/identities.tsv")"
   done
 }
 { echo "# header"; rows "sentinel=sentinel-bot${TAB}111${TAB}222${TAB}lin-abc" "commander=tyler${TAB}5${TAB}-${TAB}-"; } > "$idf"

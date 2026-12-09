@@ -131,18 +131,19 @@ t [ "$mrc" -eq 0 ]; t grep -q 'oauth/revoke' "$STUBLOG.argv"; t bash -c '! grep 
 # ---- OPS-241: identity.sh rejections
 export FACTORY_TESTING=1 FACTORY_ROOT="$tmp/reg"; mkdir -p "$FACTORY_ROOT/ops"; idf="$FACTORY_ROOT/ops/identities.tsv"; id="$here/scripts/identity.sh"
 code_of() { set +e; "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
-rows() { local r; for r in commander breacher sentinel merger overwatch planner recon; do printf '%s\t-\t-\t-\t-\n' "$r"; done; }
+tl() { awk -F'\t' -v r="$1" '$1 == r && !/^#/ { for (i = 6; i <= 15; i++) printf "%s%s", (i > 6 ? "\t" : ""), $i }' "$here/ops/identities.tsv"; }   # the OPS-196 columns of a role
+rows() { local r; for r in commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch; do printf '%s\t-\t-\t-\t-\t%s\n' "$r" "$(tl "$r")"; done; }
 bad3() { t [ "$(code_of bash "$id" validate)" -eq 3 ]; t [ "$(code_of bash "$id" role-of github 111)" -eq 3 ]; }
-{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t-\n'; } > "$idf"; t [ "$(code_of bash "$id" validate)" -eq 0 ]   # control
-{ rows | grep -v '^recon'; printf 'recon\xc2\xa0\t-\t-\t-\t-\n'; } > "$idf"; bad3                            # NBSP in the role
-{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\xc2\xa0\t-\n'; } > "$idf"; bad3                            # NBSP inside a field
-{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t-\000junk\n'; } > "$idf"; bad3                            # NUL hides the rest of a row
+{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t-\t%s\n' "$(tl recon)"; } > "$idf"; t [ "$(code_of bash "$id" validate)" -eq 0 ]   # control
+{ rows | grep -v '^recon'; printf 'recon\xc2\xa0\t-\t-\t-\t-\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NBSP in the role
+{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\xc2\xa0\t-\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NBSP inside a field
+{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t-\000junk\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NUL hides the rest of a row
 { printf '\xef\xbb\xbf# header\n'; rows; } > "$idf"; bad3                                                    # BOM before the header
 { printf '\xef\xbb\xbf'; rows; } > "$idf"; bad3                                                              # BOM before the first role
-{ rows | grep -v '^sentinel'; printf 'Sentinel\t-\t-\t-\t-\n'; } > "$idf"; bad3                              # mixed-case role
-{ rows | grep -v '^sentinel'; printf 'SENTINEL\t-\t-\t-\t-\n'; } > "$idf"; bad3
+{ rows | grep -v '^sentinel'; printf 'Sentinel\t-\t-\t-\t-\t%s\n' "$(tl sentinel)"; } > "$idf"; bad3                              # mixed-case role
+{ rows | grep -v '^sentinel'; printf 'SENTINEL\t-\t-\t-\t-\t%s\n' "$(tl sentinel)"; } > "$idf"; bad3
 # a login equal to another role's user id is rejected at validate (role-of github would be ambiguous)
-{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\t-\t111\t-\t-\nrecon\t111\t-\t-\t-\n'; } > "$idf"; bad3
-{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\tbot-a\t111\t-\t-\nrecon\tbot-b\t222\t-\t-\n'; } > "$idf"
+{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\t-\t111\t-\t-\t%s\nrecon\t111\t-\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"; bad3
+{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\tbot-a\t111\t-\t-\t%s\nrecon\tbot-b\t222\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"
 t [ "$(code_of bash "$id" validate)" -eq 0 ]; t [ "$(bash "$id" role-of github 111)" = planner ]                # control: distinct ids stay fine
 echo "identities-trust: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
