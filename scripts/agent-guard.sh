@@ -385,7 +385,7 @@ if [ "$gunsafe" = 1 ]; then plain_read || block "main checkout git hooks or .git
 # another config file. A worktree shares the main checkout's .git/config. --get, get, --list and -l are reads.
 GKEY="core\\.(hookspath|fsmonitor|sshcommand)|include\\.path|includeif\\.|init\\.templatedir"
 # git init / clone with a template folder copies hook files into the repo's hook folder (a re-init of the main repo).
-if grep -Eiq -- "GIT_TEMPLATE_DIR|${CMDW}git(${S}[^;&|]*)?${S}(init|clone)(${S}[^;&|]*)?${S}--template" <<<"$ncmd"; then block "git init/clone with a template folder"; fi
+if grep -Eiq -- "GIT_TEMPLATE_DIR|${CMDW}git(${S}[^;&|]*)?${S}(init|clone)(${S}[^;&|]*)?${S}--t" <<<"$ncmd"; then block "git init/clone with a --t* option (--template or an abbreviation)"; fi
 if grep -Eiq -- "${CMDW}git(${S}[^;&|]*)?${S}-c${S}*(${GKEY})" <<<"$ncmd"; then block "git -c with a hook-running key"; fi
 while IFS= read -r m; do
   [ -n "$m" ] || continue
@@ -441,16 +441,21 @@ route_targets() {
   [ "$n" = ditto ] && rec=1
   # A word starting with # is a shell comment: drop it and what follows, and treat every operand before it as a
   # possible destination (strict), since the last operand is no longer a destination the guard can tell.
-  local args=() strict=0 k c rest val
+  local args=() strict="${RT_STRICT:-0}" k c rest val
   for a in "$@"; do [[ "$a" == "#"* ]] && { strict=1; break; }; args+=("$a"); done
   for a in "${args[@]+"${args[@]}"}"; do
     if [ -n "$nxt" ]; then case "$nxt" in t) tdir="$a" ;; d) dirs+=("$a") ;; o) ops+=("$a") ;; esac; nxt=""; continue; fi
     case "$n" in
       cp|gcp|ditto|rsync)
+        # rsync accepts options after operands: one there means the last operand may not be the destination (strict).
+        if [ "$n" = rsync ] && [[ "$a" == -* ]] && [ "${#ops[@]}" -gt 0 ]; then strict=1; fi
         case "$a" in --recursive|--archive) rec=1 ;; --target-directory=*) tdir="${a#*=}" ;; --target-directory) nxt=t ;;
           -t) [[ "$n" == *cp ]] && nxt=t ;; -t?*) if [[ "$n" == *cp ]]; then tdir="${a#-t}"; else rec=1; fi ;;
           --exclude|--include|--filter|--exclude-from|--include-from|--files-from|--rsh|--log-file|--temp-dir|--partial-dir|--backup-dir|--compare-dest|--copy-dest|--link-dest|--chmod|--chown|--max-size|--min-size|--bwlimit|--timeout|--port|--rsync-path|--suffix|--block-size|--usermap|--groupmap|--out-format|--info|--debug|--address|--sockopts|--password-file|--read-batch|--write-batch|--only-write-batch|--max-delete|--modify-window|--checksum-choice|--compress-level|--skip-compress|--iconv|--protocol|--stop-after|--stop-at|--outbuf|--config|--remote-option) [ "$n" = rsync ] && nxt=skip ;;
-          --*) ;;
+          --*) # rsync: a long option the guard does not know (an abbreviation like --exc or --rec) is strict and recursive
+            if [ "$n" = rsync ] && [[ "$a" != *=* ]]; then case "$a" in
+              --verbose|--delete|--dry-run|--progress|--compress|--times|--perms|--links|--update|--checksum|--stats|--human-readable|--itemize-changes|--partial|--inplace|--whole-file|--ignore-existing|--size-only|--prune-empty-dirs|--mkpath|--quiet|--no-*|--delete-*|--force|--copy-links|--hard-links|--owner|--group|--devices|--specials|--relative|--existing|--dirs|--one-file-system|--super|--xattrs|--acls|--executability|--sparse) ;;
+              *) strict=1; rec=1 ;; esac; fi ;;
           -*) # a short cluster: -rt (cp: t takes the next word as DIR), -ae ssh (rsync: e, f, T, B, M take a value)
             rest="${a#-}"
             for ((k=0; k<${#rest}; k++)); do
@@ -526,17 +531,21 @@ route_targets() {
 }
 segs="${ncode//&&/$'\n'}"; segs="${segs//||/$'\n'}"; segs="${segs//;/$'\n'}"; segs="${segs//|/$'\n'}"; segs="${segs//&/$'\n'}"
 segs="${segs//(/$'\n'}"; segs="${segs//)/$'\n'}"; segs="${segs//\`/$'\n'}"
-dir="$cwd"; set -f
+dir="$cwd"; chain=0; gbad=0; set -f
+# gin: 0 when the tracked directory is a main checkout's .git folder or inside .git/hooks, or when a cd/pushd/popd
+# left it unknown (cd -P, cd --, cd -, popd, a variable): unknown counts as inside (fail closed).
+gin() { { [ "$chain" = 1 ] && [ -z "$dir" ]; } || { [ -n "$dir" ] && { is_git_internal "$dir/config" || is_git_internal "$dir/x"; }; }; }
 while IFS= read -r seg; do
   read -ra w <<<"$seg"; [ "${#w[@]}" -gt 0 ] || continue
   if [[ "${w[0]}" == cd || "${w[0]}" == pushd ]]; then
-    a="${w[1]:-}"
+    a="${w[1]:-}"; chain=1
     if [ -z "$a" ]; then dir="$HOME"; elif [[ "$a" == -* ]]; then dir=""; else dir="$(xpath "$a" "$dir")" || dir=""; fi
+    gin && gbad=1
     continue
   fi
-  if grep -Eq "${CMDW}(cd|pushd|popd)(${S}|$)" <<<"$seg"; then dir=""; fi
-  # cwd (after any chain of cd) is a main checkout's .git folder or inside .git/hooks: a relative write lands there.
-  if [ -n "$dir" ] && { is_git_internal "$dir/config" || is_git_internal "$dir/x"; }; then plain_read || { set +f; block "write from inside a main checkout's .git or .git/hooks folder"; }; fi
+  if grep -Eq "${CMDW}(cd|pushd|popd)(${S}|$)" <<<"$seg"; then dir=""; chain=1; fi
+  # A later non-read command runs from that directory, so a relative write lands inside it.
+  if gin; then gbad=1; plain_read || { set +f; block "write from inside a main checkout's .git or .git/hooks folder, or after a cd the guard cannot follow"; }; fi
   # Skip assignments and wrappers (sudo, env, timeout 5, sh -c, ...) to reach the command word.
   i=0; wrapped=0
   while [ "$i" -lt "${#w[@]}" ]; do
@@ -551,13 +560,23 @@ while IFS= read -r seg; do
   [ "$i" -lt "${#w[@]}" ] || continue
   # A command word that is not a known data-only command may be a launcher (caffeinate, arch, env -u VAR ...):
   # check every later word that names a route command too (fail closed).
-  case "${w[$i]##*/}" in echo|printf|grep|egrep|fgrep|rg|cat|head|tail|wc|ls|git|gh|jq|sed|awk|npm|pnpm|yarn|which|type) jend="$i" ;; *) jend=$((${#w[@]}-1)) ;; esac
+  # git, npm, pnpm and yarn are data-only unless a word can make them run a command (rebase --exec/-x, bisect run,
+  # submodule foreach, -c, exec, dlx, run): then the rest is scanned like a launcher's.
+  jend=$((${#w[@]}-1)); rts=0
+  case "${w[$i]##*/}" in
+    echo|printf|grep|egrep|fgrep|rg|cat|head|tail|wc|ls|gh|jq|sed|awk|which|type) jend="$i" ;;
+    git|npm|pnpm|yarn) rts=1; jend="$i"; for ((j=i+1; j<${#w[@]}; j++)); do
+      case "${w[$j]}" in exec|-x|--exec*|run|run-script|foreach|dlx|-c) jend=$((${#w[@]}-1)); break ;; esac; done ;;
+  esac
   for ((j=i; j<=jend; j++)); do
     while IFS= read -r tg; do
       [ -n "$tg" ] || continue
       if hits_main "$tg" "$dir"; then set +f; block "whole-folder or archive write into the main checkout: $(head -c 80 <<<"$seg")"; fi
-    done < <(route_targets "${w[$j]##*/}" "${w[@]:j+1}")
+    done < <(RT_STRICT=$rts; [ "$j" -gt "$i" ] || RT_STRICT=0; export RT_STRICT; route_targets "${w[$j]##*[=!/]}" "${w[@]:j+1}")
   done
 done <<<"$segs"
 set +f
+# A segment that is only a redirect has no words, so the loop never sees it: once the chain was inside (or lost
+# track of) the directory, any redirect in the command blocks.
+if [ "$gbad" = 1 ] && [[ "$code" == *">"* ]]; then plain_read || block "redirect after a cd into a main checkout's .git folder, or one the guard cannot follow"; fi
 exit 0

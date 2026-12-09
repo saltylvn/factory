@@ -587,7 +587,7 @@ test_round1_comment_and_rsync_trailing() {
     x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ -e ssh" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ --exclude .git" "$wt"
     x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ --exclude=.git -f x" "$wt"
   done
-  for r in $ROLES; do x_allowed "$r" "rsync -a ~/Builder/skills/ /tmp/out/ --exclude .git" "$wt"; done
+  for r in $ROLES; do x_allowed "$r" "rsync -a --exclude .git ~/Builder/skills/ /tmp/out/" "$wt"; done
 }
 test_round1_brace_and_launchers() {
   for r in sentinel $NS; do
@@ -677,6 +677,44 @@ test_sentinel_exemption_only_for_plain_post() {
     x_blocked sentinel "$(printf "%s <<'MSG' <<'B'\nx\nMSG\n%s\nB" "$h" "$pl")" "$wt"
   done
   x_allowed sentinel "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] x gh api, git commit\nMSG")" "$wt"
+}
+# OPS-193 round 2: fail-closed shapes found in review.
+test_round2_unresolvable_cd() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cd -P ~/Builder; cd .git; : > config" "$wt"; x_blocked "$r" "cd -P ~/Builder/.git && echo x > config" "$wt"
+    x_blocked "$r" "cd ~/Builder; cd .git; cd -- hooks; echo x > pre-commit" "$wt"; x_blocked "$r" "cd ~/Builder/.git; cd -; > config" "$wt"
+    x_blocked "$r" "pushd ~/Builder/.git; popd; popd; echo x > config" "$wt"; x_blocked "$r" "cd \$X && echo x > pre-commit" "$wt"
+    x_blocked "$r" "cd ~/Builder/.git && > config" "$wt"; x_blocked "$r" "cd -P \$X; cp /tmp/c config" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "cd $wt && echo x > y" "$main"; x_allowed "$r" "cd -P $wt" "$main"; done
+}
+test_round2_git_template_abbreviations() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git init --t=/tmp/t ~/Builder" "$wt"; x_blocked "$r" "git init --te /tmp/t" "$main"
+    x_blocked "$r" "git init --templ=/tmp/t" "$main"; x_blocked "$r" "git clone --tem /tmp/t a b" "$wt"
+    x_blocked "$r" "git -C ~/Builder init --temp=/tmp/t" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "git init --bare /tmp/newrepo" "$wt"; done
+}
+test_round2_rsync_options_after_operands() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ -v" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder --exc .git" "$wt"
+    x_blocked "$r" "rsync -a --exc .git /tmp/src/ ~/Builder/" "$wt"; x_blocked "$r" "rsync --rec /tmp/src/ ~/Builder/" "$wt"
+    x_blocked "$r" "rsync --arch /tmp/src/ ~/Builder/ --blah" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "rsync -av --delete /tmp/src/ ~/Builder/_worktrees/repo/br/" "$main"; done
+}
+test_round2_command_runners() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git rebase -x 'cp -r /tmp/src ~/Builder' HEAD~1" "$wt"; x_blocked "$r" "git rebase --exec 'cp -r /tmp/src ~/Builder' main" "$wt"
+    x_blocked "$r" "git bisect run cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "git submodule foreach cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "git -c alias.x='!cp -r /tmp/src ~/Builder' x" "$wt"; x_blocked "$r" "npm exec -- cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "pnpm exec cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "npx cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "yarn dlx cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "npm run x -- cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "yarn exec rsync -a /tmp/src/ ~/Builder/" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "npm run build" "$wt"; x_allowed "$r" "git log --oneline" "$wt"; done
+  x_allowed breacher "npm install zod" "$wt"
 }
 
 for f in $(declare -F | awk -v o="${ONLY:-}" '$3 ~ "^test_" o {print $3}'); do "$f"; done   # ONLY=round1 runs a subset
