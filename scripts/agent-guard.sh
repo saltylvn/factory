@@ -260,7 +260,8 @@ if [ "$role" != "sentinel" ]; then
      || { grep -Eq "${CMDW}gh(${S}[^;&|]*)?${S}api(${S}|$)" <<<"$ncmd" \
           && grep -Eq -- "(^|${S})(-[[:alnum:]]*[fFX]|--(field|raw-field|input|method)([=[:space:]]|$))" <<<"$ncmd"; }; then
     line1="${cmd%%$'\n'*}"; rest=""; [[ "$cmd" == *$'\n'* ]] && rest="${cmd#*$'\n'}"
-    hd_re="<<-?[[:space:]]*([\"']?)([A-Za-z_][A-Za-z0-9_]*)[\"']?"; heredoc=0
+    # OPS-242: the operator must be the last token of line 1, after whitespace, with nothing after the delimiter.
+    hd_re="${S}<<-?${S}*([\"']?)([A-Za-z_][A-Za-z0-9_]*)[\"']?${S}*\$"; heredoc=0
     if [[ "$line1" =~ $hd_re ]]; then
       heredoc=1; delim="${BASH_REMATCH[2]}"; quoted="${BASH_REMATCH[1]}"; head1="${line1/"${BASH_REMATCH[0]}"/ }"
       last="${rest##*$'\n'}"; [ "$(sed $'s/^\t*//' <<<"$last")" = "$delim" ] || block "post: the heredoc must end the command"
@@ -270,6 +271,11 @@ if [ "$role" != "sentinel" ]; then
     else
       head1="$line1"; [ -z "$rest" ] || block "post: multi-line command"
     fi
+    # OPS-242: a # or backslash hides or splits the operator from bash; an odd quote count means the operator sits inside quotes.
+    if grep -q '[#\\]' <<<"$head1"; then block "post: # or backslash on line 1"; fi
+    for q in "'" '"'; do
+      qs="${head1//[^$q]/}"; [ $(( ${#qs} % 2 )) -eq 0 ] || block "post: unbalanced quote on line 1"
+    done
     if grep -q '[;&|<>$`]' <<<"$head1"; then block "post must be one plain command: $(head -c 80 <<<"$cmd")"; fi
     # Round 2: a \uXXXX escape in a post (inline or heredoc JSON/GraphQL) can spell a mutation or [Sentinel].
     if grep -Eq '\\[uU][0-9A-Fa-f]{4}' <<<"$cmd"; then block "post with a \\u escape"; fi

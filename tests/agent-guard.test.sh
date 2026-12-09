@@ -463,5 +463,24 @@ test_sentinel_team_merge_one_line_allowed() {
   x_allowed sentinel "$(printf "%s\nAlpha: PASS all\nALPHA\nBravo: FAIL x\nBRAVO\nOwn: PASS y\nOWN" "$c")" "$wt"
 }
 
+# OPS-242: a heredoc operator that bash does not see (comment, quotes, backslash) must not let line 2 run unread.
+test_fake_heredoc_operator_post_blocked() {
+  local p="gh api graphql -F query=@$fh/add.graphql" bsl="$bs" h="gh pr comment 8 --body-file -"
+  for r in $NS; do
+    x_blocked "$r" "$(printf "%s #<<EOF\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s \"<<EOF\"\n%s\nEOF" "$h" "$p")" "$wt"
+    x_blocked "$r" "$(printf "%s '<<EOF'\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s %s<<EOF\n%s\nEOF" "$h" "$bsl" "$p")" "$wt"
+    x_blocked "$r" "$(printf "%s#<<EOF\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s <<EOF # x\nhi\nEOF" "$h")" "$wt"
+    x_blocked "$r" "$(printf "%s <<EOF extra\nhi\nEOF" "$h")" "$wt"; x_blocked "$r" "$(printf "%s <<'EOF' \"\nhi\nEOF" "$h")" "$wt"
+  done
+}
+test_real_heredoc_operator_post_allowed() {
+  local h="gh pr comment 8 --body-file -"
+  for r in breacher; do
+    x_allowed "$r" "$(printf "%s <<'EOF'\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<\"EOF\"\nhi\nEOF" "$h")" "$wt"
+    x_allowed "$r" "$(printf "%s <<EOF\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<-EOF\n\thi\n\tEOF" "$h")" "$wt"
+  done
+  x_allowed sentinel "$(printf "%s #<<EOF\nhi\nEOF" "$h")" "$wt"
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
