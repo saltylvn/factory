@@ -30,7 +30,7 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 Before proposing any new library, service or tool: check `~/Builder/toolbox/registry.md`, then current docs (Context7). New tools become a `human` ticket to audit (`/audit-oss`), never an assumption. Budget is $0: free tiers only.
 
 ## Step 4: design doc
-Create a Linear **document** on the project titled `Design doc: <idea>` with:
+Create a Linear **document** on the project titled `Design doc: <idea>` with the steps below. `save_document` is for design docs only: Never edit the "Factory settings" doc (or any document you did not create in this run); changing the mode or a repo's setting is the Commander's, from War Room Setup (OPS-170).
 1. **Objective**: one sentence on the outcome.
 2. **Situation**: what exists today (files, services), from Step 2.
 3. **Concept**: the approach, named pattern if any; 1–2 alternatives with the trade-off in a line.

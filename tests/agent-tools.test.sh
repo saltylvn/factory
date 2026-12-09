@@ -64,5 +64,52 @@ test_no_unneeded_write_tool() {
   done
 }
 
+# OPS-170: a Linear document-write tool can edit the "Factory settings" doc (mode and per-repo settings), and an
+# allowlist cannot scope it to one doc. Only DOC_WRITERS may hold one; every other Linear-writing skill disallows it.
+DOC_WRITERS="planner"
+DOC_WRITE='(save|create|update|delete)_document|document(Create|Update|Delete)'
+SAVE_DOC='mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document'
+# doc_write_violations <root>: one line per agent or skill that grants a document-write tool it may not have.
+doc_write_violations() {
+  local r="$1" f name
+  for f in "$r"/agents/*.md; do
+    name="$(basename "$f" .md)"; grep -qxF "$name" < <(tr ' ' '\n' <<<"$DOC_WRITERS") && continue
+    sed -n '/^---$/,/^---$/p' "$f" | grep -E '^tools:' | grep -qE "$DOC_WRITE" && echo "agent $name grants a document-write tool"
+  done
+  for f in "$r"/skills/*/SKILL.md; do
+    name="$(basename "$(dirname "$f")")"
+    sed -n '/^---$/,/^---$/p' "$f" | grep -E '^allowed-tools:' | grep -qE "$DOC_WRITE" && echo "skill $name allows a document-write tool"
+    # Inline skills run with the session's tools: Linear-writing ones other than /plan must disallow save_document.
+    [ "$name" = plan ] && continue
+    if sed -n '/^---$/,/^---$/p' "$f" | grep -qE '^  linear: write'; then
+      sed -n '/^---$/,/^---$/p' "$f" | grep -E '^disallowed-tools:' | grep -qF "$SAVE_DOC" || echo "skill $name does not disallow save_document"
+    fi
+  done
+  true
+}
+
+test_only_doc_writers_hold_document_tools() {
+  local v; v="$(doc_write_violations "$here")"
+  [ -z "$v" ] && t true || { echo "$v" | sed 's/^/  /'; t false; }
+}
+
+test_doc_write_lint_fires() {
+  # The lint must catch each violation it exists for (fails without the rule).
+  local r; r="$(mktemp -d)"; mkdir -p "$r/agents" "$r/skills/x" "$r/skills/y" "$r/skills/plan"
+  printf -- '---\nname: recon\ntools: Read, %s\n---\n' "$SAVE_DOC" > "$r/agents/recon.md"
+  printf -- '---\nname: planner\ntools: Read, %s\n---\n' "$SAVE_DOC" > "$r/agents/planner.md"
+  printf -- '---\nname: x\nallowed-tools: mcp__linear__update_document\nmetadata:\n  linear: write\ndisallowed-tools: %s\n---\n' "$SAVE_DOC" > "$r/skills/x/SKILL.md"
+  printf -- '---\nname: y\ndisallowed-tools: Write\nmetadata:\n  linear: write\n---\n' > "$r/skills/y/SKILL.md"
+  printf -- '---\nname: plan\nmetadata:\n  linear: write\n---\n' > "$r/skills/plan/SKILL.md"
+  t [ "$(doc_write_violations "$r" | sort | tr '\n' '|')" = "agent recon grants a document-write tool|skill x allows a document-write tool|skill y does not disallow save_document|" ]
+  rm -rf "$r"
+}
+
+test_planner_text_forbids_settings_doc() {
+  for f in "$here/skills/plan/SKILL.md" "$here/agents/planner.md"; do
+    t grep -qE 'Never (create, )?edit[^.]*"Factory settings"' "$f"
+  done
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "agent-tools: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

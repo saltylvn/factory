@@ -3,7 +3,7 @@ name: approve
 description: The Commander's approval. Moves approved tickets from Backlog to Todo and leaves an audit comment on each. Use only when the Commander runs /approve OPS-N [OPS-M ...] or /approve all.
 argument-hint: "OPS-N [OPS-M ...] | all"
 disable-model-invocation: true
-disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*)
+disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write
