@@ -18,6 +18,14 @@ test_empty_log() { fresh a; : > "$L"; t [ "$(m summary)" = "metrics: no actions 
 test_missing_log() { fresh b; t [ "$(m summary 3)" = "metrics: no actions in the last 3 days" ]; }
 test_empty_runs_only() { fresh c; line "$D" 0 -; printf '%s\tevent=cap-reached\n' "$D" >> "$L"; t [ "$(m summary)" = "metrics: no actions in the last 7 days" ]; }
 
+# merge-gate.sh (OPS-88) appends "[Overwatch] Auto-merged <owner/repo>#<n>": skipped, never an action.
+test_auto_merged_line_skipped() { fresh am; line "$D" 1 'OPS-1:breacher:build:ok'; printf '%s\t[Overwatch] Auto-merged saltylvn/factory#51\n' "$D" >> "$L"
+  t [ "$(code summary)" -eq 0 ]
+  t [ "$(m summary | sed -n 2p)" = "$(printf 'breacher\tbuild\t1\t1\t0\t-\t-\t-\t-\t-')" ]; }
+test_auto_merged_malformed_fails_closed() { local bad
+  for bad in '[Overwatch] Auto-merged factory#51' '[Overwatch] Auto-merged saltylvn/factory#51 extra' '[Overwatch] Auto-merged saltylvn/factory#x'; do
+    fresh an; printf '%s\t%s\n' "$D" "$bad" > "$L"; t [ "$(code summary)" -eq 2 ]; done; }
+
 test_old_lines_counted_without_metrics() { fresh d; line "$D" 2 'OPS-1:breacher:build:ok,OPS-2:breacher:build:failed'
   t [ "$(m summary)" = "$(printf 'agent\taction\tcount\tok\tfailed\tdur_median\tdur_max\ttok_total\tfix_mean\tround_mean\nbreacher\tbuild\t2\t1\t1\t-\t-\t-\t-\t-')" ]; }
 

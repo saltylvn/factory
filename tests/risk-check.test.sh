@@ -70,6 +70,7 @@ test_safety_folders_covered() {
   done
 }
 test_rails_skill()        { pr 1 0 skills/recon/SKILL.md; run; risky "matches skills/*/SKILL.md"; }
+test_rails_dispatch_env()  { pr 1 0 ops/dispatch.env; run; risky "ops/dispatch.env matches ops/dispatch.env"; }
 test_rails_registry()     { pr 1 0 toolbox/registry.md; run; risky "toolbox/registry.md matches toolbox/registry.md"; }
 test_rails_claude_md()    { pr 1 0 projects/x/CLAUDE.md; run; risky "matches CLAUDE.md"; }
 test_ci_workflow()        { pr 1 0 .github/workflows/ci.yml; run; risky "matches .github/*"; }

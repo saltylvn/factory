@@ -76,9 +76,9 @@ Verdict is `approve` only if every line passes; otherwise `changes`. Style nits 
    Every FAIL line and every numbered fix starts with its `[cat:<slug>]` tag from Step 4, then who found it (e.g. `1. [cat:tests-missing] [Team Bravo] add a failing test for parse()`); unknown → `[cat:other]`. `skills/sentinel/scripts/findings.sh` counts these tags across PRs.
    Use `--comment`: every agent posts as the Commander's account, and GitHub refuses `--approve` and `--request-changes` on your own PR. The round line is the verdict.
 2. **Linear**, a comment on the ticket: `[Sentinel] Round <r>/3 · <verdict>. <PR url>` plus a 3-line summary. Then by action:
-   - `approve`: move to **Needs Commander**: `Needs Commander: merge <PR url>` with options 1. merge (recommended) 2. hold.
+   - `approve`: move to **Needs Commander**: `Needs Commander: merge <PR url>` with options 1. merge (recommended) 2. hold, and last line `Suggested reason: deliberate-approval`.
    - `changes`: keep **In Review** and **replace** the Agent label with **Breacher** (pass the full label list) so Breacher fixes on the same branch.
-   - `escalate`: move to **Needs Commander** (stalemate): the open findings, with options 1. accept as is 2. one more round 3. re-scope.
+   - `escalate`: move to **Needs Commander** (stalemate): the open findings, with options 1. accept as is 2. one more round 3. re-scope, and last line `Suggested reason: failed-verification`.
 
 ## Step 7: report
 Commander, under 6 lines: ticket, PR, round, verdict, the top finding.

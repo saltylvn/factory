@@ -5,6 +5,7 @@ Frontmatter must be strict YAML (quote any value that contains `: `); CI checks 
 
 ## Special Ops (agents in `agents/`)
 - `/approve OPS-N [OPS-M ...] | all`: the Commander approves tickets (Backlog → Todo); `approve-check.sh` decides which qualify, each gets a `[Commander]` audit comment.
+- `/reason OPS-N <slug> [note]`: the Commander records why he was needed on a ticket; `reason.sh` builds the `[Commander] Reason:` line from the list in `playbook/patterns/accountability.md`.
 - `/plan <project> <idea>`: Planner turns an idea into a design doc and Backlog tickets.
 - `/breach OPS-N`: Breacher builds one approved ticket into a PR with test evidence.
 - `/sentinel OPS-N`: Sentinel reviews one Breacher PR and posts a signed Round N/3 verdict. `sentinel/team.md` briefs its Teams (Alpha, Bravo).
