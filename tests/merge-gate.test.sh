@@ -74,6 +74,18 @@ hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs C
   t grep -q "^\[Overwatch\] Needs Commander: merge gate held $R#7: $1" < <(actions | jq -r '.[0].comment')
   t [ "$(automerged)" -eq "$a0" ]; }
 
+# --- OPS-192: ops/dispatch.env is read from the main checkout's HEAD, not the working copy ---
+# headsync commits the root's current ops/dispatch.env (or its absence) so the older tests, which write the file
+# directly, run against a clean checkout. reset and gate sync first; the OPS-192 tests call gate_base to keep control.
+git_() { git -C "$tmp/root" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+headsync() { [ -d "$tmp/root/.git" ] || git_ init -q; git_ add -A -- ops/dispatch.env; git_ commit -q --allow-empty -m sync; }
+eval "$(declare -f reset | sed '1s/^reset /reset_base /')"; reset() { reset_base; headsync; }
+eval "$(declare -f gate | sed '1s/^gate /gate_base /')"; gate() { headsync; gate_base "$@"; }
+# commit_env <text>: HEAD gets this ops/dispatch.env; the working copy is left as it is
+commit_env() { local keep; keep="$(cat "$tmp/root/ops/dispatch.env")"; printf '%s\n' "$1" > "$tmp/root/ops/dispatch.env"
+  git_ add ops/dispatch.env; git_ commit -q -m env; printf '%s\n' "$keep" > "$tmp/root/ops/dispatch.env"; }
+ON=$'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1'; OFF='MERGE_GATE_REVIEWER=saltylvn'
+
 # --- all checks pass ---
 test_all_pass_merges() { reset; gate
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"
@@ -220,6 +232,29 @@ test_watch_red_flag_before_row() { reset; gate; printf '[{"status":"completed","
   mkdir "$tmp/root/logs/express-paused"; watch   # a directory in the way: the flag cannot be written
   t [ "$code" -eq 2 ]; t [ "$(grep -c '	watched	' "$tmp/root/logs/merge-gate.tsv" || true)" -eq 0 ]
   rmdir "$tmp/root/logs/express-paused"; watch; t grep -q '^WATCH=red' <<<"$out"; t [ -s "$tmp/root/logs/express-paused" ]; }
+
+# Working copy has the gate on, HEAD does not: the on-disk edit never switches the gate on.
+test_ops192_working_copy_on_head_off_holds() { reset; commit_env "$OFF"; gate_base; hold settings-dirty
+  t grep -q 'settings-dirty' < <(actions | jq -r '.[0].comment'); t grep -q '^DETAIL=.*ops/dispatch.env' <<<"$out"; }
+test_ops192_head_on_clean_proceeds() { reset; commit_env "$ON"; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"; gate_base
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; t [ "$(merged_calls)" -eq 1 ]; }
+# Any difference from HEAD holds: gate switched off on disk, reviewer swapped, extra line, file deleted.
+test_ops192_working_copy_off_head_on_holds() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
+test_ops192_reviewer_changed_on_disk_holds() { reset; printf 'MERGE_GATE_REVIEWER=mallory\nMERGE_GATE_ENABLED=1\n' > "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
+test_ops192_extra_line_on_disk_holds() { reset; printf '# x\n' >> "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
+test_ops192_working_copy_deleted_holds() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
+test_ops192_dirty_wins_over_green_checks() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; t [ "$code" -eq 1 ]; t [ "$(merged_calls)" -eq 0 ]; }
+# Missing or unreadable HEAD copy: hold (fail closed), whatever the working copy says.
+test_ops192_head_has_no_copy_holds() { reset; git_ rm -q --cached ops/dispatch.env; git_ commit -q -m rm; gate_base; hold sentinel; t [ "$(merged_calls)" -eq 0 ]; }
+test_ops192_not_a_git_checkout_holds() { reset; rm -rf "$tmp/root/.git"; gate_base; hold sentinel; }
+test_ops192_no_commits_holds() { reset; rm -rf "$tmp/root/.git"; git_ init -q; git_ add ops/dispatch.env; gate_base; hold sentinel; }
+test_ops192_corrupt_git_dir_holds() { reset; : > "$tmp/root/.git/HEAD"; gate_base; hold sentinel; }
+test_ops192_unreadable_working_copy_holds() { reset; chmod 000 "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; chmod 600 "$tmp/root/ops/dispatch.env"; }
+# A GIT_DIR in the environment cannot point the gate at another repository's HEAD.
+test_ops192_git_dir_env_ignored() { reset; mkdir "$tmp/other"; git -C "$tmp/other" init -q; export GIT_DIR="$tmp/other/.git"; gate_base; unset GIT_DIR
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+test_ops192_dirty_reported_once() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; gate_base
+  t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "merge-gate: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

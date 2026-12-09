@@ -43,6 +43,12 @@ auto() { local d="$1"; shift; local rc=0
   if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/logs/settings-audited"; else audited "$d"; fi
   jq -cs --arg doc "$d" '{doc: $doc, tickets: .}' | bash "$S/auto-approve.sh" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
 approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
+# OPS-192: auto-approve.sh reads ops/dispatch.env from the main checkout's HEAD. headsync makes $tmp a checkout whose
+# HEAD has the file as it is on disk, so the older tests run clean; auto syncs first, the OPS-192 tests use auto_base.
+g_() { git -C "$tmp" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+headsync() { [ -e "$tmp/ops/dispatch.env" ] || printf 'MERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/ops/dispatch.env"
+  [ -d "$tmp/.git" ] || g_ init -q; g_ add -A -- ops/dispatch.env; g_ commit -q --allow-empty -m sync; }
+eval "$(declare -f auto | sed '1s/^auto /auto_base /')"; auto() { headsync; auto_base "$@"; }
 
 # 1. mode.sh logs MODE=<mode> at the start of every run.
 test_mode_logged_express() { fresh; local out; out="$(mode "$EXPRESS")"
@@ -176,6 +182,25 @@ test_mission_without_project_is_bad() { fresh; mode "$EXPRESS" >/dev/null
   t [ "$(rcode '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"blockedBy":[],"pr":null}]}')" = 2 ]
   t [ "$(rcode '{"missions":[{"id":"OPS-1","state":"Todo","labels":["agent-ok"],"comments":[],"blockedBy":[],"pr":null,"project":null}]}')" = 2 ]
   t [ "$(rcode '{"missions":[{"id":"OPS-2","state":"In Review","labels":["agent-ok"],"comments":[],"pr":null,"project":7}]}')" = 2 ]; }
+
+# OPS-192: ops/dispatch.env is read from HEAD. A working copy that differs, or no HEAD copy: nothing is approved.
+ENVF="$tmp/ops/dispatch.env"
+auto192() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; auto_base "$EXPRESS" < "$tmp/in"; }
+test_ops192_auto_clean_approves() { headsync; local o; o="$(auto192)"; t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; t [ "$(jq -r '.held // "none"' <<<"$o")" = none ]; }
+test_ops192_auto_dirty_holds() { headsync; printf 'MERGE_GATE_ENABLED=1\n' >> "$ENVF"; local o; o="$(auto192 2>/dev/null)"
+  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
+  audited "$EXPRESS"; t grep -q 'settings-dirty' < <(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>&1 >/dev/null); headsync; }
+test_ops192_auto_deleted_copy_holds() { headsync; rm -f "$ENVF"; local o; o="$(auto192 2>/dev/null)"
+  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
+test_ops192_auto_no_head_copy_holds() { headsync; g_ rm -q --cached ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
+  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-unreadable"]' ]; headsync; }
+test_ops192_auto_not_a_checkout_holds() { headsync; mv "$tmp/.git" "$tmp/.git.off"; local o; o="$(auto192 2>/dev/null)"
+  mv "$tmp/.git.off" "$tmp/.git"; t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-unreadable"]' ]; }
+test_ops192_auto_git_dir_env_ignored() { headsync; mkdir -p "$tmp/other"; git -C "$tmp/other" init -q; local o
+  o="$(GIT_DIR="$tmp/other/.git" auto192 2>/dev/null)"; t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; }
+# Guarded mode approves nothing and is unchanged by the check (no held key).
+test_ops192_auto_guarded_unchanged() { fresh; headsync; printf 'x\n' >> "$ENVF"; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  t [ "$(auto_base "$GUARDED" < "$tmp/in" 2>/dev/null | jq -c '[.mode, .approve, .held]')" = '["guarded",[],null]' ]; headsync; }
 
 test_no_external_calls() { t [ ! -e "$tmp/external-calls" ]; }
 

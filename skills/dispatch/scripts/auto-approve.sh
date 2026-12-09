@@ -14,6 +14,8 @@
 #        unknown-project|repo-<guarded|off>. Guarded or unreadable settings -> approve nothing.
 #        Express but the doc is not the one settings-audit.sh audited this run (OPS-170) -> approve nothing and
 #        print held: "settings-changed-unaudited".
+#        Express but ops/dispatch.env on disk differs from HEAD (OPS-192) -> approve nothing, held "settings-dirty"
+#        (no HEAD copy: "settings-unreadable").
 # Exit 3 = kill switch on (approves nothing), 2 = bad input. Env: FACTORY_ROOT (default ~/Builder).
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"; here="$(dirname "$0")"
@@ -31,6 +33,19 @@ jq -e 'type == "object" and (.doc | type) == "string" and (.tickets | type) == "
 
 settings="$(jq -r .doc <<<"$input" | bash "$here/settings.sh")"
 grep -qx 'MODE=express' <<<"$settings" || { none guarded; exit 0; }
+# OPS-192: ops/dispatch.env is read from the main checkout's HEAD, never the working copy. A working copy that
+# differs from HEAD (or is unreadable) -> approve nothing, held "settings-dirty"; no HEAD copy (not a git checkout,
+# no commit, file absent) -> held "settings-unreadable". Fail closed. Same check as merge-gate.sh (load_cfg).
+g_() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$root" "$@"; }
+held() { jq -cn --arg c "$C" --arg h "$1" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: $h}'
+  echo "auto-approve.sh: $1; approving nothing" >&2; exit 0; }
+if [ "$(g_ cat-file -t "HEAD:./ops/dispatch.env" 2>/dev/null || true)" != blob ]; then
+  held settings-unreadable
+else
+  h="$(g_ show "HEAD:./ops/dispatch.env" 2>/dev/null; echo x)"
+  w="$({ cat "$root/ops/dispatch.env" 2>/dev/null && echo x; } || true)"
+  [ "$w" = "$h" ] || held settings-dirty
+fi
 # OPS-170: only the exact doc text settings-audit.sh audited this run; otherwise approve nothing.
 if ! jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify; then
   jq -cn --arg c "$C" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: "settings-changed-unaudited"}'

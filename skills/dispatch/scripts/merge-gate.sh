@@ -10,7 +10,10 @@
 #               (commit.oid == headRefOid) is APPROVE, so a newer push voids it; no author's latest native review
 #               is CHANGES_REQUESTED
 #   3 labels    ticket has agent-ok and not human; the PR has no customer-facing label; the PR body closes the ticket
-#   4 settings  MERGE_GATE_ENABLED=1 in ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
+#   (0) OPS-192: ops/dispatch.env is read from the main checkout's HEAD (git show), never the working copy. A working
+#               copy that differs holds REASON=settings-dirty before check 1; no HEAD copy (not a git checkout, no
+#               commit, file absent) holds at check 2 (REASON=sentinel). Fail closed.
+#   4 settings  MERGE_GATE_ENABLED=1 in the HEAD copy of ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
 #               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists;
 #               the doc must be the one settings-audit.sh audited this run, else REASON=settings-changed-unaudited
 #   5 risk      risk-check.sh <repo> <pr> [prototype] exits 0, and the head is unchanged after it
@@ -47,8 +50,21 @@ if ! { [ -f "$state" ] && [ -r "$state" ] && [ -w "$state" ]; }; then   # no ded
   if [ "${1:-}" = watch ]; then echo "WATCH=error STATE=unreadable"; else echo "GATE=hold REASON=state"; fi
   done_ '[]' 2
 fi
-# cfg KEY: a KEY=VALUE line from ops/dispatch.env (never sourced); missing file or key -> empty.
-cfg() { local f="$root/ops/dispatch.env"; [ -r "$f" ] || return 0; { grep -E "^$1=" "$f" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
+# OPS-192: the settings are the copy committed at the main checkout's HEAD, never the working copy. An agent can
+# write the file on disk by a route the text guard cannot see; HEAD only changes through a reviewed commit.
+# load_cfg sets CFG_STATE: ok (HEAD copy read, working copy identical) | dirty (working copy differs or is unreadable)
+# | unreadable (no git checkout, no commit, or no ops/dispatch.env at HEAD). The trailing "x" keeps final newlines.
+g_() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$root" "$@"; }
+load_cfg() {
+  CFG_STATE=unreadable; CFG_TEXT=""; local h w
+  [ "$(g_ cat-file -t "HEAD:./ops/dispatch.env" 2>/dev/null || true)" = blob ] || return 0
+  h="$(g_ show "HEAD:./ops/dispatch.env" 2>/dev/null; echo x)"
+  w="$({ cat "$root/ops/dispatch.env" 2>/dev/null && echo x; } || true)"
+  if [ "$w" = "$h" ]; then CFG_STATE=ok; CFG_TEXT="${h%x}"; else CFG_STATE=dirty; fi
+}
+# cfg KEY: a KEY=VALUE line from the HEAD copy (never sourced); anything but a clean HEAD copy -> empty.
+cfg() { [ "$CFG_STATE" = ok ] || return 0; { grep -E "^$1=" <<<"$CFG_TEXT" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
+CFG_STATE=unreadable; CFG_TEXT=""
 
 # ---------- watch ----------
 if [ "${1:-}" = watch ]; then
@@ -128,6 +144,8 @@ case "$(jq -r .state <<<"$pj")" in
 esac
 head="$(jq -r .headRefOid <<<"$pj")"; base="$(jq -r .baseRefName <<<"$pj")"
 [[ "$base" =~ ^[A-Za-z0-9_./-]+$ ]] || hold ci "unexpected base branch name"
+load_cfg
+[ "$CFG_STATE" != dirty ] || hold settings-dirty "ops/dispatch.env on disk differs from HEAD (OPS-192): commit or restore it; the gate reads only the committed copy"
 
 # 1. CI green on the head commit
 ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
@@ -139,6 +157,7 @@ ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
 #    latest native review is CHANGES_REQUESTED holds too. Editing keeps submittedAt and commit.oid, so any such
 #    verdict review on the head with includesCreatedEdit true or missing holds (approval:edited).
 reviewer="$(cfg MERGE_GATE_REVIEWER)"
+[ "$CFG_STATE" = ok ] || hold sentinel "ops/dispatch.env is not readable at the main checkout's HEAD (OPS-192)"
 [[ "$reviewer" =~ ^[A-Za-z0-9-]+$ ]] || hold sentinel "MERGE_GATE_REVIEWER is not set in ops/dispatch.env"
 cr="$(jq -r '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
   | {a: (.author.login // "?"), s: .state, at: (.submittedAt // "")}] | group_by(.a) | map(sort_by(.at) | last)
