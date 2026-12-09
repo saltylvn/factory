@@ -3,6 +3,7 @@
 # git repos and stub curl/openssl/gh/agent-token (no network).
 set -euo pipefail
 unset BASH_ENV ENV; export -n PS4 2>/dev/null || true   # deterministic: the ship scripts refuse these (OPS-100)
+export FACTORY_TESTING=1   # the token scripts honour FACTORY_* overrides only under this flag (OPS-241)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"

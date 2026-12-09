@@ -9,13 +9,35 @@
 # The client secret goes to curl on stdin, never argv. Nothing secret is written to stderr.
 # ASSUMPTION to verify in the setup ticket against Linear's current OAuth docs: token endpoint
 # https://api.linear.app/oauth/token (grant_type=client_credentials) and revoke endpoint .../oauth/revoke.
-# Exit: 2 bad input (role not in the registry) · 8 config missing or the API failed (fails closed)
+# Trusted root (OPS-236): this script and identity.sh must sit in the MAIN checkout (never under _worktrees/), be
+#   tracked by git, not symlinks, and identical to origin/main's copy; else exit 10.
+# Test-only overrides (OPS-241): FACTORY_CONFIG_DIR, FACTORY_RUN_DIR, FACTORY_ROOT and FACTORY_GH_OWNER are honoured only
+#   when FACTORY_TESTING=1 (otherwise ignored); a checkout that is not a git repo then skips the git checks (fixtures).
+#   FACTORY_LINEAR_CACHE_MAX_SEC is clamped to 3600. The cache's mode is re-checked on every read, and a stale or
+#   too-open cache is revoked before it is replaced.
+# Exit: 2 bad input (role not in the registry) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 role="${1:-}"; mode="${2:-}"
 [[ "$role" =~ ^[a-z]+$ && ( -z "$mode" || "$mode" == "--revoke" ) && $# -le 2 ]] \
   || { echo "usage: linear-token.sh <role> [--revoke]" >&2; exit 2; }
 die() { echo "linear-token: $1" >&2; exit 8; }
 here="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# Trusted root (OPS-236)
+untrusted() { echo "linear-token: refused: untrusted checkout ($1)" >&2; exit 10; }
+root="$(cd -P -- "$here/.." && pwd -P)"
+common="$(cd -P -- "$root" && cd -P -- "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
+if [[ -n "$common" ]]; then
+  [[ "$common" == */.git && "$root" == "${common%/.git}" && "$root/" != */_worktrees/* ]] || untrusted "not the main checkout"
+  for f in scripts/linear-token.sh scripts/identity.sh; do
+    git -C "$root" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && [[ -f "$root/$f" && ! -L "$root/$f" ]] \
+      && [[ "$(git -C "$root" hash-object -- "$root/$f" 2>/dev/null)" == "$(git -C "$root" rev-parse -q --verify "origin/main:$f" 2>/dev/null)" ]] \
+      || untrusted "$f not tracked or changed against origin/main"
+  done
+else
+  [[ "${FACTORY_TESTING:-}" == 1 ]] || untrusted "not in a git checkout"
+fi
 bash "$here/identity.sh" get "$role" linear_app_user_id >/dev/null 2>&1 || { echo "linear-token: unknown role '$role'" >&2; exit 2; }
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
@@ -23,6 +45,8 @@ run="${FACTORY_RUN_DIR:-$cfg/run}"
 cache="$run/linear-$role.token"
 max="${FACTORY_LINEAR_CACHE_MAX_SEC:-3600}"
 [[ "$max" =~ ^[0-9]+$ ]] || die "bad FACTORY_LINEAR_CACHE_MAX_SEC"
+max="${max#"${max%%[!0]*}"}"; max="${max:-0}"                     # no leading zeros (not octal)
+if (( ${#max} > 4 )) || (( max > 3600 )); then max=3600; fi         # never trust a cache older than one hour
 umask 077
 envf="$cfg/linear-$role.env"
 private() { [[ "$(ls -ld "$1" 2>/dev/null | cut -c5-10)" == "------" ]]; }   # no group or other access (mode 600)
@@ -31,21 +55,23 @@ val() { sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$
 # oauth <endpoint> <form body on stdin> : prints the response body
 oauth() { curl -sS --fail --max-time 20 -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
             --data @- "https://api.linear.app/oauth/$1" 2>/dev/null; }
-cached() { [[ -f "$cache" && ! -L "$cache" ]] || return 1
+cached() { [[ -f "$cache" && ! -L "$cache" ]] && private "$cache" || return 1
   local age; age=$(( $(date +%s) - $(date -r "$cache" +%s) )); [[ "$age" -ge 0 && "$age" -le "$max" ]]; }
 
-if [[ "$mode" == "--revoke" ]]; then
+# revoke_cache : deletes the cache first, then revokes its token at Linear (a failed revoke still leaves no cache)
+revoke_cache() {
   [[ ! -L "$cache" ]] || die "cache is a symlink: refusing to read or send it"
-  [[ -f "$cache" ]] || exit 0
-  tok="$(cat "$cache")"; rm -f "$cache"
+  [[ -f "$cache" ]] || return 0
+  local tok; tok="$(cat "$cache")"; rm -f "$cache"
   [[ -r "$envf" ]] || die "app config missing or unreadable"
   private "$envf" || die "app config permissions too open (chmod 600)"
   printf 'token=%s&client_id=%s&client_secret=%s' "$(urlenc "$tok")" "$(urlenc "$(val LINEAR_CLIENT_ID)")" "$(urlenc "$(val LINEAR_CLIENT_SECRET)")" \
     | oauth revoke >/dev/null || die "revoke failed (cache already deleted)"
-  exit 0
-fi
+}
+if [[ "$mode" == "--revoke" ]]; then revoke_cache; exit 0; fi
 
 if ! cached; then
+  if [[ -L "$cache" ]]; then rm -f "$cache"; else revoke_cache; fi   # a stale or too-open cache is revoked, not just dropped
   [[ -r "$envf" ]] || die "app config missing or unreadable"
   private "$envf" || die "app config permissions too open (chmod 600)"
   cid="$(val LINEAR_CLIENT_ID)"; sec="$(val LINEAR_CLIENT_SECRET)"
@@ -57,4 +83,5 @@ if ! cached; then
   mkdir -p "$run"; chmod 700 "$run"
   rm -f "$cache"; printf '%s' "$tok" > "$cache"; chmod 600 "$cache"
 fi
+private "$cache" || die "cache permissions too open"
 jq -Rc '{Authorization: ("Bearer " + .)}' < "$cache"

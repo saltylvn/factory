@@ -4,6 +4,7 @@
 set -euo pipefail
 unset BASH_ENV ENV; export -n PS4 2>/dev/null || true
 here="$(cd "$(dirname "$0")/.." && pwd)"
+export FACTORY_TESTING=1   # the token scripts honour FACTORY_* overrides only under this flag (OPS-241)
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }

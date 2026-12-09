@@ -14,8 +14,17 @@
 # Caller check (OPS-100): the parent process must be bash running one of the role's allowlisted scripts at its
 #   exact path under this checkout. The agent guard's text match can be dodged with wildcards or quotes, so this
 #   checks the parent process too.
+# Trusted root (OPS-236): the checkout this script lives in must be the MAIN checkout (git common dir's parent,
+#   never a path under _worktrees/), and the caller script and this script must be tracked by git, not symlinks,
+#   and byte-identical to origin/main's copy (hash compare, no network). Else exit 10.
+# Test-only overrides (OPS-241): FACTORY_GH_OWNER, FACTORY_CONFIG_DIR, FACTORY_ROOT and FACTORY_RUN_DIR are honoured
+#   only when FACTORY_TESTING=1; otherwise they are ignored (unset). Under FACTORY_TESTING a checkout that is not a git
+#   repo skips the git checks (test fixtures). GUARD TICKET NOTE: add FACTORY_TESTING and those four names to the
+#   agent guard's parent-environment denylist (scripts/agent-guard.sh is not edited here).
 # Exit: 2 bad input · 8 key/config missing or unreadable, or the API failed (fails closed) · 10 caller not allowed
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 
 role="${1:-}"; repo="${2:-}"
 usage() { echo "usage: app-token.sh <role> <owner/repo>" >&2; exit 2; }
@@ -53,6 +62,21 @@ die() { echo "app-token: $1" >&2; exit 8; }
 # Not covered (follow-up): a caller that controls FACTORY_ROOT or PATH for the ship scripts.
 refuse() { echo "app-token: refused: $role token: caller not allowed ($1)" >&2; exit 10; }
 root="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)" || refuse "own folder"
+# Trusted root (OPS-236). The main checkout is the parent of git's common dir (a worktree shares it).
+common="$(cd -P -- "$root" && cd -P -- "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
+git_trust=""
+if [[ -n "$common" ]]; then
+  [[ "$common" == */.git ]] || refuse "not a normal checkout"
+  [[ "$root" == "${common%/.git}" && "$root/" != */_worktrees/* ]] || refuse "this script is not in the main checkout"
+  git_trust=1
+else
+  [[ "${FACTORY_TESTING:-}" == 1 ]] || refuse "not in a git checkout"
+fi
+# trusted <repo-relative path> <abs file> : tracked, not a symlink, identical to origin/main's copy
+trusted() { local h w
+  git -C "$root" ls-files --error-unmatch -- "$1" >/dev/null 2>&1 && [[ -f "$2" && ! -L "$2" ]] \
+    && h="$(git -C "$root" hash-object -- "$2" 2>/dev/null)" && w="$(git -C "$root" rev-parse -q --verify "origin/main:$1" 2>/dev/null)" \
+    && [[ -n "$h" && "$h" == "$w" ]]; }
 p="$PPID"
 phys() { local f="$1" d; [[ "$f" == /* ]] || f="$pcwd/$f"; d="$(cd -P -- "$(dirname "$f")" 2>/dev/null && pwd -P)" || return 1
          [[ -f "$d/${f##*/}" ]] && printf '%s/%s\n' "$d" "${f##*/}"; }
@@ -78,6 +102,12 @@ fi
 open="$(phys "$open")" || refuse "parent script"
 ok=""; for a in $allowed; do [[ "$open" == "$root/$a" ]] && ok=1; done
 [[ -n "$ok" ]] || refuse "parent script"
+if [[ -n "$git_trust" ]]; then
+  a1="$argv1"; [[ "$a1" == /* ]] || a1="$pcwd/$a1"
+  [[ ! -L "$a1" ]] || refuse "caller is a symlink"
+  trusted "${open#"$root/"}" "$open" || refuse "caller not tracked or changed against origin/main"
+  trusted scripts/app-token.sh "$root/scripts/app-token.sh" || refuse "token script changed against origin/main"
+fi
 [[ "$(phys "$argv1")" == "$open" ]] || refuse "parent argv"
 grep -q '^PATH=' <<<"$penv" || refuse "parent environment unreadable"
 ! grep -Eq '^(BASH_ENV|ENV|BASH_FUNC_[^=]*|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_[A-Z_]*)=' <<<"$penv" \
