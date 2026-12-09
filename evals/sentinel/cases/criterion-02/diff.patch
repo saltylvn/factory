@@ -1,0 +1,30 @@
+diff --git a/src/contacts.test.ts b/src/contacts.test.ts
+new file mode 100644
+index 0000000..0c34681
+--- /dev/null
++++ b/src/contacts.test.ts
+@@ -0,0 +1,11 @@
++import { expect, test } from "vitest";
++import { filterContacts } from "./contacts";
++
++const all = [{ id: "1", name: "Ada Lovelace" }, { id: "2", name: "Alan Turing" }];
++
++test("matches names case-insensitively", () => {
++  expect(filterContacts(all, "ada").map((c) => c.id)).toEqual(["1"]);
++});
++test("empty query returns everyone", () => {
++  expect(filterContacts(all, "")).toEqual(all);
++});
+diff --git a/src/contacts.ts b/src/contacts.ts
+new file mode 100644
+index 0000000..dc7aca4
+--- /dev/null
++++ b/src/contacts.ts
+@@ -0,0 +1,7 @@
++export type Contact = { id: string; name: string };
++
++export function filterContacts(contacts: Contact[], query: string): Contact[] {
++  if (query === "") return contacts;
++  const q = query.toLowerCase();
++  return contacts.filter((c) => c.name.toLowerCase().includes(q));
++}

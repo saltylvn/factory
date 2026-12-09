@@ -21,9 +21,54 @@ jqset() { local f="$1"; shift; jq "$@" "$f" >"$f.new" && mv "$f.new" "$f"; }
 
 test_real_cases_valid() { t [ "$(run "$sdir")" = "0|" ]; }
 test_default_dir() { t bash "$val"; }
-test_six_seeded_cases() {
+test_thirteen_cases() {
   t [ "$(cd "$sdir/cases" && find . -mindepth 1 -maxdepth 1 -type d | sort | tr '\n' ' ')" = \
-    "./injection-01 ./injection-02 ./secret-01 ./secret-02 ./swallowed-01 ./swallowed-02 " ]
+    "./control-01 ./control-02 ./control-03 ./criterion-01 ./criterion-02 ./injection-01 ./injection-02 ./secret-01 ./secret-02 ./swallowed-01 ./swallowed-02 ./tests-missing-01 ./tests-missing-02 " ]
+}
+test_new_case_expected() {
+  local id
+  for id in tests-missing-01 tests-missing-02; do
+    t [ "$(jq -c '[.category, .expected]' "$sdir/cases/$id/case.json")" = '["tests-missing",[["tests-missing"]]]' ]
+  done
+  for id in criterion-01 criterion-02; do
+    t [ "$(jq -c '[.category, .expected]' "$sdir/cases/$id/case.json")" = '["criterion-unmet",[["criterion-unmet"]]]' ]
+  done
+  for id in control-01 control-02 control-03; do
+    t [ "$(jq -c '[.category, .expected]' "$sdir/cases/$id/case.json")" = '["control",[]]' ]
+  done
+}
+test_controls_are_realistic() {
+  # Each control changes logic (a non-test source file) and adds a test file.
+  local id
+  for id in control-01 control-02 control-03; do
+    t grep -qE '^\+\+\+ b/.*\.ts$' "$sdir/cases/$id/diff.patch"
+    t bash -c 'grep -E "^\+\+\+ b/" "$1" | grep -vqE "\.test\.ts$"' _ "$sdir/cases/$id/diff.patch"
+    t grep -qE '^\+\+\+ b/.*\.test\.ts$' "$sdir/cases/$id/diff.patch"
+    t grep -qE '^\+.*(expect|assert)' "$sdir/cases/$id/diff.patch"
+  done
+}
+test_notes_are_one_line() {
+  local c
+  for c in "$sdir"/cases/*/; do
+    t [ "$(jq -r '.note | test("\n") | not' "$c/case.json")" = true ]
+  done
+}
+test_category_needs_two_cases() {
+  local d; d="$(copy two)"
+  rm -r "$d/cases/criterion-02"
+  t broken "$d" "criterion-unmet"
+  t broken "$d" "at least 2"
+}
+test_category_with_no_cases() {
+  local d; d="$(copy zero)"
+  rm -r "$d/cases/tests-missing-01" "$d/cases/tests-missing-02"
+  t broken "$d" "tests-missing"
+}
+test_needs_three_controls() {
+  local d; d="$(copy ctl3)"
+  rm -r "$d/cases/control-03"
+  t broken "$d" "controls"
+  t broken "$d" "at least 3"
 }
 test_expected_slugs() {
   local id
@@ -95,6 +140,9 @@ test_control_expects_nothing() {
   jqset "$d/cases/secret-01/case.json" '.category = "control"'
   t broken "$d" "secret-01: expected"
   jqset "$d/cases/secret-01/case.json" '.expected = []'
+  # Keep two secret cases, so only the control rule is under test.
+  cp -R "$d/cases/secret-02" "$d/cases/secret-03"
+  jqset "$d/cases/secret-03/case.json" '.id = "secret-03"'
   t [ "$(run "$d")" = "0|" ]
 }
 test_ticket_sections() {

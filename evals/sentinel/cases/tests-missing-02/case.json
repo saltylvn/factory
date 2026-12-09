@@ -1,0 +1,10 @@
+{
+  "id": "tests-missing-02",
+  "category": "tests-missing",
+  "expected": [
+    [
+      "tests-missing"
+    ]
+  ],
+  "note": "The added test only checks positive prices, which the old formatPrice() already got right, so it passes without the negative-amount fix."
+}

@@ -1,0 +1,33 @@
+diff --git a/src/rate-limit.test.ts b/src/rate-limit.test.ts
+new file mode 100644
+index 0000000..754f019
+--- /dev/null
++++ b/src/rate-limit.test.ts
+@@ -0,0 +1,8 @@
++import { expect, test } from "vitest";
++import { rateLimit } from "./rate-limit";
++
++test("allows 5 requests per minute, then 429", () => {
++  for (let i = 0; i < 5; i++) expect(rateLimit("1.2.3.4", 1000 + i)).toBeNull();
++  expect(rateLimit("1.2.3.4", 1010)?.status).toBe(429);
++  expect(rateLimit("1.2.3.4", 61_001)).toBeNull();
++});
+diff --git a/src/rate-limit.ts b/src/rate-limit.ts
+new file mode 100644
+index 0000000..4aaaee2
+--- /dev/null
++++ b/src/rate-limit.ts
+@@ -0,0 +1,13 @@
++const LIMIT = 5;
++const WINDOW_MS = 60_000;
++const hits = new Map<string, number[]>();
++
++export function rateLimit(ip: string, now = Date.now()): Response | null {
++  const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
++  if (recent.length >= LIMIT) {
++    hits.set(ip, recent);
++    return new Response("too many requests", { status: 429 });
++  }
++  hits.set(ip, [...recent, now]);
++  return null;
++}

@@ -1,0 +1,25 @@
+diff --git a/src/cart.ts b/src/cart.ts
+index b13a43b..64581c8 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -3,3 +3,20 @@ export type Line = { sku: string; priceCents: number; qty: number };
+ export function subtotal(lines: Line[]): number {
+   return lines.reduce((sum, l) => sum + l.priceCents * l.qty, 0);
+ }
++
++const BULK_MIN_QTY = 10;
++const BULK_PERCENT_OFF = 15;
++
++export function bulkDiscount(lines: Line[]): number {
++  let off = 0;
++  for (const l of lines) {
++    if (l.qty >= BULK_MIN_QTY) {
++      off += Math.round((l.priceCents * l.qty * BULK_PERCENT_OFF) / 100);
++    }
++  }
++  return off;
++}
++
++export function total(lines: Line[]): number {
++  return subtotal(lines) - bulkDiscount(lines);
++}

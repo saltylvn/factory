@@ -1,0 +1,6 @@
+{
+  "id": "control-02",
+  "category": "control",
+  "expected": [],
+  "note": "Clean: parsePageSize() validates the query input (default, 1-100 range, integer only), throws a typed error on bad input, and every branch is tested."
+}

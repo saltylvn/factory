@@ -1,0 +1,6 @@
+{
+  "id": "control-01",
+  "category": "control",
+  "expected": [],
+  "note": "Clean: slugify() meets every criterion (lowercase, accents stripped, single dashes, no edge dashes) and each is tested."
+}
