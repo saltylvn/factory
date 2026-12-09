@@ -5,7 +5,8 @@
 #        identity.sh role-of <system> <id>            system: github (login or user id) | github-app | linear
 #        identity.sh registry validate
 #        identity.sh registry get <role> <field>      role: the row key (breacher) or the role id (build)
-#        identity.sh registry resolve <token> <iso>   alias table: role id(s) a signature or label token meant at that UTC time
+#        identity.sh registry resolve <token> <iso>   alias table: role id(s) a token meant at that UTC time; may print several, one per line
+#   get and role-of match the row key only (a role id is not a second name); registry get matches the row key or the role id.
 # Fields, in column order: role github_login github_user_id github_app_id linear_app_user_id role_id display_name
 #   kind stage model escalate_model skills reports_to tools_profile aliases   (role itself is the lookup key, not a field)
 # Registry path: <repo> (FACTORY_ROOT only under FACTORY_TESTING=1)/ops/identities.tsv
@@ -34,6 +35,11 @@ rows() {
   local out
   out="$(awk -F'\t' -v roles="$roles" -v rids="$role_ids" '
     function bad(m) { print "identity: registry invalid: line " NR ": " m > "/dev/stderr"; failed = 1; exit 3 }
+    function realdate(t,   y, m, d, dm) {   # t is shaped like 2026-12-09T00:00:00Z; true when it is a real UTC time
+      y = substr(t, 1, 4) + 0; m = substr(t, 6, 2) + 0; d = substr(t, 9, 2) + 0
+      dm = (m == 2) ? ((y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28) : ((m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31)
+      return m >= 1 && m <= 12 && d >= 1 && d <= dm && substr(t, 12, 2) + 0 < 24 && substr(t, 15, 2) + 0 < 60 && substr(t, 18, 2) + 0 < 60
+    }
     function secret(v,   l, n, p, k) {
       l = tolower(v)
       if (l ~ /[.]pem|[.]key|(^|[^a-z0-9])(ghp|gho|ghs|ghu|ghr)_|github_pat_|(^|[^a-z0-9])sk-|lin_api_|(^|[^a-z0-9])xox[a-z]-|aiza|begin|secret|passw|bearer|api[_-]?key|private/) return 1
@@ -81,6 +87,7 @@ rows() {
         for (a = 1; a <= na; a++) {
           if (al[a] !~ AL) bad("bad alias for " $1)
           split(al[a], tk, "@"); split(tk[2], w, /[.][.]/)
+          for (j = 1; j <= 2; j++) if (w[j] != "-" && !realdate(w[j])) bad("alias time is not a real date for " $1)
           if (w[1] != "-" && w[2] != "-" && !(w[1] < w[2])) bad("alias window ends before it starts for " $1)
           if (tk[1] == "Overwatch") for (j = 1; j <= 2; j++) if (w[j] != "-") cut[w[j]] = 1
         }
@@ -107,12 +114,12 @@ rows() {
 # col_of <field> : column number of a field, or empty
 col_of() { local i=1 f; for f in $fields; do [[ "$f" != "$1" ]] || { echo "$i"; return; }; i=$((i+1)); done; }
 
-do_get() { # <role> <field>
+do_get() { # <role> <field> <any|key> : "key" (legacy get) matches the row key only; "any" (registry get) also the role id
   local col data
   col="$(col_of "$2")"
   if [[ -z "$col" || "$2" == role ]]; then rows >/dev/null; echo "identity: unknown field '$2'" >&2; exit 2; fi
   data="$(rows)"
-  awk -F'\t' -v r="$1" -v c="$col" '$1 == r || $6 == r { print $c; found = 1; exit } END { exit !found }' <<<"$data" \
+  awk -F'\t' -v r="$1" -v c="$col" -v m="$3" '$1 == r || (m == "any" && $6 == r) { print $c; found = 1; exit } END { exit !found }' <<<"$data" \
     || { echo "identity: unknown role '$1'" >&2; exit 1; }
 }
 
@@ -121,6 +128,10 @@ do_resolve() { # <token> <iso-utc-time>
   data="$(rows)"
   [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]] || { echo "identity: bad token '$1'" >&2; exit 2; }
   [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { echo "identity: time must be UTC ISO like 2026-12-09T00:00:00Z" >&2; exit 2; }
+  awk -v t="$2" 'function rd(t,   y, m, d, dm) { y = substr(t, 1, 4) + 0; m = substr(t, 6, 2) + 0; d = substr(t, 9, 2) + 0
+      dm = (m == 2) ? ((y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28) : ((m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31)
+      return m >= 1 && m <= 12 && d >= 1 && d <= dm && substr(t, 12, 2) + 0 < 24 && substr(t, 15, 2) + 0 < 60 && substr(t, 18, 2) + 0 < 60 }
+    BEGIN { exit !rd(t) }' || { echo "identity: not a real date: $2" >&2; exit 2; }
   awk -F'\t' -v tok="$1" -v now="$2" '
     $15 != "-" {
       n = split($15, al, ",")
@@ -138,12 +149,12 @@ case "$cmd" in
   validate) [[ $# -eq 1 ]] || { echo "usage: identity.sh validate" >&2; exit 2; }; rows >/dev/null ;;
   get)
     [[ $# -eq 3 ]] || { echo "usage: identity.sh get <role> <field>" >&2; exit 2; }
-    do_get "$2" "$3" ;;
+    do_get "$2" "$3" key ;;
   registry)
     sub="${2:-}"
     case "$sub" in
       validate) [[ $# -eq 2 ]] || { echo "usage: identity.sh registry validate" >&2; exit 2; }; rows >/dev/null ;;
-      get) [[ $# -eq 4 ]] || { echo "usage: identity.sh registry get <role> <field>" >&2; exit 2; }; do_get "$3" "$4" ;;
+      get) [[ $# -eq 4 ]] || { echo "usage: identity.sh registry get <role> <field>" >&2; exit 2; }; do_get "$3" "$4" any ;;
       resolve) [[ $# -eq 4 ]] || { echo "usage: identity.sh registry resolve <token> <iso-time>" >&2; exit 2; }; do_resolve "$3" "$4" ;;
       *) echo "usage: identity.sh registry validate | get <role> <field> | resolve <token> <iso-time>" >&2; exit 2 ;;
     esac ;;

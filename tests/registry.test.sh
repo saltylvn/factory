@@ -37,6 +37,16 @@ done
 t [ "$(reg get build escalate_model)" = "opus" ]
 t [ "$(reg get breacher role_id)" = "build" ]                      # legacy row key still works
 t [ "$(reg get sentinel model)" = "opus" ]
+# The legacy commands match the row key only: a role id is not a second name for linear-token.sh and friends.
+t [ "$(bash "$id" get breacher role_id)" = "build" ]
+for r in build review plan research merge report; do t [ "$(code_of bash "$id" get "$r" github_app_id)" -eq 1 ]; done
+t [ "$(code_of bash "$id" get build linear_app_user_id)" -eq 1 ]
+t [ "$(reg get build github_app_id)" = "-" ]                       # registry get accepts both
+t [ "$(reg get breacher github_app_id)" = "-" ]
+t [ "$(code_of reg resolve Planner 2026-02-30T00:00:00Z)" -eq 2 ]  # not a real date
+t [ "$(code_of reg resolve Planner 2026-13-01T00:00:00Z)" -eq 2 ]
+t [ "$(code_of reg resolve Planner 2026-12-09T24:00:00Z)" -eq 2 ]
+t [ "$(code_of reg resolve Planner 2028-02-29T00:00:00Z)" -eq 0 ]  # leap day is real
 t [ "$(reg get build github_app_id)" = "-" ]                       # ids stay placeholders
 t [ "$(reg get review linear_app_user_id)" = "-" ]
 t [ "$(reg get commander kind)" = "human" ]
@@ -98,7 +108,9 @@ setf recon 15 "Recon"; bad                                        # alias withou
 setf recon 15 "Recon@2026-01-01..-"; bad                          # malformed time
 setf recon 15 "Recon@2027-01-01T00:00:00Z..2026-01-01T00:00:00Z"; bad   # window ends before it starts
 setf recon 15 "Recon@-..-,"; bad                                  # trailing comma
-setf recon 7 "Recon  Agent"; bad                                  # double space in display name
+setf recon 15 "Recon@2026-02-30T00:00:00Z..-"; bad               # not a real date
+setf recon 15 "Recon@-..2026-12-09T25:00:00Z"; bad
+setf recon 7 "Recon  Agent"; bad                                 # double space in display name
 setf recon 7 " Recon"; bad
 # secret-looking values, in any column
 setf recon 15 "ghp_abc@-..-"; bad
