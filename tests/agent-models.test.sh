@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Asserts each agent's model (the Commander's model ladder). Usage: bash tests/agent-models.test.sh
 # Each line below is the agent's model; a later change is a visible diff here.
-# Ladder: Haiku research and status (OPS-231); Sonnet slice runners (OPS-246); Opus planning and review (OPS-246 reverses OPS-235); Breacher on Opus until OPS-218 decides.
+# Ladder: Haiku research and status (OPS-231); Sonnet slice runners (OPS-246) and builder (OPS-253); Opus planning and review (OPS-246 reverses OPS-235).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
@@ -16,8 +16,8 @@ expect overwatch haiku
 # Reviewer on Opus, its slice runners on Sonnet (OPS-246).
 expect sentinel opus
 expect sentinel-team sonnet
-# Planning and builder: Opus until OPS-218 decides (human decision).
-expect breacher opus
+# Builder on Sonnet (OPS-253). Planner stays Opus.
+expect breacher sonnet
 expect planner opus
 echo "agent-models: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

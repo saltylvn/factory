@@ -18,8 +18,8 @@ Why inline for `/plan`, and for `/breach` in Guarded only (in Express `/breach` 
 ## Models (the ladder)
 Each agent's `model:` line is its model. `tests/agent-models.test.sh` lists them, so a change shows as a test diff.
 - **Haiku:** research and status (Recon, Overwatch).
-- **Sonnet:** building and review slices (Sentinel Teams, OPS-246).
-- **Opus:** planning and review (Planner, Sentinel), and Breacher until the OPS-218 decision moves it.
+- **Sonnet:** building and review slices (Breacher, OPS-253; Sentinel Teams, OPS-246).
+- **Opus:** planning and review (Planner, Sentinel).
 
 `ops/factory.json` stages must match these (`scripts/factory-config.sh drift`, check step 11).
 
