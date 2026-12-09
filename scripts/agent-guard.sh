@@ -193,8 +193,9 @@ while IFS= read -r l || [ -n "$l" ]; do
 done <<<"$cmd"
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
-git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
-gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
+# OPS-239: the subcommand also ends at ) ; & | quotes etc., so "$(git push)" is not missed.
+git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
+gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
@@ -231,8 +232,37 @@ case "$role" in
 esac
 
 [ "$role" = "breacher" ] || rules+=("${spoof_rules[@]}")
-for r in "${rules[@]}" "${key_rules[@]}" "${logs_rules[@]}"; do
+
+# OPS-239: the role rules read the command, not the data in a quoted heredoc body (a Sentinel review may say "git commit" or
+# "gh api"). Only when the command is line 1 plus a quoted heredoc whose delimiter appears once, as the last line; the body is
+# then inert text. Anything else is matched whole, as before. Key and logs rules always read the whole command.
+rcmd="$cmd"
+if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
+  l1="${cmd%%$'\n'*}"; rs="${cmd#*$'\n'}"
+  qhd="${S}<<-?${S}*([\"'])([A-Za-z_][A-Za-z0-9_]*)([\"'])${S}*\$"
+  if [[ "$l1" =~ $qhd && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[3]}" ]]; then
+    d="${BASH_REMATCH[2]}"; lastl="${rs##*$'\n'}"; bd=""; [[ "$rs" == *$'\n'* ]] && bd="${rs%$'\n'*}"
+    # Round 1: line 1 must be one plain `gh pr review|comment ... --body-file -` with exactly one `<<`; same head1 checks as the post rule.
+    h1="${l1/"${BASH_REMATCH[0]}"/ }"; nlt="${l1//[^<]/}"; q1="${h1//[^\']/}"; q2="${h1//[^\"]/}"
+    if [ "$(sed $'s/^\t*//' <<<"$lastl")" = "$d" ] && ! grep -qx $'\t*'"$d" <<<"$bd" && ! grep -q '\\$' <<<"$l1" \
+       && [ "${#nlt}" -eq 2 ] && [ $(( ${#q1} % 2 )) -eq 0 ] && [ $(( ${#q2} % 2 )) -eq 0 ] \
+       && ! grep -q '[#\\;&|<>$`()]' <<<"$h1" \
+       && grep -Eq "^${S}*gh${S}+pr${S}+(review|comment)${S}" <<<"$h1" && grep -Eq -- "${S}--body-file${S}+-(${S}|\$)" <<<"$h1"; then rcmd="$l1"; fi
+  fi
+fi
+for r in "${rules[@]}"; do
+  if grep -Eq -- "$r" <<<"$rcmd"; then block "$(head -c 80 <<<"$cmd")"; fi
+done
+for r in "${key_rules[@]}" "${logs_rules[@]}"; do
   if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
+done
+
+# OPS-242 scope: no role may set the token scripts' test overrides (factory#79 depends on it): assignment prefix, export,
+# env, declare -x, inside sh -c / eval (any text), also with quotes spliced in. Reading the variable stays allowed.
+FOV='FACTORY_(TESTING|GH_OWNER|CONFIG_DIR|ROOT|RUN_DIR)'
+fo_ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"
+for r in "(^|[^[:alnum:]_])${FOV}([+:]?=)" "${B}(export|declare|typeset|readonly)${S}+([^;&|]*${S})?${FOV}([^[:alnum:]_]|$)"; do
+  if grep -Eq -- "$r" <<<"$cmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a Factory test override: $(head -c 80 <<<"$cmd")"; fi
 done
 
 # ---- OPS-165 ----
@@ -260,7 +290,8 @@ if [ "$role" != "sentinel" ]; then
      || { grep -Eq "${CMDW}gh(${S}[^;&|]*)?${S}api(${S}|$)" <<<"$ncmd" \
           && grep -Eq -- "(^|${S})(-[[:alnum:]]*[fFX]|--(field|raw-field|input|method)([=[:space:]]|$))" <<<"$ncmd"; }; then
     line1="${cmd%%$'\n'*}"; rest=""; [[ "$cmd" == *$'\n'* ]] && rest="${cmd#*$'\n'}"
-    hd_re="<<-?[[:space:]]*([\"']?)([A-Za-z_][A-Za-z0-9_]*)[\"']?"; heredoc=0
+    # OPS-242: the operator must be the last token of line 1, after whitespace, with nothing after the delimiter.
+    hd_re="${S}<<-?${S}*([\"']?)([A-Za-z_][A-Za-z0-9_]*)[\"']?${S}*\$"; heredoc=0
     if [[ "$line1" =~ $hd_re ]]; then
       heredoc=1; delim="${BASH_REMATCH[2]}"; quoted="${BASH_REMATCH[1]}"; head1="${line1/"${BASH_REMATCH[0]}"/ }"
       last="${rest##*$'\n'}"; [ "$(sed $'s/^\t*//' <<<"$last")" = "$delim" ] || block "post: the heredoc must end the command"
@@ -270,6 +301,11 @@ if [ "$role" != "sentinel" ]; then
     else
       head1="$line1"; [ -z "$rest" ] || block "post: multi-line command"
     fi
+    # OPS-242: a # or backslash hides or splits the operator from bash; an odd quote count means the operator sits inside quotes.
+    if grep -q '[#\\]' <<<"$head1"; then block "post: # or backslash on line 1"; fi
+    for q in "'" '"'; do
+      qs="${head1//[^$q]/}"; [ $(( ${#qs} % 2 )) -eq 0 ] || block "post: unbalanced quote on line 1"
+    done
     if grep -q '[;&|<>$`]' <<<"$head1"; then block "post must be one plain command: $(head -c 80 <<<"$cmd")"; fi
     # Round 2: a \uXXXX escape in a post (inline or heredoc JSON/GraphQL) can spell a mutation or [Sentinel].
     if grep -Eq '\\[uU][0-9A-Fa-f]{4}' <<<"$cmd"; then block "post with a \\u escape"; fi
