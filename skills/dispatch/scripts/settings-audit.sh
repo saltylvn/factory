@@ -57,14 +57,14 @@ content="$(jq -r .doc.content <<<"$input")"
 grep -qx 'REPOS=none' < <(bash "$here/settings.sh" <<<"$content" 2>/dev/null) && { echo "settings-audit.sh: settings block invalid" >&2; finish hold settings-unreadable; }
 block="$(awk '!inb && /^[[:space:]]*```json[[:space:]]*$/ { inb=1; next } inb && /^[[:space:]]*```[[:space:]]*$/ { exit } inb' <<<"$content")"
 
-jq -e --argjson s "$block" --arg re "$ISO" '
-  def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
-  (.doc.updatedAt | ts) as $u
-  | any(.comments[]; (.createdAt | test($re)) and (.createdAt | ts) >= $u
-      and (.body | capture("\\A\\[Commander\\] Mode → (?<m>guarded|express); repos: (?<r>.*)\\z")) as $c
-      | $c.m == $s.mode
-        and (if $c.r == "none" then {} else ($c.r | split(", ") | map(capture("\\A(?<k>[^=]+)=(?<v>[^=]+)\\z") | {key: .k, value: .v}) | from_entries) end)
-            == $s.repos)' >/dev/null 2>&1 <<<"$input" \
+# Plain string ops only (no regex anchors or date parsing, which differ across platforms). Timestamps are UTC "...Z"
+# (checked above), so the first 19 characters compare as strings; fractions within the same second count as equal.
+jq -e --argjson s "$block" --arg re "$ISO" --arg p "[Commander] Mode → " '
+  def repos: if . == "none" then {} else split(", ") | map(split("=") | select(length == 2) | {key: .[0], value: .[1]}) | from_entries end;
+  (.doc.updatedAt[0:19]) as $u
+  | [.comments[] | select((.createdAt | test($re)) and .createdAt[0:19] >= $u)
+     | .body | select(startswith($p) and (contains("\n") | not)) | ltrimstr($p) | split("; repos: ")
+     | select(length == 2 and .[0] == $s.mode and (.[1] | repos) == $s.repos)] | length > 0' >/dev/null 2>&1 <<<"$input" \
   && finish ok audited
 echo "settings-audit.sh: settings doc ($updated, by $editor) has no matching audit comment" >&2
 finish hold settings-changed-unaudited
