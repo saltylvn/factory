@@ -254,7 +254,7 @@ case "$role" in
   *) block "unknown role" ;;
 esac
 
-[ "$role" = "breacher" ] || rules+=("${spoof_rules[@]}")
+rules+=("${spoof_rules[@]}")   # OPS-254: every role, breacher too (its ship scripts must not run under a caller's start-up code)
 
 # OPS-239: the role rules read the command, not the data in a quoted heredoc body (a Sentinel review may say "git commit" or
 # "gh api"). Only when the command is line 1 plus a quoted heredoc whose delimiter appears once, as the last line; the body is
@@ -287,6 +287,23 @@ fo_ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"
 for r in "(^|[^[:alnum:]_])${FOV}([+:]?=)" "${B}(export|declare|typeset|readonly)${S}+([^;&|]*${S})?${FOV}([^[:alnum:]_]|$)"; do
   if grep -Eq -- "$r" <<<"$cmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a Factory test override: $(head -c 80 <<<"$cmd")"; fi
 done
+
+# OPS-254 (every role): the token scripts scrub these names (GH_*, tokens, proxies, CA bundles, XDG_*, HOME) unless
+# FACTORY_TESTING=1; none may be set, exported, read into, unset or defaulted (${X:=}), in any form, and the shell start-up
+# variables stay out too. Also no exported function (export -f, declare -fx, BASH_FUNC_*), allexport (set -a exports
+# functions), namerefs, or a name/script the guard cannot read ($ or backtick in a name, eval, sh -c "$..."), and no
+# $'..' / $".." quoting in a Sentinel command (the other roles are blocked from it below). Text match only: a script
+# file the agent writes and runs is the token scripts' own job (caller check, OPS-100/236/244).
+SCR='(GH_[A-Za-z0-9_]*|GITHUB_[A-Za-z0-9_]*TOKEN|(HTTPS?|ALL|NO|FTP|SOCKS)_PROXY|(https?|all|no|ftp|socks)_proxy|SSL_[A-Za-z0-9_]*|CURL_CA_BUNDLE|CURL_HOME|REQUESTS_CA_BUNDLE|OPENSSL_[A-Za-z0-9_]*|SSLKEYLOGFILE|XDG_[A-Z_]*|HOME|ENV|BASH_ENV|SHELLOPTS|BASHOPTS)'
+VERBS='export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopts|printf|let|for|select'
+for r in "(^|[^[:alnum:]_\$])${SCR}(\\[[^]]*\\])?[+:]?=" "\\\$\\{${SCR}(\\[[^]]*\\])?:?=" "${B}(${VERBS})${S}+([^;&|]*${S})?${SCR}([^[:alnum:]_]|\$)" \
+         "${B}(export|declare|typeset|readonly|unset|local)${S}+([^;&|]*${S})?[^[:space:]=;&|]*[\$\`]" \
+         "${B}env${S}+(-[^[:space:]]+${S}+)*[^[:space:]=;&|]*[\$\`]" "${B}eval${S}[^;&|]*[\$\`]" "${B}(ba|z|da|k)?sh${S}+-[[:alnum:]]*c${S}+[\$\`]" \
+         "BASH_FUNC_" "${B}export${S}+([^;&|]*${S})?-[[:alnum:]]*f" "${B}(declare|typeset)${S}+([^;&|]*${S})?-[[:alnum:]]*f" \
+         "${B}(declare|typeset|local)${S}+([^;&|]*${S})?-[[:alnum:]]*n" "${B}set${S}+([^;&|]*${S})?(-[[:alnum:]]*a|-o${S}+allexport)"; do
+  if grep -Eq -- "$r" <<<"$cmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a scrubbed or start-up variable, exports a function, or names one the guard cannot read: $(head -c 80 <<<"$cmd")"; fi
+done
+if grep -q "\\\$['\"]" <<<"$code"; then block "\$'...' or \$\"...\" quoting: $(head -c 80 <<<"$cmd")"; fi
 
 # ---- OPS-165 ----
 ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"   # quotes and backslashes removed: g''h, update''PullRequestReview
