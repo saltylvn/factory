@@ -17,10 +17,17 @@
 # Trusted code (OPS-236): the caller, this script and scripts/trust-check.sh must be byte-identical to GitHub main's
 #   copies (gh api, fixed repo and ref, hardened git, no local refs; see trust-check.sh) and not under _worktrees/. Else exit 10.
 # Test-only overrides (OPS-241): FACTORY_GH_OWNER, FACTORY_CONFIG_DIR, FACTORY_ROOT and FACTORY_RUN_DIR are honoured
-#   only when FACTORY_TESTING=1; otherwise they are ignored (unset). GUARD TICKET NOTE: add FACTORY_TESTING and those four names to the
-#   agent guard's parent-environment denylist (scripts/agent-guard.sh is not edited here).
+#   only when FACTORY_TESTING=1; otherwise they are ignored (unset). Also unless FACTORY_TESTING=1 (OPS-244): PATH is fixed and
+#   GH_*, GITHUB_*TOKEN, proxy and CA-bundle variables are scrubbed. GUARD TICKET NOTE: add FACTORY_TESTING, those four names and
+#   the scrubbed names to the agent guard's parent-environment denylist (scripts/agent-guard.sh is not edited here; follow-up).
 # Exit: 2 bad input · 8 key/config missing or unreadable, or the API failed (fails closed) · 10 caller not allowed
 set -euo pipefail
+# Fixed PATH and scrubbed environment (OPS-244), unless FACTORY_TESTING=1: no caller PATH shim, and no GH_*, GITHUB_*TOKEN,
+# proxy or CA-bundle variable can redirect gh or curl. Tests need their stubs on PATH, hence the flag.
+if [[ "${FACTORY_TESTING:-}" != 1 ]]; then
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin; export PATH
+  for v in $(compgen -e GH_) GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME; do unset "$v"; done
+fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 [[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 

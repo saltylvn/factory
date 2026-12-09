@@ -17,6 +17,12 @@
 #   too-open cache is revoked before it is replaced.
 # Exit: 2 bad input (role not in the registry) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
 set -euo pipefail
+# Fixed PATH and scrubbed environment (OPS-244), unless FACTORY_TESTING=1: no caller PATH shim, and no GH_*, GITHUB_*TOKEN,
+# proxy or CA-bundle variable can redirect gh or curl. Tests need their stubs on PATH, hence the flag.
+if [[ "${FACTORY_TESTING:-}" != 1 ]]; then
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin; export PATH
+  for v in $(compgen -e GH_) GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME; do unset "$v"; done
+fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 [[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 role="${1:-}"; mode="${2:-}"
