@@ -15,6 +15,16 @@ Subagent definitions for the Factory's build team. `bash scripts/bootstrap.sh` l
 
 Why inline for `/plan`, and for `/breach` in Guarded only (in Express `/breach` runs only as the `breacher` agent, OPS-194): a forked subagent can't ask the Commander questions or send its own subagents (Teams). Least privilege comes from the skill's `disallowed-tools` (no raw `git push` or `gh pr create`, no `gh pr merge`) and the scripts in `skills/breach/scripts/`, which refuse the default branch, dirty trees and tickets outside the registry.
 
+## Models (the ladder)
+Each agent's `model:` line is its model. `tests/agent-models.test.sh` lists them, so a change shows as a test diff.
+- **Haiku:** research and status (Recon, Overwatch).
+- **Sonnet:** building and review slices (Breacher, OPS-253; Sentinel Teams, OPS-246).
+- **Opus:** planning and review (Planner, Sentinel).
+
+`ops/factory.json` stages must match these (`scripts/factory-config.sh drift`, check step 11).
+
+Rule: if a Haiku agent gets a task wrong twice, move that agent up one model (edit one line, note it in `playbook/lessons.md`).
+
 ## Least privilege
 - `tools` is an **allowlist**. Linear tools are named by this machine's connector id (`mcp__8f1ebf74-...`). On a new machine or account, update the ids (`/mcp` shows them) or the agent loses Linear access; it will not silently gain write access.
 - **Each allowlist covers its skill, no more:** `tests/agent-tools.test.sh` fails when a skill uses a tool (named, or by rule: Context7, `[Agent]` comments, design doc links, Firecrawl) its agent lacks, or when an agent holds a write tool its skill never uses.
