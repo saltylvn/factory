@@ -80,3 +80,9 @@ Dispatch works the board in a fixed order, computed by `route.sh` (never agent j
 5. Ties: in-flight work first (escalate, research, review, fix, build), then the oldest ticket.
 
 To steer the team, set the project's priority and the tickets' due dates (and priority) in Linear; Linear is the one place to set them. Each logged action carries its key (`:ord=p2.d20261210.t1`, `-` = not set) in `logs/dispatch.log`, so the order can be audited.
+
+## Express builds run only as hooked subagents (OPS-194)
+**Decision: option (a).** In Express, a build or fix runs only as the hooked `breacher` agent (dispatch Step 4 sends it via the Agent tool; `agents/breacher.md` carries the PreToolUse hook `agent-guard.sh breacher`). A main-session `/breach` or `/dispatch` has no guard hook, so it could post reviews, sign as `[Sentinel]` or edit settings; Express never relies on it.
+- `skills/breach/SKILL.md` refuses to build inline unless the mode read from `logs/dispatch-settings` (written by `mode.sh` from `settings.sh`) is Guarded for the repo; unknown or unreadable fails closed (treated as Express). `skills/dispatch/SKILL.md` states the same. `tests/express-subagents.test.sh` fails if a SKILL says otherwise.
+- **Honest limit:** the inline refusal is a prompt rule, not enforcement. The enforcement is OPS-191 (not built yet): its `preflight.sh` will refuse Express when a dispatch run would breach inline. Until it lands, do not turn Express on.
+- **Follow-up, option (b):** a project-level hook in `.claude/settings.json` that calls the guard for the main session with a `main` role that blocks PR reviews, `[Sentinel]` signatures and settings writes.

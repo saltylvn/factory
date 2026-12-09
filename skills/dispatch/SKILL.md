@@ -88,6 +88,8 @@ BOARD_JSON
 It prints `{"actions": [...], "deferred": [...], "blocked": [...]}`, already capped (at most 2 Breacher and 5 total per run (3 Breacher in Express; 4 and 8 in a sprint), lower when the daily budget is nearly spent). Missions in a repo set to `off` are dropped: no action, not deferred. A review is three actions in order: `team-alpha` and `team-bravo` `check`, then `sentinel` `review`; it runs whole or is deferred whole. No actions → log the empty run (Step 5) and stop: nothing else to do. Exit 3 → kill switch on, stop. Exit 2 → your snapshot is malformed: fix it once, else stop and report.
 
 ## Step 4: act, in the printed order
+**Express (OPS-194):** every `build` and `fix` runs as a hooked subagent: Agent `breacher`, never an inline `/breach` or your own edits in this session (the main session has no guard hook). If the Agent tool is unavailable, skip the action and report it; do not build inline. In Express a run that would build inline is refused.
+
 | action | do |
 |---|---|
 | `build` | Agent `breacher`: "Run /breach for OPS-N." |
