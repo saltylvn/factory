@@ -12,7 +12,7 @@
     "build":    { "agent": "breacher",      "model": "opus",   "timeLimitMin": 60 },
     "check":    { "agent": "sentinel-team", "model": "sonnet", "timeLimitMin": 20 },
     "review":   { "agent": "sentinel",      "model": "opus",   "timeLimitMin": 30 },
-    "research": { "agent": "recon",         "model": "sonnet", "timeLimitMin": 30 },
-    "dispatch": { "agent": "overwatch",     "model": "sonnet", "timeLimitMin": 20 }
+    "research": { "agent": "recon",         "model": "haiku", "timeLimitMin": 30 },
+    "dispatch": { "agent": "overwatch",     "model": "haiku", "timeLimitMin": 20 }
   }
 }
