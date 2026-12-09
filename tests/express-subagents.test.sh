@@ -33,6 +33,16 @@ test_readmes_not_stale() {
   t grep -q 'Express' "$here/agents/README.md"
   t grep -q 'Express' "$here/skills/README.md"
 }
+M="$here/playbook/patterns/modes.md"
+# AC1: modes.md records option (a) as its own section, with the (b) follow-up and the OPS-191 enforcement.
+modes_section() { awk '/^## Express builds run only as hooked subagents \(OPS-194\)/{f=1;next} /^## /{f=0} f' "$M"; }
+in_modes() { modes_section | grep -q -F -- "$1"; }
+test_modes_records_decision() {
+  local p
+  for p in 'option (a)' 'breacher' 'agent-guard.sh breacher' 'refuse' 'fail' 'prompt rule' '`main` role' 'OPS-191' 'express-subagents.test.sh'; do
+    t in_modes "$p"
+  done
+}
 # Self-checks: a rule missing any one element is caught; a permissive line is caught.
 test_each_missing_element_caught() {
   local full='**Express (OPS-194):** refuse unless Guarded; read settings.sh via dispatch-settings; unreadable means unknown; only the breacher agent; prompt rule; never use a value the agent supplies.'
