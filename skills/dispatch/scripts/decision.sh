@@ -8,6 +8,11 @@
 #   decision.sh append              record on stdin -> logs/decisions.jsonl with prev = sha256 of the previous
 #                                   record's canonical JSON (jq -S -c), or genesis; a key already in the log
 #                                   is skipped (exit 0, no write)
+#   decision.sh emit                gate facts JSON on stdin -> tier by the fixed rules (design 3.9), then build | append.
+#                                   Optional facts: lines (changed lines of a merged PR; > 200 adds cap lines-over-200),
+#                                   firstMerge (true adds first-merge-in-repo); both are removed before the record is built.
+#                                   tier: approve for held or by commander; notify when caps has lines-over-200,
+#                                   first-merge-in-repo or identity-warn; else autonomous. A tier in the facts is kept.
 #   decision.sh comment <file>      the Factory decision log comment body for a valid record
 #   decision.sh chain <file>        verify every prev and record; first break on stderr, exit 1
 # Env: FACTORY_ROOT (default ~/Builder), DECISION_LOG (default $FACTORY_ROOT/logs/decisions.jsonl).
@@ -223,6 +228,17 @@ case "$cmd" in
     last="$(tail -n 1 "$log")"; prev=genesis
     [[ -z "$last" ]] || prev="$(sha "$(canon <<<"$last")")"
     jq -S -c --arg p "$prev" '.prev = $p' <<<"$rec" >>"$log" ;;
+  emit)
+    [[ $# -eq 1 ]] || die "usage: decision.sh emit < facts.json"
+    facts="$(jq -c '
+      (.caps // []) as $c
+      | .caps = ($c + (if ((.lines // 0) | type == "number" and . > 200) and .decision == "merged" then ["lines-over-200"] else [] end)
+                    + (if .firstMerge == true and .decision == "merged" then ["first-merge-in-repo"] else [] end) | unique)
+      | del(.lines, .firstMerge)
+      | .tier //= (if .decision == "held" or .by == "commander" then "approve"
+                   elif any(.caps[]; IN("lines-over-200", "first-merge-in-repo", "identity-warn")) then "notify"
+                   else "autonomous" end)' 2>/dev/null)" || die "cannot read these facts"
+    bash "${BASH_SOURCE[0]}" build <<<"$facts" | bash "${BASH_SOURCE[0]}" append ;;
   comment)
     [[ $# -eq 2 && "$2" != "-" ]] || die "usage: decision.sh comment <file>"
     json="$(read_input "$2")"; validate "$json"
@@ -233,5 +249,5 @@ case "$cmd" in
   chain)
     [[ $# -eq 2 ]] || die "usage: decision.sh chain <file>"
     chain "$2" ;;
-  *) die "usage: decision.sh validate <file|-> | build | append | comment <file> | chain <file>" ;;
+  *) die "usage: decision.sh validate <file|-> | build | append | emit | comment <file> | chain <file>" ;;
 esac

@@ -80,5 +80,17 @@ while IFS= read -r id; do
     | bash "$here/../../approve/scripts/scope-hash.sh" --json 2>/dev/null)" || rc=$?
   case "$rc" in 0) ;; 2|3) h=none ;; *) die "scope hash failed for $id" ;; esac
   scopes="$(jq -c --arg id "$id" --arg h "$h" '. + {($id): $h}' <<<"$scopes")"
+  # OPS-178: one decision record per approved ticket (decision.sh emit). A scope of none has no record in v1
+  # (approved needs scope.hash). A failure to record is reported and never changes the approval.
+  if [[ "$h" =~ ^[0-9a-f]{12} ]]; then
+    fsha="$(git -C "$root" rev-parse HEAD 2>/dev/null || true)"; [[ "$fsha" =~ ^[0-9a-f]{40}$ ]] || fsha="$(printf '0%.0s' {1..40})"
+    jq -cn --argjson in "$input" --arg id "$id" --arg h "${h:0:12}" --arg f "$fsha" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson reg "$registry" '
+      ($in.tickets[] | select(.id == $id) | .project) as $p
+      | {kind: "approve", decision: "approved", by: "auto-approve", factorySha: $f, at: $at,
+         subject: {ticket: $id, repo: $reg[$p], pr: null, headSha: null, mergeSha: null},
+         scope: {hash: $h, approvedHash: null},
+         evidence: {ticketUrl: null, prUrl: null, reviewUrl: null, ciRunUrl: null, approvalUrl: null}}' \
+      | bash "$here/decision.sh" emit 2>&1 >/dev/null | { grep -v 'key already logged' || true; } | sed 's/^/auto-approve.sh: decision record: /' >&2 || true
+  fi
 done < <(jq -r '.approve[]' <<<"$out")
 jq -c --argjson s "$scopes" '.comment as $c | . + {comments: ($s | with_entries(.value = "\($c) scope=\(.value)"))}' <<<"$out"

@@ -7,7 +7,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/scripts"
-cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/settings-audit.sh" "$tmp/scripts/"
+cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/settings-audit.sh" "$here/skills/dispatch/scripts/decision.sh" "$tmp/scripts/"
 script="$tmp/scripts/merge-gate.sh"
 
 cat > "$tmp/scripts/risk-check.sh" <<'STUB'
@@ -331,6 +331,25 @@ test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-
 test_ops238_children_get_the_derived_root() { reset; derived; audited; mkdir -p "$tmp/dlogs"
   FACTORY_TEST=0 DISPATCH_LOG="$tmp/dlogs/dispatch.log" dgate; t [ "$code" -eq 1 ]
   t grep -qx 'GATE=hold REASON=settings-changed-unaudited' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+
+# --- OPS-178: decision records (decision.sh emit) ---
+dlog() { echo "$tmp/root/logs/decisions.jsonl"; }
+valid_log() { local l; while IFS= read -r l; do bash "$here/skills/dispatch/scripts/decision.sh" validate - <<<"$l" || return 1; done < "$(dlog)"; }
+oldrow() { printf '2026-12-07T10:00:00-0800\tmerged\t%s\t3\t%s\t%s\tOPS-3\tmain\n' "$R" "$OLD" "$OLD" >> "$tmp/root/logs/merge-gate.tsv"; }
+test_decision_merge_record() { reset; gate; t [ "$code" -eq 0 ]; t [ "$(wc -l < "$(dlog)")" -eq 1 ]; t valid_log
+  t [ "$(jq -r '[.kind,.decision,.by,.tier,.key] | join(" ")' "$(dlog)")" = "merge merged merge-gate notify merge:$R#7:$HEAD" ]
+  t [ "$(jq -c .caps "$(dlog)")" = '["first-merge-in-repo"]' ]; }
+test_decision_merge_autonomous_after_first() { reset; oldrow; gate; t [ "$(jq -r .tier "$(dlog)")" = autonomous ]; }
+test_decision_merge_over_200_lines_notify() { reset; oldrow; set_pr '.additions = 150 | .deletions = 51'; gate
+  t [ "$(jq -r .tier "$(dlog)")" = notify ]; t [ "$(jq -c .caps "$(dlog)")" = '["lines-over-200"]' ]; }
+test_decision_hold_once_per_head_and_reason() { reset; MODE=guarded; gate; gate; t [ "$(wc -l < "$(dlog)")" -eq 1 ]; t valid_log
+  t [ "$(jq -r '[.decision,.tier,.holdReason,.key] | join(" ")' "$(dlog)")" = "held approve settings hold:$R#7:$HEAD:settings" ]; }
+test_decision_hold_before_head_known_has_no_record() { reset; export GH_FAIL=1; gate; t [ ! -s "$(dlog)" ]; t [ "$code" -eq 1 ]; }
+test_decision_watch_outcome() { reset; gate; watch; t [ "$(wc -l < "$(dlog)")" -eq 2 ]; t valid_log
+  t [ "$(tail -1 "$(dlog)" | jq -r '[.kind,.decision,.ref] | join(" ")')" = "outcome main-ci-green merge:$R#7:$HEAD" ]; watch; t [ "$(wc -l < "$(dlog)")" -eq 2 ]; }
+test_decision_watch_red() { reset; gate; printf '[{"status":"completed","conclusion":"failure"}]\n' > "$FIX_RUNS"; watch
+  t [ "$(tail -1 "$(dlog)" | jq -r .decision)" = main-ci-red ]; t valid_log; }
+test_decision_failure_does_not_change_the_gate() { reset; mkdir -p "$tmp/root/logs/decisions.jsonl.lock"; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "merge-gate: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

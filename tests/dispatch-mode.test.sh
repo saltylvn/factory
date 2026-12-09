@@ -164,6 +164,15 @@ test_auto_comment_has_scope() { fresh
   t [ "$(jq -r '.comments | keys | join(",")' <<<"$out")" = "OPS-1,OPS-2,OPS-3" ]; }
 test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
   t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c .comments)" = '{}' ]; }
+# OPS-178: one decision record per approved ticket (scope none has none), once per key.
+export DECISION_LOG="$tmp/logs/decisions.jsonl"; dl() { echo "$DECISION_LOG"; }
+test_auto_decision_record() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
+  auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(wc -l < "$(dl)")" -eq 1 ]; t bash "$S/decision.sh" validate "$(dl)"
+  t [ "$(jq -r '[.kind,.decision,.by,.tier,.subject.ticket,.subject.repo] | join(" ")' "$(dl)")" = "approve approved auto-approve autonomous OPS-1 saltylvn/factory" ]
+  auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(wc -l < "$(dl)")" -eq 1 ]; }
+test_auto_decision_none_scope_no_record() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  t [ "$(approved "$EXPRESS")" = OPS-1 ]; t [ ! -s "$(dl)" ]; }
+
 # Two Acceptance criteria headings (scope-hash.sh exit 5) stop the run: nothing is auto-approved (exit 2).
 test_auto_ambiguous_scope_stops() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a\n## Acceptance criteria\n- b' > "$tmp/in"
   local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
