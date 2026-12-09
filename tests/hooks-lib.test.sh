@@ -93,7 +93,7 @@ test_log_activity_fails_open() {
 }
 
 fake_osascript() {
-  rm -rf "$tmp/bin" "$tmp/osa.out"; mkdir -p "$tmp/bin"
+  rm -rf "${tmp:?}/bin" "${tmp:?}/osa.out"; mkdir -p "$tmp/bin"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/osa.out"\n' "$tmp" >"$tmp/bin/osascript"; chmod +x "$tmp/bin/osascript"
 }
 test_notify_event_type_only() {
@@ -104,7 +104,7 @@ test_notify_event_type_only() {
   t [ "$(grep -c -e Acme -e OPS-199 "$tmp/osa.out" || true)" -eq 0 ]
 }
 test_notify_noop_without_osascript() {
-  rm -rf "$tmp/bin" "$tmp/osa.out"; mkdir -p "$tmp/bin"
+  rm -rf "${tmp:?}/bin" "${tmp:?}/osa.out"; mkdir -p "$tmp/bin"
   for c in jq cat bash dirname; do ln -sf "$(command -v "$c")" "$tmp/bin/$c"; done
   t [ "$(code_of bash -c 'printf "{\"hook_event_name\":\"Notification\"}" | PATH="$1" /bin/bash "$2/notify.sh"' _ "$tmp/bin" "$h")" -eq 0 ]
   t [ ! -e "$tmp/osa.out" ]
