@@ -193,7 +193,23 @@ test_ops192_auto_dirty_holds() { headsync; printf 'MERGE_GATE_ENABLED=1\n' >> "$
 test_ops192_auto_deleted_copy_holds() { headsync; rm -f "$ENVF"; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
 test_ops192_auto_no_head_copy_holds() { headsync; g_ rm -q --cached ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
+  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
+test_ops192_auto_no_copy_anywhere_holds() { headsync; g_ rm -q ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-unreadable"]' ]; headsync; }
+# Round 1/3: a replace ref (or core.replaceRefBase, in git config or the environment) cannot forge the HEAD copy.
+forge192() { headsync; printf 'MERGE_GATE_ENABLED=1\n' >> "$ENVF"; g_ show HEAD:./ops/dispatch.env > /dev/null
+  OFFB="$(g_ rev-parse HEAD:ops/dispatch.env)"; ONB="$(g_ hash-object -w ops/dispatch.env)"; g_ update-ref "${1:-refs/replace/}$OFFB" "$ONB"; }
+held192() { t [ "$(jq -c '[.approve, .held]' <<<"$1")" = '[[],"settings-dirty"]' ]; }
+test_ops192_auto_git_replace_forgery_holds() { forge192; held192 "$(auto192 2>/dev/null)"; g_ update-ref -d "refs/replace/$OFFB"; headsync; }
+test_ops192_auto_replace_ref_base_config_holds() { forge192 refs/forged/; g_ config core.replaceRefBase refs/forged/
+  held192 "$(auto192 2>/dev/null)"; g_ config --unset core.replaceRefBase; g_ update-ref -d "refs/forged/$OFFB"; headsync; }
+test_ops192_auto_config_env_holds() { forge192 refs/forged/
+  held192 "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.replaceRefBase GIT_CONFIG_VALUE_0=refs/forged/ auto192 2>/dev/null)"
+  held192 "$(GIT_REPLACE_REF_BASE=refs/forged/ auto192 2>/dev/null)"; g_ update-ref -d "refs/forged/$OFFB"; headsync; }
+test_ops192_auto_git_env_cannot_break_clean_read() { headsync; mkdir -p "$tmp/empty"; local o
+  o="$(GIT_WORK_TREE="$tmp/empty" GIT_INDEX_FILE="$tmp/empty/idx" GIT_OBJECT_DIRECTORY="$tmp/empty" GIT_COMMON_DIR="$tmp/empty" \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true auto192 2>/dev/null)"
+  t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; }
 test_ops192_auto_not_a_checkout_holds() { headsync; mv "$tmp/.git" "$tmp/.git.off"; local o; o="$(auto192 2>/dev/null)"
   mv "$tmp/.git.off" "$tmp/.git"; t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-unreadable"]' ]; }
 test_ops192_auto_git_dir_env_ignored() { headsync; mkdir -p "$tmp/other"; git -C "$tmp/other" init -q; local o

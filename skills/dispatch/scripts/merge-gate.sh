@@ -10,9 +10,10 @@
 #               (commit.oid == headRefOid) is APPROVE, so a newer push voids it; no author's latest native review
 #               is CHANGES_REQUESTED
 #   3 labels    ticket has agent-ok and not human; the PR has no customer-facing label; the PR body closes the ticket
-#   (0) OPS-192: ops/dispatch.env is read from the main checkout's HEAD (git show), never the working copy. A working
-#               copy that differs holds REASON=settings-dirty before check 1; no HEAD copy (not a git checkout, no
-#               commit, file absent) holds at check 2 (REASON=sentinel). Fail closed.
+#   (0) OPS-192: ops/dispatch.env is read from the main checkout's HEAD by settings-head.sh (env -i, no replace refs),
+#               never the working copy. A working copy that differs holds REASON=settings-dirty before check 1; no git
+#               checkout, no commit or no file entry at HEAD holds REASON=settings-unreadable; no copy at HEAD or on disk
+#               is an empty config (held at check 2, REASON=sentinel). Fail closed.
 #   4 settings  MERGE_GATE_ENABLED=1 in the HEAD copy of ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
 #               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists;
 #               the doc must be the one settings-audit.sh audited this run, else REASON=settings-changed-unaudited
@@ -52,15 +53,12 @@ if ! { [ -f "$state" ] && [ -r "$state" ] && [ -w "$state" ]; }; then   # no ded
 fi
 # OPS-192: the settings are the copy committed at the main checkout's HEAD, never the working copy. An agent can
 # write the file on disk by a route the text guard cannot see; HEAD only changes through a reviewed commit.
-# load_cfg sets CFG_STATE: ok (HEAD copy read, working copy identical) | dirty (working copy differs or is unreadable)
-# | unreadable (no git checkout, no commit, or no ops/dispatch.env at HEAD). The trailing "x" keeps final newlines.
-g_() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$root" "$@"; }
+# The read is settings-head.sh (shared with auto-approve.sh: env -i, --no-replace-objects). States: ok | dirty |
+# absent (no copy at HEAD or on disk: an empty config, so the reviewer check holds) | unreadable.
 load_cfg() {
-  CFG_STATE=unreadable; CFG_TEXT=""; local h w
-  [ "$(g_ cat-file -t "HEAD:./ops/dispatch.env" 2>/dev/null || true)" = blob ] || return 0
-  h="$(g_ show "HEAD:./ops/dispatch.env" 2>/dev/null; echo x)"
-  w="$({ cat "$root/ops/dispatch.env" 2>/dev/null && echo x; } || true)"
-  if [ "$w" = "$h" ]; then CFG_STATE=ok; CFG_TEXT="${h%x}"; else CFG_STATE=dirty; fi
+  local o; o="$(bash "$here/settings-head.sh" "$root" 2>/dev/null || true)"
+  CFG_STATE="${o%%$'\n'*}"; CFG_STATE="${CFG_STATE#STATE=}"; CFG_TEXT=""
+  case "$CFG_STATE" in ok) CFG_TEXT="${o#*$'\n'}" ;; dirty|absent|unreadable) ;; *) CFG_STATE=unreadable ;; esac
 }
 # cfg KEY: a KEY=VALUE line from the HEAD copy (never sourced); anything but a clean HEAD copy -> empty.
 cfg() { [ "$CFG_STATE" = ok ] || return 0; { grep -E "^$1=" <<<"$CFG_TEXT" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
@@ -146,6 +144,7 @@ head="$(jq -r .headRefOid <<<"$pj")"; base="$(jq -r .baseRefName <<<"$pj")"
 [[ "$base" =~ ^[A-Za-z0-9_./-]+$ ]] || hold ci "unexpected base branch name"
 load_cfg
 [ "$CFG_STATE" != dirty ] || hold settings-dirty "ops/dispatch.env on disk differs from HEAD (OPS-192): commit or restore it; the gate reads only the committed copy"
+[ "$CFG_STATE" != unreadable ] || hold settings-unreadable "ops/dispatch.env cannot be read at the main checkout's HEAD (not a git checkout, no commit or not a file; OPS-192)"
 
 # 1. CI green on the head commit
 ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
@@ -157,7 +156,6 @@ ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
 #    latest native review is CHANGES_REQUESTED holds too. Editing keeps submittedAt and commit.oid, so any such
 #    verdict review on the head with includesCreatedEdit true or missing holds (approval:edited).
 reviewer="$(cfg MERGE_GATE_REVIEWER)"
-[ "$CFG_STATE" = ok ] || hold sentinel "ops/dispatch.env is not readable at the main checkout's HEAD (OPS-192)"
 [[ "$reviewer" =~ ^[A-Za-z0-9-]+$ ]] || hold sentinel "MERGE_GATE_REVIEWER is not set in ops/dispatch.env"
 cr="$(jq -r '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
   | {a: (.author.login // "?"), s: .state, at: (.submittedAt // "")}] | group_by(.a) | map(sort_by(.at) | last)

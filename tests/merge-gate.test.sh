@@ -77,6 +77,7 @@ hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs C
 # --- OPS-192: ops/dispatch.env is read from the main checkout's HEAD, not the working copy ---
 # headsync commits the root's current ops/dispatch.env (or its absence) so the older tests, which write the file
 # directly, run against a clean checkout. reset and gate sync first; the OPS-192 tests call gate_base to keep control.
+cp "$here/skills/dispatch/scripts/settings-head.sh" "$tmp/scripts/"   # a new line: the file list at the top is not edited
 git_() { git -C "$tmp/root" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 headsync() { [ -d "$tmp/root/.git" ] || git_ init -q; git_ add -A -- ops/dispatch.env; git_ commit -q --allow-empty -m sync; }
 eval "$(declare -f reset | sed '1s/^reset /reset_base /')"; reset() { reset_base; headsync; }
@@ -245,13 +246,34 @@ test_ops192_extra_line_on_disk_holds() { reset; printf '# x\n' >> "$tmp/root/ops
 test_ops192_working_copy_deleted_holds() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
 test_ops192_dirty_wins_over_green_checks() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; t [ "$code" -eq 1 ]; t [ "$(merged_calls)" -eq 0 ]; }
 # Missing or unreadable HEAD copy: hold (fail closed), whatever the working copy says.
-test_ops192_head_has_no_copy_holds() { reset; git_ rm -q --cached ops/dispatch.env; git_ commit -q -m rm; gate_base; hold sentinel; t [ "$(merged_calls)" -eq 0 ]; }
-test_ops192_not_a_git_checkout_holds() { reset; rm -rf "$tmp/root/.git"; gate_base; hold sentinel; }
-test_ops192_no_commits_holds() { reset; rm -rf "$tmp/root/.git"; git_ init -q; git_ add ops/dispatch.env; gate_base; hold sentinel; }
-test_ops192_corrupt_git_dir_holds() { reset; : > "$tmp/root/.git/HEAD"; gate_base; hold sentinel; }
+# HEAD without a copy but a file on disk: dirty. Neither has one: an empty config, held by the reviewer check (the same
+# case as the older test_config_missing, so it keeps REASON=sentinel). No git checkout or no commit: settings-unreadable.
+test_ops192_head_has_no_copy_holds() { reset; git_ rm -q --cached ops/dispatch.env; git_ commit -q -m rm; gate_base; hold settings-dirty; t [ "$(merged_calls)" -eq 0 ]; }
+test_ops192_no_copy_anywhere_holds() { reset; git_ rm -q ops/dispatch.env; git_ commit -q -m rm; gate_base; hold sentinel; }
+test_ops192_not_a_git_checkout_holds() { reset; rm -rf "$tmp/root/.git"; gate_base; hold settings-unreadable; }
+test_ops192_no_commits_holds() { reset; rm -rf "$tmp/root/.git"; git_ init -q; git_ add ops/dispatch.env; gate_base; hold settings-unreadable; }
+test_ops192_corrupt_git_dir_holds() { reset; : > "$tmp/root/.git/HEAD"; gate_base; hold settings-unreadable; }
 test_ops192_unreadable_working_copy_holds() { reset; chmod 000 "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; chmod 600 "$tmp/root/ops/dispatch.env"; }
 # A GIT_DIR in the environment cannot point the gate at another repository's HEAD.
 test_ops192_git_dir_env_ignored() { reset; mkdir "$tmp/other"; git -C "$tmp/other" init -q; export GIT_DIR="$tmp/other/.git"; gate_base; unset GIT_DIR
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+# Round 1/3: forging what HEAD holds without a commit. HEAD has the gate off, the disk has it on, and a replace ref
+# (refs/replace, core.replaceRefBase, or the same through the environment) swaps the off blob for the on blob.
+forge() { reset; commit_env "$OFF"; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"
+  OFFB="$(git_ rev-parse HEAD:ops/dispatch.env)"; ONB="$(git_ hash-object -w ops/dispatch.env)"
+  git_ update-ref "${1:-refs/replace/}$OFFB" "$ONB"; }
+test_ops192_git_replace_forgery_holds() { forge; gate_base; hold settings-dirty; t [ "$(merged_calls)" -eq 0 ]; }
+test_ops192_replace_ref_base_config_holds() { forge refs/forged/; git_ config core.replaceRefBase refs/forged/; gate_base; hold settings-dirty; }
+test_ops192_replace_ref_base_env_holds() { forge refs/forged/; GIT_REPLACE_REF_BASE=refs/forged/ gate_base; hold settings-dirty; }
+test_ops192_git_config_count_env_holds() { forge refs/forged/
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.replaceRefBase GIT_CONFIG_VALUE_0=refs/forged/ gate_base; hold settings-dirty; }
+test_ops192_git_config_parameters_env_holds() { forge refs/forged/; GIT_CONFIG_PARAMETERS="'core.replacerefbase=refs/forged/'" gate_base; hold settings-dirty; }
+test_ops192_graft_file_ignored() { forge; mkdir -p "$tmp/root/.git/info"; git_ rev-parse HEAD > "$tmp/root/.git/info/grafts"; gate_base; hold settings-dirty; }
+# A clean checkout still merges whatever git environment the caller has (the read runs under env -i).
+test_ops192_git_env_cannot_break_clean_read() { reset; commit_env "$ON"; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"; mkdir -p "$tmp/empty"
+  GIT_WORK_TREE="$tmp/empty" GIT_INDEX_FILE="$tmp/empty/idx" GIT_OBJECT_DIRECTORY="$tmp/empty" GIT_COMMON_DIR="$tmp/empty" \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES="$tmp/empty" GIT_NAMESPACE=x GIT_CONFIG_GLOBAL="$tmp/empty/none" GIT_CONFIG_SYSTEM="$tmp/empty/none" \
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true gate_base
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_ops192_dirty_reported_once() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; gate_base
   t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }

@@ -36,16 +36,15 @@ grep -qx 'MODE=express' <<<"$settings" || { none guarded; exit 0; }
 # OPS-192: ops/dispatch.env is read from the main checkout's HEAD, never the working copy. A working copy that
 # differs from HEAD (or is unreadable) -> approve nothing, held "settings-dirty"; no HEAD copy (not a git checkout,
 # no commit, file absent) -> held "settings-unreadable". Fail closed. Same check as merge-gate.sh (load_cfg).
-g_() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$root" "$@"; }
 held() { jq -cn --arg c "$C" --arg h "$1" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: $h}'
   echo "auto-approve.sh: $1; approving nothing" >&2; exit 0; }
-if [ "$(g_ cat-file -t "HEAD:./ops/dispatch.env" 2>/dev/null || true)" != blob ]; then
-  held settings-unreadable
-else
-  h="$(g_ show "HEAD:./ops/dispatch.env" 2>/dev/null; echo x)"
-  w="$({ cat "$root/ops/dispatch.env" 2>/dev/null && echo x; } || true)"
-  [ "$w" = "$h" ] || held settings-dirty
-fi
+# The read is skills/dispatch/scripts/settings-head.sh (shared with merge-gate.sh; env -i, --no-replace-objects).
+head_state="$(bash "$here/settings-head.sh" "$root" 2>/dev/null | head -1 || true)"
+case "$head_state" in
+  STATE=ok) ;;
+  STATE=dirty) held settings-dirty ;;
+  *) held settings-unreadable ;;   # unreadable, absent (nothing at HEAD or on disk) or any unexpected output
+esac
 # OPS-170: only the exact doc text settings-audit.sh audited this run; otherwise approve nothing.
 if ! jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify; then
   jq -cn --arg c "$C" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: "settings-changed-unaudited"}'
