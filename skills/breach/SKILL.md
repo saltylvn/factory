@@ -3,7 +3,7 @@ name: breach
 description: Breacher executes one approved ticket (a Linear issue that is agent-ok and in Todo) into a pull request with test evidence. Use when the Commander runs /breach OPS-N or asks the team to build a specific ticket.
 argument-hint: "OPS-N"
 disable-model-invocation: true
-disallowed-tools: Bash(git push:*), Bash(gh pr create:*), Bash(gh auth:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh repo delete:*), Bash(git reset --hard:*), Bash(git clean:*)
+disallowed-tools: Bash(git push:*), Bash(gh pr create:*), Bash(gh auth:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh repo delete:*), Bash(git reset --hard:*), Bash(git clean:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write

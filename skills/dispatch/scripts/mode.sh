@@ -7,7 +7,7 @@
 # future stamp is ignored (the run goes ahead; the daily caps still bound the day).
 # caps.sh reads the latest MODE line of today, so the caps follow the mode this run logged.
 # Also saves settings.sh's output to logs/dispatch-settings (rewritten every run): route.sh drops missions
-# whose repo is set to off.
+# whose repo is set to off. Deletes logs/settings-audited first (OPS-170): only this run's audit may stamp it.
 # Env: FACTORY_ROOT (default ~/Builder), DISPATCH_LOG (default $FACTORY_ROOT/logs/dispatch.log), DISPATCH_NOW (tests).
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"
@@ -16,6 +16,9 @@ now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
 [[ "$now" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$ ]] || { echo "mode.sh: DISPATCH_NOW must be ISO with offset" >&2; exit 2; }
 GAP=1080   # 18 minutes
 
+# OPS-170: a new run starts unaudited. The settings audit (Step 1a2) re-stamps the doc it audits; a run that skips
+# it holds auto-approve and auto-merge, even if the doc matches an earlier run's stamp. Cleared before any exit.
+rm -f "$(dirname "$log")/settings-audited"
 settings="$(bash "$(dirname "$0")/settings.sh")"
 mode="$({ grep -E '^MODE=(guarded|express)$' <<<"$settings" || true; } | head -1 | cut -d= -f2)"
 [[ "$mode" =~ ^(guarded|express)$ ]] || mode=guarded
