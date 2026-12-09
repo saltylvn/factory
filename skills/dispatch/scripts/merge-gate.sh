@@ -10,7 +10,11 @@
 #               (commit.oid == headRefOid) is APPROVE, so a newer push voids it; no author's latest native review
 #               is CHANGES_REQUESTED
 #   3 labels    ticket has agent-ok and not human; the PR has no customer-facing label; the PR body closes the ticket
-#   4 settings  MERGE_GATE_ENABLED=1 in ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
+#   (0) OPS-192: ops/dispatch.env is read from the main checkout's HEAD by settings-head.sh (env -i, no replace refs),
+#               never the working copy. A working copy that differs holds REASON=settings-dirty before check 1; no git
+#               checkout, no commit or no file entry at HEAD holds REASON=settings-unreadable; no copy at HEAD or on disk
+#               is an empty config (held at check 2, REASON=sentinel). Fail closed.
+#   4 settings  MERGE_GATE_ENABLED=1 in the HEAD copy of ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
 #               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists;
 #               the doc must be the one settings-audit.sh audited this run, else REASON=settings-changed-unaudited
 #   5 risk      risk-check.sh <repo> <pr> [prototype] exits 0, and the head is unchanged after it
@@ -47,8 +51,18 @@ if ! { [ -f "$state" ] && [ -r "$state" ] && [ -w "$state" ]; }; then   # no ded
   if [ "${1:-}" = watch ]; then echo "WATCH=error STATE=unreadable"; else echo "GATE=hold REASON=state"; fi
   done_ '[]' 2
 fi
-# cfg KEY: a KEY=VALUE line from ops/dispatch.env (never sourced); missing file or key -> empty.
-cfg() { local f="$root/ops/dispatch.env"; [ -r "$f" ] || return 0; { grep -E "^$1=" "$f" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
+# OPS-192: the settings are the copy committed at the main checkout's HEAD, never the working copy. An agent can
+# write the file on disk by a route the text guard cannot see; HEAD only changes through a reviewed commit.
+# The read is settings-head.sh (shared with auto-approve.sh: env -i, --no-replace-objects). States: ok | dirty |
+# absent (no copy at HEAD or on disk: an empty config, so the reviewer check holds) | unreadable.
+load_cfg() {
+  local o; o="$(bash "$here/settings-head.sh" "$root" 2>/dev/null || true)"
+  CFG_STATE="${o%%$'\n'*}"; CFG_STATE="${CFG_STATE#STATE=}"; CFG_TEXT=""
+  case "$CFG_STATE" in ok) CFG_TEXT="${o#*$'\n'}" ;; dirty|absent|unreadable) ;; *) CFG_STATE=unreadable ;; esac
+}
+# cfg KEY: a KEY=VALUE line from the HEAD copy (never sourced); anything but a clean HEAD copy -> empty.
+cfg() { [ "$CFG_STATE" = ok ] || return 0; { grep -E "^$1=" <<<"$CFG_TEXT" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
+CFG_STATE=unreadable; CFG_TEXT=""
 
 # ---------- watch ----------
 if [ "${1:-}" = watch ]; then
@@ -128,6 +142,9 @@ case "$(jq -r .state <<<"$pj")" in
 esac
 head="$(jq -r .headRefOid <<<"$pj")"; base="$(jq -r .baseRefName <<<"$pj")"
 [[ "$base" =~ ^[A-Za-z0-9_./-]+$ ]] || hold ci "unexpected base branch name"
+load_cfg
+[ "$CFG_STATE" != dirty ] || hold settings-dirty "ops/dispatch.env on disk differs from HEAD (OPS-192): commit or restore it; the gate reads only the committed copy"
+[ "$CFG_STATE" != unreadable ] || hold settings-unreadable "ops/dispatch.env cannot be read at the main checkout's HEAD (not a git checkout, no commit or not a file; OPS-192)"
 
 # 1. CI green on the head commit
 ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
