@@ -1,0 +1,11 @@
+# Factory identity registry (OPS-176): one row per role. Read only through scripts/identity.sh.
+# Columns (tab-separated): role  github_login  github_user_id  github_app_id  linear_app_user_id
+# "-" = not issued yet (the setup tickets fill these in). A value other than "-" must be unique across rows.
+# Ids only: no secrets here. Keys and client secrets live in ~/.config/factory/ and are never committed.
+commander	-	-	-	-
+breacher	-	-	-	-
+sentinel	-	-	-	-
+merger	-	-	-	-
+overwatch	-	-	-	-
+planner	-	-	-	-
+recon	-	-	-	-

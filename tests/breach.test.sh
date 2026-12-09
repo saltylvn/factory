@@ -164,7 +164,8 @@ rm -f "$tmp/.stand-down"
 # agent-token: stub openssl + curl, fake config dir; fails closed with exit 8
 cfg="$tmp/cfg"; mkdir -p "$cfg" "$tmp/bin2"
 printf 'FACTORY_APP_ID=6107122\nFACTORY_APP_INSTALLATION_ID=190240277\n' > "$cfg/app.env"
-echo "fake key" > "$cfg/agent-app.pem"
+echo "fake key" > "$cfg/agent-app.pem"; chmod 600 "$cfg/app.env" "$cfg/agent-app.pem"   # key files must be 600 (OPS-176)
+export FACTORY_GH_OWNER=o                                                                 # the test repos are o/demo and o/r
 cat > "$tmp/bin2/openssl" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in base64) base64 | tr -d '\n' ;; dgst) cat >/dev/null; [ -z "${STUB_SIGN_FAIL:-}" ] || exit 1; printf 'sig' ;; *) exit 1 ;; esac
@@ -178,11 +179,12 @@ EOF
 chmod +x "$tmp/bin2/"*
 # OPS-100: agent-token.sh only runs for breach-push.sh / breach-pr.sh in its own folder. The mint tests
 # call a copy through a minimal breach-pr.sh beside it (an allowed caller), not directly.
-mfx="$tmp/mintfx"; mkdir -p "$mfx"; cp "$mint" "$mfx/"
+mfx="$tmp/mintfx/skills/breach/scripts"; mkdir -p "$mfx" "$tmp/mintfx/scripts"; cp "$mint" "$mfx/"
+cp "$here/scripts/app-token.sh" "$tmp/mintfx/scripts/"   # agent-token.sh is a thin wrapper around it (OPS-176)
 printf '#!/usr/bin/env bash\nt="$(bash "$(dirname "$0")/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$mfx/breach-pr.sh"
 mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mfx/breach-pr.sh" "$@"; }
 mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
-out="$(mt saltylvn/factory 2>"$tmp/mint.err")"
+out="$(mt o/factory 2>"$tmp/mint.err")"
 t [ "$out" = "$TOKEN" ]
 t [ ! -s "$tmp/mint.err" ]
 t grep -q '^https://api.github.com/app/installations/190240277/access_tokens$' "$tmp/curl.log"
@@ -212,6 +214,7 @@ denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"          
 
 # The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
 real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
+mkdir -p "$real/scripts"; cp "$here/scripts/app-token.sh" "$real/scripts/"
 cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
 rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
 : > "$real/gh.log"
