@@ -154,5 +154,19 @@ test_comment() {
   set +e; bash "$dec" comment "$tmp/none.json" >/dev/null 2>&1; c=$?; set -e; t [ "$c" -eq 2 ]
 }
 
+# OPS-178: emit sets the tier by the fixed rules (design 3.9), then builds and appends once per key.
+emit_facts() { jq -c --argjson x "$1" 'del(.version,.prev,.key,.caps,.tier) + $x' "$fx/merge.json"; }
+test_emit_tiers() {
+  local f
+  : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"decision":"merged"}')"; t [ "$(jq -r .tier "$log")" = autonomous ]
+  : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"lines":201}')"; t [ "$(jq -r '.tier + (.caps | join(","))' "$log")" = notifylines-over-200 ]
+  : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"firstMerge":true}')"; t [ "$(jq -r .tier "$log")" = notify ]
+  : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"caps":["identity-warn"]}')"; t [ "$(jq -r .tier "$log")" = notify ]
+  : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"lines":10}')"; t [ "$(jq -r .tier "$log")" = autonomous ]
+  : > "$log"; f="$(emit_facts '{"decision":"held","holdReason":"ci","subject":{"ticket":"OPS-61","repo":"saltylvn/factory","pr":7,"headSha":"'"$sha_a"'","mergeSha":null}}')"
+  bash "$dec" emit <<<"$f"; t [ "$(jq -r .tier "$log")" = approve ]
+  bash "$dec" emit <<<"$f" 2>/dev/null; t [ "$(wc -l < "$log")" -eq 1 ]
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "decision: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

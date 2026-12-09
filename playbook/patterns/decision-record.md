@@ -2,7 +2,7 @@
 
 One machine-readable record per approval, merge, hold and main-CI outcome, made with or without the Commander. Pattern: **append-only event log** with an **idempotency key** and a **hash chain**. Design: the design doc "Separation of duties and autonomous approval" (Factory project), 3.4 and 3.9. Tool: `skills/dispatch/scripts/decision.sh` (jq only, like `evals/lib/record.sh`). Golden examples: `tests/fixtures/decisions/` (War Room copies them).
 
-Writers (wired in Decisions 2, not here): `auto-approve.sh`, `merge-gate.sh`, `merge-gate.sh watch`, `/approve`. Stored in `logs/decisions.jsonl` (one canonical JSON record per line) and, per record, in one comment on the Factory decision log issue.
+Writers: `auto-approve.sh` (approved tickets with a scope hash), `merge-gate.sh` (merges and holds that have a head commit) and `merge-gate.sh watch` call `decision.sh emit` (OPS-178); `/approve` and the dispatch mirror come next. A failed write is reported on stderr and never changes the gate verdict. Stored in `logs/decisions.jsonl` (one canonical JSON record per line) and, per record, in one comment on the Factory decision log issue.
 
 ## Commands
 | Command | Does |
@@ -10,6 +10,7 @@ Writers (wired in Decisions 2, not here): `auto-approve.sh`, `merge-gate.sh`, `m
 | `validate <file\|->` | silent exit 0, or the first problem on stderr and exit 2 |
 | `build` | gate facts JSON on stdin (a record without `version`, `prev`, and optionally `key`, `at`) to a valid record on stdout; absent `readiness`, `confidence`, `weakest`, `holdReason`, `ref` default to null, `caps`, `checks`, `actors` to `[]` |
 | `append` | record on stdin to the log; sets `prev`; a `key` already in the log is skipped (exit 0, no write); refuses to append to a broken chain |
+| `emit` | gate facts on stdin to tier by the fixed rules, then `build` and `append`. Optional facts `lines` (> 200 adds cap `lines-over-200`) and `firstMerge` (adds `first-merge-in-repo`). Tier: `approve` for held or `by: commander`; `notify` for caps `lines-over-200`, `first-merge-in-repo` or `identity-warn`; else `autonomous` |
 | `comment <file>` | first line `[Overwatch] Decision <kind> <subject> <decision> key=<key>` (subject is `<repo>#<pr>`, or the ticket when there is no PR), then one fenced json block |
 | `chain <file>` | checks every record and every `prev`; prints the first break and exits 1 |
 
