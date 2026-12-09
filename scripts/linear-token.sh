@@ -15,7 +15,8 @@
 #   when FACTORY_TESTING=1 (otherwise ignored).
 #   FACTORY_LINEAR_CACHE_MAX_SEC is clamped to 3600. The cache's mode is re-checked on every read, and a stale or
 #   too-open cache is revoked before it is replaced.
-# Scopes (OPS-248): recon, overwatch, sentinel, merger read,comments:create; planner, breacher read,write; commander read.
+# Scopes (OPS-248): overwatch, merger, commander read; recon, sentinel, planner, breacher read,write.
+#   Tokens cached under older scopes live up to 1 hour: revoke each role's cache once after this lands (linear-token.sh <role> --revoke).
 # Exit: 2 bad input (role not in the registry, or no scope defined for it) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
 set -euo pipefail
 # Fixed PATH and scrubbed environment (OPS-244), unless FACTORY_TESTING=1: no caller PATH shim, and no GH_*, GITHUB_*TOKEN,
@@ -44,9 +45,8 @@ bash "$here/identity.sh" get "$role" linear_app_user_id >/dev/null 2>&1 || { ech
 # Least privilege (OPS-248): one scope set per role, names checked against Linear's OAuth docs (read, write,
 # issues:create, comments:create). A role with no row here gets no token (exit 2), never a default.
 case "$role" in
-  recon|overwatch|sentinel|merger) scope="read,comments:create" ;;   # read the board and comment; no issue edits
-  planner|breacher)                scope="read,write" ;;             # create and update issues
-  commander)                       scope="read" ;;                   # the human; the app user only reads
+  overwatch|merger|commander)      scope="read" ;;                   # read-only: overwatch may not comment or edit; merger makes no Linear call
+  recon|sentinel|planner|breacher) scope="read,write" ;;             # edit tickets (state, labels); Linear has no narrower update scope
   *) echo "linear-token: no Linear scope defined for role '$role'" >&2; exit 2 ;;
 esac
 

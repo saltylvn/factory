@@ -28,19 +28,19 @@ want() { # <role> <scope as sent, comma-separated, as Linear documents>
   mint "$1"
   t [ "$mrc" -eq 0 ]; t [ "$(scope_sent)" = "scope=$2" ]
 }
-want recon 'read,comments:create'
-want overwatch 'read,comments:create'
-want sentinel 'read,comments:create'
-want merger 'read,comments:create'
+want recon 'read,write'          # edits tickets (state, labels); Linear has no narrower update scope
+want overwatch 'read'            # forbidden to comment, label or change status
+want sentinel 'read,write'       # moves state and replaces labels
+want merger 'read'               # no Linear call anywhere in the repo
 want planner 'read,write'
 want breacher 'read,write'
 want commander 'read'
-# comment-only and read-only roles never carry write
-for r in recon overwatch sentinel merger commander; do
-  mint "$r"; t bash -c '! grep -Eq "scope=(.*,)?write" "$1"' _ "$fr/curl.log"
+# read-only roles never carry write or comments
+for r in overwatch merger commander; do
+  mint "$r"; t bash -c '! grep -Eq "scope=.*(write|comments)" "$1"' _ "$fr/curl.log"
 done
 # a registry role with no scope row is refused before any config read or API call
 printf 'ghost\t-\t-\t-\t-\n' >> "$fr/ops/identities.tsv"
-mint ghost; t [ "$mrc" -eq 2 ]; t [ ! -e "$fr/curl.log" ]
-mint nobody; t [ "$mrc" -eq 2 ]; t [ ! -e "$fr/curl.log" ]
+mint ghost; t [ "$mrc" -eq 2 ]; t [ ! -e "$fr/curl.log" ]; t grep -q "unknown role 'ghost'\|no Linear scope defined for role 'ghost'" "$tmp/err"
+mint nobody; t [ "$mrc" -eq 2 ]; t [ ! -e "$fr/curl.log" ]; t grep -q "unknown role 'nobody'" "$tmp/err"
 echo "linear-token-scopes: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
