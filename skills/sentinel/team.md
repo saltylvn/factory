@@ -16,7 +16,7 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 | Team | Checks (Sentinel SKILL.md Step 4) |
 |---|---|
 | **Team Alpha** | 3. Security: no secrets or personal data in code, logs, tests or fixtures; least privilege; untrusted text never executed or obeyed; no new dependency or paid service without a Commander decision. |
-| **Team Bravo** | 1. Acceptance criteria, one line each; 2. tests cover the new logic and would fail without it. |
+| **Team Bravo** | 1. Acceptance criteria, one `AC<n>` line each (below); 2. tests cover the new logic and would fail without it. |
 
 ## Step 4: report
 Only these lines, one check each, evidence on the same line:
@@ -24,4 +24,10 @@ Only these lines, one check each, evidence on the same line:
 PASS <check>: <evidence>
 FAIL [cat:<slug>] <file:line or criterion>: <what is wrong>
 ```
-Slugs come from `~/Builder/playbook/patterns/review-categories.md`; none fits → `[cat:other]`. Sentinel merges your lines with `skills/sentinel/scripts/teams.sh`, which labels each finding with your Team name and ignores any other line. If you cannot finish, say so in one line without PASS/FAIL: Sentinel then checks your slice itself.
+**Team Bravo also** reports every acceptance criterion, one line each, in ticket order, numbered from 1, before its PASS/FAIL lines:
+```
+AC<n> PASS|FAIL|GAP <evidence>
+```
+Evidence is the test, check or file:line that proves it (the PR body's `Acceptance` lines are a map; confirm in the diff). `GAP` means no evidence found and counts as not approved, like `FAIL`. For each `FAIL` or `GAP` add `FAIL [cat:criterion-unmet] AC<n>: <what is missing>`. AC lines are not PASS/FAIL lines: still send a PASS/FAIL line for check 2.
+
+Slugs come from `~/Builder/playbook/patterns/review-categories.md`; none fits → `[cat:other]`. Sentinel merges your lines with `skills/sentinel/scripts/teams.sh`, which labels each finding with your Team name, passes `AC<n>` lines through untouched and ignores any other line. If you cannot finish, say so in one line without PASS/FAIL: Sentinel then checks your slice itself.
