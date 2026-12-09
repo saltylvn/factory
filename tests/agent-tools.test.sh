@@ -71,10 +71,18 @@ DOC_WRITE='(save|create|update|delete)_document|document(Create|Update|Delete)'
 SAVE_DOC='mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document'
 # doc_write_violations <root>: one line per agent or skill that grants a document-write tool it may not have.
 doc_write_violations() {
-  local r="$1" f name
+  local r="$1" f name tools
   for f in "$r"/agents/*.md; do
-    name="$(basename "$f" .md)"; grep -qxF "$name" < <(tr ' ' '\n' <<<"$DOC_WRITERS") && continue
-    sed -n '/^---$/,/^---$/p' "$f" | grep -E '^tools:' | grep -qE "$DOC_WRITE" && echo "agent $name grants a document-write tool"
+    name="$(basename "$f" .md)"; [ "$name" = README ] && continue
+    # Frontmatter only: the lines between the first two '---'.
+    tools="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1' "$f" | grep -E '^tools:' || true)"
+    # Every agent, Planner too, needs an explicit allowlist: no tools: line means every session tool.
+    [ -n "$tools" ] || { echo "agent $name has no tools: line (gets every tool)"; continue; }
+    # A bare server name (or server wildcard) grants all of its tools, save_document included.
+    tr ',' '\n' <<<"${tools#tools:}" | sed 's/^ *//; s/ *$//' | awk '/^mcp__/ { s = substr($0, 6); if (index(s, "__") == 0 || s ~ /__\*$/) f = 1 } END { exit !f }' \
+      && { echo "agent $name grants a whole MCP server"; continue; }
+    grep -qxF "$name" < <(tr ' ' '\n' <<<"$DOC_WRITERS") && continue
+    grep -qE "$DOC_WRITE" <<<"$tools" && echo "agent $name grants a document-write tool"
   done
   for f in "$r"/skills/*/SKILL.md; do
     name="$(basename "$(dirname "$f")")"
@@ -101,7 +109,12 @@ test_doc_write_lint_fires() {
   printf -- '---\nname: x\nallowed-tools: mcp__linear__update_document\nmetadata:\n  linear: write\ndisallowed-tools: %s\n---\n' "$SAVE_DOC" > "$r/skills/x/SKILL.md"
   printf -- '---\nname: y\ndisallowed-tools: Write\nmetadata:\n  linear: write\n---\n' > "$r/skills/y/SKILL.md"
   printf -- '---\nname: plan\nmetadata:\n  linear: write\n---\n' > "$r/skills/plan/SKILL.md"
-  t [ "$(doc_write_violations "$r" | sort | tr '\n' '|')" = "agent recon grants a document-write tool|skill x allows a document-write tool|skill y does not disallow save_document|" ]
+  # No tools: line = every session tool, save_document included (Sentinel round 1); a whole MCP server grants it too.
+  printf -- '---\nname: bare\ndescription: no tools line\n---\ntools: Read\n' > "$r/agents/bare.md"
+  printf -- '---\nname: wide\ntools: Read, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db\n---\n' > "$r/agents/wide.md"
+  printf -- '---\nname: star\ntools: Read, mcp__linear__*\n---\n' > "$r/agents/star.md"
+  printf '# README, no frontmatter\n' > "$r/agents/README.md"
+  t [ "$(doc_write_violations "$r" | sort | tr '\n' '|')" = "agent bare has no tools: line (gets every tool)|agent recon grants a document-write tool|agent star grants a whole MCP server|agent wide grants a whole MCP server|skill x allows a document-write tool|skill y does not disallow save_document|" ]
   rm -rf "$r"
 }
 

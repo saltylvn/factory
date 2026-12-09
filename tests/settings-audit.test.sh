@@ -27,6 +27,10 @@ test_audited_change_ok() { fresh; local i; i="$(inp 2026-12-08T19:00:00.100Z "$(
   t [ "$(verify "$i")" = 0 ]; }
 test_unaudited_change_holds() { fresh; local i; i="$(inp 2026-12-08T19:00:00Z '[]')"; run <<<"$i"
   held settings-changed-unaudited; t [ "$(verify "$i")" = 1 ]; }
+# Same-second boundary: times compare to the second, so a comment earlier in the edit's own second counts as audited.
+# Harmless: the comment must still carry the doc's exact mode and repos.
+test_same_second_counts() { fresh; run <<<"$(inp 2026-12-08T19:00:00.900Z "$(cm "$AUDIT" 2026-12-08T19:00:00.100Z)")"
+  t grep -qx 'AUDIT=ok REASON=audited' <<<"$out"; }
 test_audit_before_edit_holds() { fresh; run <<<"$(inp 2026-12-08T19:30:00Z "$(cm "$AUDIT" 2026-12-08T19:00:01Z)")"; held settings-changed-unaudited; }
 test_audit_for_other_settings_holds() { fresh
   run <<<"$(inp 2026-12-08T19:00:00Z "$(cm '[Commander] Mode → guarded; repos: saltylvn/factory=guarded, saltylvn/war-room=express' 2026-12-08T19:00:01Z)")"

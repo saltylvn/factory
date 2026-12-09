@@ -129,6 +129,13 @@ test_auto_held_unaudited() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in
   o="$(NOAUDIT=1 auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 0 ]
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-changed-unaudited"]' ]
   audited "$GUARDED"; t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c .approve)" = '[]' ]; }
+# A stamp from an earlier run never counts: mode.sh (Step 1a, every run) clears it, so a run that skips the audit
+# (Step 1a2) holds even when the doc text matches the old stamp (Sentinel round 1: audit D1, save D2, restore D1).
+test_auto_held_stale_stamp() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; audited "$EXPRESS"
+  mode "$EXPRESS" 2026-12-08T10:00:00-0700 >/dev/null; t [ ! -e "$tmp/logs/settings-audited" ]
+  t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.approve, .held]')" = '[[],"settings-changed-unaudited"]' ]; }
+test_mode_skip_also_clears_stamp() { fresh; mode "$EXPRESS" >/dev/null; audited "$EXPRESS"
+  mode "$EXPRESS" 2026-12-08T09:05:00-0700 >/dev/null; t [ "$(rc)" = 5 ]; t [ ! -e "$tmp/logs/settings-audited" ]; }
 
 # 7. A repo set to off gets no actions at all, in both modes (Commander, 2026-12-08). War Room is off in REPOS.
 # Routed or deferred both count as "gets work"; off repos must appear in neither.

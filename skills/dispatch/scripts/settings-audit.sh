@@ -5,6 +5,7 @@
 #   settings-audit.sh          stdin: {doc: {content, updatedAt, updatedBy: {id, name}}, comments: [{body, createdAt}]}
 #                              doc = get_document of the settings doc; comments = list_comments on the Factory project.
 #   settings-audit.sh verify   stdin: the settings doc markdown; exit 0 only if it is the exact text this run audited
+#                              (mode.sh deletes the stamp at every run start, so an earlier run's stamp never counts)
 #                              (auto-approve.sh and merge-gate.sh call it, so a skipped audit holds them too).
 # Matching audit comment: body exactly "[Commander] Mode → <mode>; repos: <a>=<s>, ..." (or "repos: none"), the War
 #   Room format, with the same mode and the same repo map as the doc's json block (any order), created at or after
@@ -57,8 +58,10 @@ content="$(jq -r .doc.content <<<"$input")"
 grep -qx 'REPOS=none' < <(bash "$here/settings.sh" <<<"$content" 2>/dev/null) && { echo "settings-audit.sh: settings block invalid" >&2; finish hold settings-unreadable; }
 block="$(awk '!inb && /^[[:space:]]*```json[[:space:]]*$/ { inb=1; next } inb && /^[[:space:]]*```[[:space:]]*$/ { exit } inb' <<<"$content")"
 
-# Plain string ops only (no regex anchors or date parsing, which differ across platforms). Timestamps are UTC "...Z"
-# (checked above), so the first 19 characters compare as strings; fractions within the same second count as equal.
+# The comment is matched with string ops (startswith/split, no regex capture or jq date parsing, which differed on
+# Linux CI); only the ISO shape check uses a regex ($re). Timestamps are Linear's UTC "...Z" (checked), so the first
+# 19 characters compare as strings. Same-second boundary: a comment earlier in the edit's own second counts as
+# audited; harmless, because it must still carry the doc's exact mode and repos.
 jq -e --argjson s "$block" --arg re "$ISO" --arg p "[Commander] Mode → " '
   def repos: if . == "none" then {} else split(", ") | map(split("=") | select(length == 2) | {key: .[0], value: .[1]}) | from_entries end;
   (.doc.updatedAt[0:19]) as $u
