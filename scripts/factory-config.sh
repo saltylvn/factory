@@ -33,7 +33,7 @@ def stagechk($s): ["stages", $s] as $b
       ( getpath($b + ["agent"]) as $a
         | if ($a | type) != "string" or ($a | test("^[a-z][a-z0-9-]*$") | not) then pth($b + ["agent"]) + ": must be an agent name (a-z, 0-9, -)" else empty end ),
       ( getpath($b + ["model"]) as $m
-        | if ["opus","sonnet","haiku"] | index($m) | not then pth($b + ["model"]) + ": must be opus|sonnet|haiku" else empty end ),
+        | if ($m | type) != "string" or (["opus","sonnet","haiku"] | index($m) | not) then pth($b + ["model"]) + ": must be opus|sonnet|haiku" else empty end ),
       ( intchk($b + ["timeLimitMin"]; 120) )
     end;
 def sets: [
@@ -81,6 +81,8 @@ case "$cmd" in
   drift)
     f="${1:-$root/ops/factory.json}"; dir="${2:-$root/agents}"
     validate_file "$f" || exit 2
+    rows="$(jq -r '.stages | to_entries[] | [.key, .value.agent, .value.model] | @tsv' "$f")" || die "could not read stages from $f"
+    [ -n "$rows" ] || die "no stages in $f"
     rc=0
     while IFS=$'\t' read -r stage agent model; do
       af="$dir/$agent.md"
@@ -90,7 +92,7 @@ case "$cmd" in
       if [ "$have" != "$model" ]; then
         echo "drift: stages.$stage.model is '$model' but $agent.md says '${have:-<none>}'" >&2; rc=1
       fi
-    done < <(jq -r '.stages | to_entries[] | [.key, .value.agent, .value.model] | @tsv' "$f")
+    done <<<"$rows"
     [ "$rc" -eq 0 ] || exit 1
     echo "no drift" ;;
   *) die "usage: factory-config.sh validate [file] | get <dot.path> [file] | drift [file] [agents-dir]" ;;

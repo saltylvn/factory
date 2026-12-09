@@ -42,6 +42,9 @@ test_bad_log_issue()       { t bad '.logIssues.dispatch = "93"' 'logIssues.dispa
 test_bad_log_issue_inj()   { t bad '.logIssues.eval = "OPS-1; rm"' 'logIssues.eval'; }
 test_missing_stage()       { t bad 'del(.stages.review)' 'stages.review'; }
 test_bad_model()           { t bad '.stages.plan.model = "gpt"' 'stages.plan.model'; }
+test_model_array()         { t bad '.stages.plan.model = ["opus"]' 'stages.plan.model'; }
+test_model_object()        { t bad '.stages.plan.model = {"a":"opus"}' 'stages.plan.model'; }
+test_model_null()          { t bad '.stages.plan.model = null' 'stages.plan.model'; }
 test_bad_agent()           { t bad '.stages.build.agent = ""' 'stages.build.agent'; }
 test_agent_path()          { t bad '.stages.build.agent = "../x"' 'stages.build.agent'; }
 test_time_zero()           { t bad '.stages.check.timeLimitMin = 0' 'stages.check.timeLimitMin'; }
@@ -65,6 +68,8 @@ test_drift_mismatch()      { agents; sed -i.bak 's/^model: .*/model: haiku/' "$t
   local rc=0 out; out="$(bash "$fc" drift "$real" "$tmp/agents" 2>&1)" || rc=$?; t [ "$rc" -eq 1 ]; t m "$out" "*planner*"; t m "$out" "*stages.plan.model*"; }
 test_drift_missing_agent() { agents; rm "$tmp/agents/recon.md"; local rc=0; bash "$fc" drift "$real" "$tmp/agents" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 1 ]; }
 test_drift_no_model_line() { agents; sed -i.bak '/^model:/d' "$tmp/agents/sentinel.md"; rm -f "$tmp/agents/"*.bak; local rc=0; bash "$fc" drift "$real" "$tmp/agents" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 1 ]; }
+
+test_drift_array_model()   { mut '.stages.plan.model = ["opus"]'; local rc=0 out; out="$(bash "$fc" drift "$tmp/m.json" "$here/agents" 2>&1)" || rc=$?; t [ "$rc" -eq 2 ]; t nm "$out" "*no drift*"; }
 
 # Never evaluated: command text inside values is not run.
 test_never_evaluated()     { mut '.stages.plan.agent = "$(touch '"$tmp"'/pwned)"'; bash "$fc" validate "$tmp/m.json" >/dev/null 2>&1 || true

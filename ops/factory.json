@@ -11,7 +11,7 @@
     "plan":     { "agent": "planner",       "model": "opus",   "timeLimitMin": 30 },
     "build":    { "agent": "breacher",      "model": "opus",   "timeLimitMin": 60 },
     "check":    { "agent": "sentinel-team", "model": "sonnet", "timeLimitMin": 20 },
-    "review":   { "agent": "sentinel",      "model": "sonnet", "timeLimitMin": 30 },
+    "review":   { "agent": "sentinel",      "model": "opus",   "timeLimitMin": 30 },
     "research": { "agent": "recon",         "model": "sonnet", "timeLimitMin": 30 },
     "dispatch": { "agent": "overwatch",     "model": "sonnet", "timeLimitMin": 20 }
   }
