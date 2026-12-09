@@ -6,6 +6,7 @@ Dated 2026-12-09 (OPS-201). The rules for spending the $20-plan budget on agent 
 
 - **Sonnet is the default** for builders (Breacher) and the reviewer (Sentinel).
 - **Opus only for hard planning** (Planner, design-doc decisions). The reviewer runs on Sonnet per the Commander's 2026-12-09 order, which supersedes "Opus until measured".
+- **Sonnet reviewer is the Commander's order (2026-12-09), not a measured result.** The OPS-185 eval is still wanted to confirm it. Until that eval reports, do not treat Sonnet as proven good enough for review.
 - **Haiku for grunt work**: status reports, recon, research, doc and template chores, lookups.
 - **Up one model after two misses**: if a task fails twice on its current model, move it up one step (Haiku to Sonnet, Sonnet to Opus). Never start higher than the table says.
 - The model per role lives in the `model` column of `ops/identities.tsv` once it exists; this table must match it.
