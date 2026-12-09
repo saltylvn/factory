@@ -19,7 +19,11 @@ m() { jq -cn --arg id "$1" --arg s "$2" --arg pp "$3" --arg due "$4" --arg tp "$
 board() { jq -cs '{missions: .}'; }
 order() { route | jq -r 'reduce .actions[].mission as $x ([]; if index([$x]) then . else . + [$x] end) | join(" ")'; }
 keys() { route | jq -r '[.actions[] | "\(.mission)=\(.order)"] | unique | join(" ")'; }
-GREEN='{"ci":"green","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
+GREEN='{"ci":"green","headAt":"2026-12-08T10:00:00Z","number":7,"headSha":"0123456789abcdef0123456789abcdef01234567","reviews":[]}'
+RED='{"ci":"red","headAt":"2026-12-08T10:00:00Z","number":8,"headSha":"0123456789abcdef0123456789abcdef01234568","reviews":[]}'
+# The registry maps each project to its repo (route.sh keys the fix ledger by <repo>#<pr>, OPS-150).
+mkdir -p "$root/ops"
+printf '%s\n' '# header' "$(printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-')" "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\t-\tready\t-')" > "$root/ops/projects.tsv"
 
 # Level 2: project priority, Urgent (1) .. Low (4), then No priority (0 or missing).
 test_project_priority() {
@@ -47,14 +51,14 @@ test_bad_values_sort_last() {
 }
 # Every action is ordered (build, fix, review, check, research); a review group stays whole and in order.
 test_all_actions_ordered() {
-  out="$( { m OPS-1 Todo '' '' ''; m OPS-2 'In Review' 1 '' '' Factory "$GREEN"; m OPS-3 'In Review' 2 '' '' Factory '{"ci":"red","headAt":"2026-12-08T10:00:00Z","reviews":[]}'; } | board | ROUTE_MAX_ACTIONS=4 route)"
+  out="$( { m OPS-1 Todo '' '' ''; m OPS-2 'In Review' 1 '' '' Factory "$GREEN"; m OPS-3 'In Review' 2 '' '' Factory "$RED"; } | board | ROUTE_MAX_ACTIONS=4 route)"
   t [ "$(jq -r '[.actions[] | "\(.mission):\(.agent)"] | join(" ")' <<<"$out")" = "OPS-2:team-alpha OPS-2:team-bravo OPS-2:sentinel OPS-3:breacher" ]
   t [ "$(jq -r '.deferred | join(" ")' <<<"$out")" = "OPS-1" ]
   intel="$(m OPS-4 'In Progress' 4 '' '' | jq -c '.labels += ["needs-intel"]')"
   t [ "$( { m OPS-5 Todo 1 '' ''; echo "$intel"; } | board | order)" = "OPS-5 OPS-4" ]
 }
 # Same priority keys: the old action rank still breaks the tie (in-flight work before new builds).
-test_action_rank_within_tie() { t [ "$( { m OPS-1 Todo 2 '' ''; m OPS-2 'In Review' 2 '' '' Factory '{"ci":"red","headAt":"2026-12-08T10:00:00Z","reviews":[]}'; } | board | ROUTE_MAX_BREACHER=1 order)" = "OPS-2" ]; }
+test_action_rank_within_tie() { t [ "$( { m OPS-1 Todo 2 '' ''; m OPS-2 'In Review' 2 '' '' Factory "$RED"; } | board | ROUTE_MAX_BREACHER=1 order)" = "OPS-2" ]; }
 # Caps cut the lowest-priority work.
 test_caps_cut_lowest() {
   out="$( { m OPS-1 Todo 4 '' ''; m OPS-2 Todo '' '' ''; m OPS-3 Todo 1 '' ''; m OPS-4 Todo 2 '' ''; } | board | route)"
@@ -63,12 +67,11 @@ test_caps_cut_lowest() {
 }
 # An on-hold (off) repo is skipped entirely, even at Urgent with a due date.
 test_off_repo_skipped() {
-  mkdir -p "$root/ops" "$root/logs"
-  printf '%s\n' '# header' "$(printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-')" "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\t-\tready\t-')" > "$root/ops/projects.tsv"
+  mkdir -p "$root/logs"
   printf 'REPO saltylvn/war-room off\n' > "$root/logs/dispatch-settings"
   out="$( { m OPS-1 Todo 1 '"2026-12-09"' 1 'War Room'; m OPS-2 Todo 4 '' ''; } | board | route)"
   t [ "$(jq -c '[.actions[].mission, .deferred[], .blocked[]]' <<<"$out")" = '["OPS-2"]' ]
-  rm -rf "$root/ops" "$root/logs"
+  rm -rf "$root/logs"
 }
 # The order key travels with each action (Team checks carry their review's key) for the log.
 test_order_key() {

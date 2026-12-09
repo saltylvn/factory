@@ -64,11 +64,24 @@ is_risky()  { pr 1 0 "$1"; run; [ "$code" -eq 1 ] && grep -qx 'RISK=risky' <<<"$
 has_files() { [ -n "$(git -C "$here" ls-files -- "$1")" ]; }
 test_safety_folders_covered() {
   local d f
-  for d in skills/kill-switch skills/approve skills/dispatch skills/sentinel/scripts skills/breach/scripts; do
+  for d in skills/kill-switch skills/approve skills/dispatch skills/sentinel skills/breach/scripts scripts; do
     t has_files "$d"
     while IFS= read -r f; do t is_risky "$f"; done < <(git -C "$here" ls-files -- "$d")
   done
 }
+# OPS-169: the checks that produce merge confidence are themselves rails.
+test_rails_sentinel_team()  { pr 1 0 skills/sentinel/team.md; run; risky "skills/sentinel/team.md matches skills/sentinel/*"; }
+test_rails_sentinel_any()   { pr 1 0 skills/sentinel/new-brief.md; run; risky "matches skills/sentinel/*"; }
+test_rails_alias_refs()     { pr 1 0 scripts/alias-refs.sh; run; risky "scripts/alias-refs.sh matches scripts/alias-refs.sh"; }
+test_rails_lint_front()     { pr 1 0 scripts/lint-frontmatter.sh; run; risky "scripts/lint-frontmatter.sh matches scripts/lint-frontmatter.sh"; }
+test_rails_lint_skills()    { pr 1 0 scripts/lint-skills.sh; run; risky "scripts/lint-skills.sh matches scripts/lint-skills.sh"; }
+test_rails_check()          { pr 1 0 scripts/check.sh; run; risky "scripts/check.sh matches scripts/check.sh"; }
+test_rails_lessons_format() { pr 1 0 scripts/lessons-format.sh; run; risky "scripts/lessons-format.sh matches scripts/lessons-format.sh"; }
+test_rails_test_counts()    { pr 1 0 scripts/test-counts.sh; run; risky "scripts/test-counts.sh matches scripts/test-counts.sh"; }
+test_rails_hooks()          { pr 1 0 scripts/hooks/log-activity.sh; run; risky "matches scripts/hooks/*"; }
+test_rails_tests()          { pr 1 0 tests/risk-check.test.sh; run; risky "tests/risk-check.test.sh matches tests/*.test.sh"; }
+test_rails_new_test()       { pr 1 0 tests/brand-new.test.sh:ADDED; run; risky "matches tests/*.test.sh"; }
+test_fixture_not_rail()     { pr 1 0 tests/fixtures/x.json; run; low; }
 test_rails_skill()        { pr 1 0 skills/recon/SKILL.md; run; risky "matches skills/*/SKILL.md"; }
 test_rails_dispatch_env()  { pr 1 0 ops/dispatch.env; run; risky "ops/dispatch.env matches ops/dispatch.env"; }
 test_rails_registry()     { pr 1 0 toolbox/registry.md; run; risky "toolbox/registry.md matches toolbox/registry.md"; }

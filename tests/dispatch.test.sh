@@ -5,6 +5,8 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 rt="$here/skills/dispatch/scripts/route.sh"
 root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
 pass=0; fail=0
+# The registry maps each project to its repo (route.sh keys the fix ledger by <repo>#<pr>, OPS-150).
+mkdir -p "$root/ops"; printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-\n' > "$root/ops/projects.tsv"
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 route() { FACTORY_ROOT="$root" bash "$rt"; }
 code() { set +e; FACTORY_ROOT="$root" bash "$rt" <<<"$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
@@ -16,7 +18,7 @@ acts() { route | jq -r '.actions[] | "\(.mission) \(.agent) \(.action)"'; }
 pr() { # ci headAt [review body at]...
   local ci="$1" head="$2"; shift 2; local rv='[]'
   while [ $# -gt 0 ]; do rv="$(jq -c --arg b "$1" --arg a "$2" '. + [{body:$b, at:$a}]' <<<"$rv")"; shift 2; done
-  jq -cn --arg ci "$ci" --arg h "$head" --argjson r "$rv" '{ci:$ci, headAt:$h, reviews:$r}'; }
+  jq -cn --arg ci "$ci" --arg h "$head" --argjson r "$rv" '{ci:$ci, headAt:$h, number:7, headSha:"0123456789abcdef0123456789abcdef01234567", reviews:$r}'; }
 T1=2026-12-06T10:00:00Z; T2=2026-12-06T12:00:00Z; T3=2026-12-06T14:00:00Z
 # rev <id> -> the three actions of one review: Team Alpha, Team Bravo (read-only checks), then Sentinel.
 rev() { printf '%s team-alpha check\n%s team-bravo check\n%s sentinel review' "$1" "$1" "$1"; }
