@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Express auto-approval (OPS-85): decides which Backlog tickets dispatch moves to Todo on its own.
 # Deterministic (jq only), no model judgment. Reuses approve-check.sh for the state/label gate.
-# Stdin: {doc: "<Factory settings doc markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}]}]}
-#        project = the Linear project name; blockers = every blockedBy issue with its status name.
-# Out:   {mode, approve: [ids], skip: [{id, reason}], comment: "[Overwatch] Auto-approved (Express)"}
+# Stdin: {doc: "<Factory settings doc markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}], description}]}
+#        project = the Linear project name; blockers = every blockedBy issue with its status name;
+#        description = the ticket description exactly as get_issue returns it (string or null; the key is required,
+#        a missing key is bad input, exit 2, never scope=none).
+# Out:   {mode, approve: [ids], skip: [{id, reason}], comment: "[Overwatch] Auto-approved (Express)",
+#         comments: {<approved id>: "<comment> scope=<hash|none>"}} (scope revision, OPS-140: hash by
+#        skills/approve/scripts/scope-hash.sh --json; none when there is no description or no Acceptance criteria heading).
 #        A ticket is approved only when ALL hold: mode is express; Backlog, agent-ok, not human (approve-check.sh);
 #        every blocker is Done; its project's repo (ops/projects.tsv) is set to express or prototype (settings.sh,
 #        so the locked rules apply). Unlisted repo = guarded. Reasons: not-backlog|human|no-agent-ok|blocked|
@@ -14,13 +18,14 @@
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"; here="$(dirname "$0")"
 C='[Overwatch] Auto-approved (Express)'
-none() { jq -cn --arg m "$1" --arg c "$C" '{mode: $m, approve: [], skip: [], comment: $c}'; }
+none() { jq -cn --arg m "$1" --arg c "$C" '{mode: $m, approve: [], skip: [], comment: $c, comments: {}}'; }
 if [ -e "$root/.kill-switch" ] || [ -e "$root/.stand-down" ]; then none guarded; echo "auto-approve.sh: kill switch on" >&2; exit 3; fi
 die() { echo "auto-approve.sh: $*" >&2; exit 2; }
 
 input="$(cat)"
 jq -e 'type == "object" and (.doc | type) == "string" and (.tickets | type) == "array"
   and all(.tickets[]; type == "object" and (.project | type) == "string" and (.blockers | type) == "array"
+    and has("description") and ((.description | type) | IN("string", "null"))
     and all(.blockers[]; type == "object" and (.id | type) == "string" and (.state | type) == "string"))' \
   >/dev/null 2>&1 <<<"$input" || die "input must be {doc, tickets: [{id, state, labels, project, blockers: [{id, state}]}]}"
 
@@ -28,7 +33,7 @@ settings="$(jq -r .doc <<<"$input" | bash "$here/settings.sh")"
 grep -qx 'MODE=express' <<<"$settings" || { none guarded; exit 0; }
 # OPS-170: only the exact doc text settings-audit.sh audited this run; otherwise approve nothing.
 if ! jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify; then
-  jq -cn --arg c "$C" '{mode: "express", approve: [], skip: [], comment: $c, held: "settings-changed-unaudited"}'
+  jq -cn --arg c "$C" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: "settings-changed-unaudited"}'
   echo "auto-approve.sh: settings-changed-unaudited; approving nothing" >&2; exit 0
 fi
 repos="$({ grep -E '^REPO ' <<<"$settings" || true; } | jq -Rn '[inputs | split(" ") | {key: (.[1] | ascii_downcase), value: .[2]}] | from_entries')"
@@ -36,7 +41,7 @@ registry="$({ grep -v '^#' "$root/ops/projects.tsv" 2>/dev/null || true; } \
   | jq -Rn '[inputs | split("\t") | select(length >= 2) | {key: .[0], value: (.[1] | ascii_downcase)}] | from_entries')"
 
 gate="$(jq -c '[.tickets[] | {id, state, labels}]' <<<"$input" | bash "$here/../../approve/scripts/approve-check.sh" all)" || exit 2
-jq -c --argjson gate "$gate" --argjson repos "$repos" --argjson reg "$registry" --arg c "$C" '
+out="$(jq -c --argjson gate "$gate" --argjson repos "$repos" --argjson reg "$registry" --arg c "$C" '
   (.tickets | map({key: .id, value: .}) | from_entries) as $t
   | [$gate.approve[] | $t[.] as $x
      | ($reg[$x.project]) as $repo | ($repos[$repo // ""] // "guarded") as $set
@@ -45,4 +50,16 @@ jq -c --argjson gate "$gate" --argjson repos "$repos" --argjson reg "$registry" 
                         elif ($set | IN("express", "prototype")) then null
                         else "repo-\($set)" end)}] as $r
   | {mode: "express", approve: [$r[] | select(.reason == null) | .id],
-     skip: ($gate.skip + [$r[] | select(.reason != null)]), comment: $c}' <<<"$input" || die "could not decide"
+     skip: ($gate.skip + [$r[] | select(.reason != null)]), comment: $c}' <<<"$input")" || die "could not decide"
+
+# Scope revision per approved ticket: scope-hash.sh exit 2 (empty) or 3 (no criteria heading) -> none; any other
+# exit (5 ambiguous, 6 unreadable, 4 no sha256) stops the run with exit 2, so nothing is auto-approved.
+scopes='{}'
+while IFS= read -r id; do
+  [ -n "$id" ] || continue
+  rc=0; h="$(jq -c --arg id "$id" '[.tickets[] | select(.id == $id)][0] | {description}' <<<"$input" \
+    | bash "$here/../../approve/scripts/scope-hash.sh" --json 2>/dev/null)" || rc=$?
+  case "$rc" in 0) ;; 2|3) h=none ;; *) die "scope hash failed for $id" ;; esac
+  scopes="$(jq -c --arg id "$id" --arg h "$h" '. + {($id): $h}' <<<"$scopes")"
+done < <(jq -r '.approve[]' <<<"$out")
+jq -c --argjson s "$scopes" '.comment as $c | . + {comments: ($s | with_entries(.value = "\($c) scope=\(.value)"))}' <<<"$out"

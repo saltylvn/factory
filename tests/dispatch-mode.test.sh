@@ -36,7 +36,7 @@ todo() { jq -cn --arg id "$1" '{id:$id, state:"Todo", labels:["agent-ok"], comme
 route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
 # tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
 tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
-  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b}'; }
+  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b, description:null}'; }
 # audited <doc>: the stamp settings-audit.sh writes for an audited doc (OPS-170). NOAUDIT=1 leaves it out.
 audited() { mkdir -p "$tmp/logs"; jq -rn --arg d "$1" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/logs/settings-audited"; }
 auto() { local d="$1"; shift; local rc=0
@@ -127,7 +127,7 @@ test_auto_unreadable_settings_is_guarded() { fresh; tk OPS-1 Backlog agent-ok Fa
 # OPS-170: no matching audit of the settings doc (or a doc edited since) -> nothing is auto-approved.
 test_auto_held_unaudited() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; local o
   o="$(NOAUDIT=1 auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 0 ]
-  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-changed-unaudited"]' ]
+  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-changed-unaudited"]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
   audited "$GUARDED"; t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c .approve)" = '[]' ]; }
 # A stamp from an earlier run never counts: mode.sh (Step 1a, every run) clears it, so a run that skips the audit
 # (Step 1a2) holds even when the doc text matches the old stamp (Sentinel round 1: audit D1, save D2, restore D1).
@@ -136,6 +136,25 @@ test_auto_held_stale_stamp() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/
   t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.approve, .held]')" = '[[],"settings-changed-unaudited"]' ]; }
 test_mode_skip_also_clears_stamp() { fresh; mode "$EXPRESS" >/dev/null; audited "$EXPRESS"
   mode "$EXPRESS" 2026-12-08T09:05:00-0700 >/dev/null; t [ "$(rc)" = 5 ]; t [ ! -e "$tmp/logs/settings-audited" ]; }
+# Scope revision (OPS-140): each approved ticket's comment ends with scope=<scope-hash.sh of its description>.
+desc() { jq -c --arg d "$1" '. + {description: $d}'; }
+test_auto_comment_has_scope() { fresh
+  local d=$'**Goal:** g.\n\n**Acceptance criteria**\n\n- [ ] it works.\n\n**Area:** x'
+  { tk OPS-1 Backlog agent-ok Factory | desc "$d"; tk OPS-2 Backlog agent-ok Factory | desc '**Goal:** no criteria.'; tk OPS-3 Backlog agent-ok Factory; } > "$tmp/in"
+  local out; out="$(auto "$EXPRESS" < "$tmp/in")"; local want; want="$(printf '%s' "$d" | bash "$here/skills/approve/scripts/scope-hash.sh")"
+  t [ "$(jq -r '.comments["OPS-1"]' <<<"$out")" = "[Overwatch] Auto-approved (Express) scope=$want" ]
+  t [ "$(jq -r '.comments["OPS-2"]' <<<"$out")" = "[Overwatch] Auto-approved (Express) scope=none" ]
+  t [ "$(jq -r '.comments["OPS-3"]' <<<"$out")" = "[Overwatch] Auto-approved (Express) scope=none" ]
+  t [ "$(jq -r '.comments | keys | join(",")' <<<"$out")" = "OPS-1,OPS-2,OPS-3" ]; }
+test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
+  t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c .comments)" = '{}' ]; }
+# Two Acceptance criteria headings (scope-hash.sh exit 5) stop the run: nothing is auto-approved (exit 2).
+test_auto_ambiguous_scope_stops() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a\n## Acceptance criteria\n- b' > "$tmp/in"
+  local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
+test_auto_missing_description_key() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c 'del(.description)' > "$tmp/in"
+  local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
+test_auto_bad_description() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c '. + {description: 5}' > "$tmp/in"
+  auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 
 # 7. A repo set to off gets no actions at all, in both modes (Commander, 2026-12-08). War Room is off in REPOS.
 # Routed or deferred both count as "gets work"; off repos must appear in neither.
