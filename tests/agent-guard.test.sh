@@ -507,6 +507,20 @@ test_sentinel_review_body_words_allowed() {
   x_blocked sentinel "$(printf "git push origin HEAD; %s <<'MSG'\n[Sentinel] x\nMSG" "$h")" "$wt"
   x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push" "$h")" "$wt"
 }
+# OPS-239 round 1: the exemption is only for one plain review/comment post (--body-file -, one heredoc, no #, backslash or odd quote).
+test_sentinel_exemption_only_for_plain_post() {
+  local h="gh pr review 8 --repo a/b --comment --body-file -" push="git pu" api="gh a" mrg="gh pr mer"
+  push="${push}sh origin HEAD"; api="${api}pi graphql -F query=@$fh/add.graphql"; mrg="${mrg}ge 8"
+  for pl in "$push" "$api" "$mrg"; do
+    x_blocked sentinel "$(printf "bash <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "sh <<'X'\n%s\nX" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "python3 <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "cat <<'X' | bash\n%s\nX" "$pl")" "$wt"
+    x_blocked sentinel "$(printf ": # <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "%s # <<'X'\n%s\nX" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "%s \\\\<<'X'\n%s\nX" "$h" "$pl")" "$wt"; x_blocked sentinel "$(printf "%s \"<<'X'\n%s\nX" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "cat <<A; %s <<'MSG'\nx\nA\n%s\nMSG" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "%s <<'MSG' <<'B'\nx\nMSG\n%s\nB" "$h" "$pl")" "$wt"
+  done
+  x_allowed sentinel "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] x gh api, git commit\nMSG")" "$wt"
+}
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

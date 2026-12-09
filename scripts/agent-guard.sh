@@ -242,7 +242,12 @@ if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
   qhd="${S}<<-?${S}*([\"'])([A-Za-z_][A-Za-z0-9_]*)([\"'])${S}*\$"
   if [[ "$l1" =~ $qhd && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[3]}" ]]; then
     d="${BASH_REMATCH[2]}"; lastl="${rs##*$'\n'}"; bd=""; [[ "$rs" == *$'\n'* ]] && bd="${rs%$'\n'*}"
-    if [ "$(sed $'s/^\t*//' <<<"$lastl")" = "$d" ] && ! grep -qx $'\t*'"$d" <<<"$bd" && ! grep -q '\\$' <<<"$l1"; then rcmd="$l1"; fi
+    # Round 1: line 1 must be one plain `gh pr review|comment ... --body-file -` with exactly one `<<`; same head1 checks as the post rule.
+    h1="${l1/"${BASH_REMATCH[0]}"/ }"; nlt="${l1//[^<]/}"; q1="${h1//[^\']/}"; q2="${h1//[^\"]/}"
+    if [ "$(sed $'s/^\t*//' <<<"$lastl")" = "$d" ] && ! grep -qx $'\t*'"$d" <<<"$bd" && ! grep -q '\\$' <<<"$l1" \
+       && [ "${#nlt}" -eq 2 ] && [ $(( ${#q1} % 2 )) -eq 0 ] && [ $(( ${#q2} % 2 )) -eq 0 ] \
+       && ! grep -q '[#\\;&|<>$`()]' <<<"$h1" \
+       && grep -Eq "^${S}*gh${S}+pr${S}+(review|comment)${S}" <<<"$h1" && grep -Eq -- "${S}--body-file${S}+-(${S}|\$)" <<<"$h1"; then rcmd="$l1"; fi
   fi
 fi
 for r in "${rules[@]}"; do
