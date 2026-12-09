@@ -51,7 +51,7 @@ Patterns at work: orchestrator-worker, policy as code, maker-checker and separat
 ## Consequences
 - **Easier:** adding a repo is a registry row plus a mode, not a new system. Every policy change is a reviewed PR with tests. Parallel builders scale until the Mac's limit.
 - **Harder:** more shell scripts and tests to maintain. Claude Code features (subagent frontmatter, hooks) are a platform dependency: `tests/agent-tools.test.sh` pins the behavior we rely on, and the facts are re-checked against the docs on upgrades.
-- **Watch:** builder count against the Mac's cores (cap 4–5); GitHub Free means detection (the attest job) rather than prevention for anything that holds a write token; cycle time per stage and first-pass approval rate (SLTY-268).
+- **Watch:** the measured limits and their fixes in [`playbook/patterns/speed-and-bottlenecks.md`](../patterns/speed-and-bottlenecks.md) (plan usage, Actions minutes, one Mac's cores); builder count against the Mac's cores (cap 4–5); GitHub Free means detection (the attest job) rather than prevention for anything that holds a write token; cycle time per stage and first-pass approval rate (SLTY-268).
 - **Revisit:** a free GitHub org with a fork-based flow (real prevention) if detection proves too weak; a hosted runner if one Mac becomes the bottleneck.
 
 ## Factory v1 ready
