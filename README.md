@@ -6,6 +6,99 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its h
 
 **War Room:** https://war-room-salty17.vercel.app (live ops dashboard; Vercel login required; repo `saltylvn/war-room`).
 
+## Architecture (one page)
+Agents do the work; tested scripts make every approval and merge decision; every agent action passes a guard; every role has its own identity. Full reasoning: [decision record](playbook/decisions/2026-12-09-factory-v1-architecture.md).
+
+```mermaid
+flowchart LR
+  CMD(("Commander"))
+  LN[("Linear<br/>tickets = work queue")]
+  GH[("GitHub<br/>PRs + CI")]
+
+  subgraph PLAN["Plan and approve"]
+    PL["Planner · Opus<br/>design doc + tickets"]
+    RC["Recon · Haiku<br/>research"]
+    AA{{"auto-approve.sh<br/>Express, low risk only"}}
+  end
+
+  subgraph ORCH["Orchestrator: /dispatch every 20 min"]
+    RT{{"route.sh · caps.sh · budget.sh<br/>decides every action"}}
+    KS{{"kill switch"}}
+  end
+
+  subgraph WORK["Workers: hooked subagents, in parallel"]
+    BR["Breacher × 4–5 · Sonnet<br/>one worktree per ticket"]
+    SE["Sentinel · Opus<br/>+ Teams Alpha/Bravo · Sonnet"]
+  end
+
+  GD["agent-guard.sh<br/>hook on every tool call"]
+
+  subgraph GATES["Gates: policy as code"]
+    MG{{"merge-gate.sh<br/>CI · review · labels · settings · risk"}}
+    VA{{"verify-actors.sh · factory-attest<br/>(in progress)"}}
+  end
+
+  subgraph IDS["Identities"]
+    GA["GitHub Apps<br/>builder · sentinel · merger"]
+    LA["Linear app per role"]
+  end
+
+  OBS["Audit trail<br/>run log · decision records · War Room"]
+
+  CMD -->|idea| PL
+  RC -.->|research| PL
+  PL -->|tickets| LN
+  CMD -->|approve| LN
+  AA -->|approve low risk| LN
+  LN --> RT
+  KS -.->|stops everything| RT
+  RT -->|build, fix| BR
+  RT -->|review| SE
+  GD -.->|guards| BR
+  GD -.->|guards| SE
+  GA -.->|short-lived tokens| BR
+  GA -.->|short-lived tokens| SE
+  LA -.->|signed comments| SE
+  BR -->|PR + test evidence| GH
+  SE -->|signed verdict| GH
+  GH --> MG
+  VA --> MG
+  MG -->|merge low risk| GH
+  CMD -->|merge risky| GH
+  RT --> OBS
+  MG --> OBS
+  OBS -->|status report| CMD
+
+  classDef cmd fill:#629c5b,color:#0b0b0b,stroke:#629c5b
+  classDef pl fill:#ffac00,color:#0b0b0b,stroke:#ffac00
+  classDef rc fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
+  classDef br fill:#78afd7,color:#0b0b0b,stroke:#78afd7
+  classDef se fill:#e94826,color:#0b0b0b,stroke:#e94826
+  classDef ow fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
+  class CMD cmd
+  class PL pl
+  class RC rc
+  class BR br
+  class SE se
+  class RT ow
+```
+
+| Component | Why it is there | Status |
+|---|---|---|
+| Linear tickets as the work queue | One board for people and agents; statuses are the SDLC stages | live |
+| Orchestrator (`/dispatch` + `route.sh`) | Routing is tested code, not model judgment: same snapshot, same actions | live; parallel actions in review (OPS-61) |
+| Hooked worker subagents | Parallel work, a fresh focused context per ticket, the guard on every call | live |
+| Model per stage | Opus for judgment (plan, review), Sonnet for builds, Haiku for reports; up one model only after two failures | live |
+| Worktree per ticket | Parallel builds never collide; `main` is never touched | live |
+| Agent guard (PreToolUse hook) | Enforcement at the tool boundary, not in prompts; least privilege per role; fails closed | live; env-tampering rules in progress (OPS-254) |
+| Maker-checker review (≤ 3 rounds) | An independent check of every PR against its acceptance criteria; the loop is bounded | live |
+| Gates as policy as code | Approve and merge are decided by scripts with tests; risky paths never auto-merge | live; merge gate off until identities land |
+| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder App live; others planned (OPS-179, OPS-180) |
+| Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | in progress (OPS-182, OPS-183) |
+| Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
+| Audit trail | Human-on-the-loop needs every action and its reason visible | live |
+| Context engineering | Builders start at the test, not the search (baseline: 13 tool calls, 83 s before the first edit) | planned (SLTY-269) |
+
 ## The team: Special Ops
 
 I am the **Commander**. Five named agents work for me; helpers spin up per task.
