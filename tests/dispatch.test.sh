@@ -6,7 +6,7 @@ rt="$here/skills/dispatch/scripts/route.sh"
 root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
 pass=0; fail=0
 # The registry maps each project to its repo (route.sh keys the fix ledger by <repo>#<pr>, OPS-150).
-mkdir -p "$root/ops"; printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-\n' > "$root/ops/projects.tsv"
+mkdir -p "$root/ops"; printf 'Factory\tsaltylvn/the-factory\t.\t-\tready\t-\n' > "$root/ops/projects.tsv"
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 route() { FACTORY_ROOT="$root" bash "$rt"; }
 code() { set +e; FACTORY_ROOT="$root" bash "$rt" <<<"$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }

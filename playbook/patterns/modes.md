@@ -27,7 +27,7 @@ The doc holds prose plus exactly **one** fenced `json` block:
   "version": 1,
   "mode": "guarded",
   "repos": {
-    "saltylvn/factory": "guarded",
+    "saltylvn/the-factory": "guarded",
     "saltylvn/war-room": "guarded"
   },
   "updatedAt": "2026-12-08T00:00:00Z"

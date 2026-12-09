@@ -23,7 +23,7 @@ GREEN='{"ci":"green","headAt":"2026-12-08T10:00:00Z","number":7,"headSha":"01234
 RED='{"ci":"red","headAt":"2026-12-08T10:00:00Z","number":8,"headSha":"0123456789abcdef0123456789abcdef01234568","reviews":[]}'
 # The registry maps each project to its repo (route.sh keys the fix ledger by <repo>#<pr>, OPS-150).
 mkdir -p "$root/ops"
-printf '%s\n' '# header' "$(printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-')" "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\t-\tready\t-')" > "$root/ops/projects.tsv"
+printf '%s\n' '# header' "$(printf 'Factory\tsaltylvn/the-factory\t.\t-\tready\t-')" "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\t-\tready\t-')" > "$root/ops/projects.tsv"
 
 # Level 2: project priority, Urgent (1) .. Low (4), then No priority (0 or missing).
 test_project_priority() {

@@ -4,7 +4,7 @@
 # Usage: trust-check.sh <file>...      (absolute paths; each must sit under this script's own checkout)
 # Exit: 0 every file is trusted · 10 anything else (fails closed: gh missing, network down, 404, odd JSON)
 # How: the repo, host and ref are fixed here (never env, a local file or git config): `gh api --hostname github.com
-#   repos/saltylvn/factory/contents/<path>?ref=refs/heads/main` (the full ref, so a pushed tag `main` cannot shadow it,
+#   repos/saltylvn/the-factory/contents/<path>?ref=refs/heads/main` (the full ref, so a pushed tag `main` cannot shadow it,
 #   as in skills/dispatch/scripts/settings-main.sh). The local blob sha is `git hash-object --no-filters` run under
 #   `env -i` with a fixed PATH, no system or global config and --no-replace-objects, so a GIT_* variable,
 #   `git replace`, clean filter or forged local origin/main ref cannot change the answer, and a PATH shim is
@@ -15,7 +15,7 @@
 #   dirs. app-token.sh and linear-token.sh (OPS-244) set a fixed PATH and scrub GH_*/proxy/SSL_* variables before calling
 #   this, unless FACTORY_TESTING=1; run directly, this script trusts the caller's PATH for gh.
 set -uo pipefail
-REMOTE_REPO=saltylvn/factory; REMOTE_REF=refs/heads/main; REMOTE_HOST=github.com
+REMOTE_REPO=saltylvn/the-factory; REMOTE_REF=refs/heads/main; REMOTE_HOST=github.com
 tpath=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin
 no() { echo "trust-check: refused: $1" >&2; exit 10; }
 [[ $# -ge 1 ]] || no "no files named"

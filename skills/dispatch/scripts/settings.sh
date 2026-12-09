@@ -10,12 +10,12 @@
 #     factory, not war-room, and not a registry row under projects/_sandbox/.
 #   - The factory repo is never prototype: read as guarded.
 # Env: FACTORY_ROOT (default ~/Builder), FACTORY_FIRST (default 1),
-#      FACTORY_REPO (default saltylvn/factory), WAR_ROOM_REPO (default saltylvn/war-room).
+#      FACTORY_REPO (default saltylvn/the-factory), WAR_ROOM_REPO (default saltylvn/war-room).
 # Format: playbook/patterns/modes.md. The doc text is data: it is parsed with awk/jq, never sourced or evaluated.
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"
 factory_first="${FACTORY_FIRST:-1}"
-factory_repo="${FACTORY_REPO:-saltylvn/factory}"
+factory_repo="${FACTORY_REPO:-saltylvn/the-factory}"
 war_room_repo="${WAR_ROOM_REPO:-saltylvn/war-room}"
 
 fallback() { echo "settings.sh: $1; using guarded" >&2; printf 'MODE=guarded\nREPOS=none\n'; exit 0; }

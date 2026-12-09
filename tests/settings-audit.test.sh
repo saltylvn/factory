@@ -12,8 +12,8 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 export FACTORY_ROOT="$tmp" DISPATCH_LOG="$tmp/logs/dispatch.log" DISPATCH_NOW=2026-12-08T12:00:00-0800
 fresh() { rm -rf "$tmp/logs"; }
 
-MD="$(printf '# Factory settings\n\n```json\n{"version":1,"mode":"express","repos":{"saltylvn/war-room":"express","saltylvn/factory":"guarded"},"updatedAt":"2026-12-08T19:00:00Z"}\n```\n')"
-AUDIT='[Commander] Mode → express; repos: saltylvn/factory=guarded, saltylvn/war-room=express'
+MD="$(printf '# Factory settings\n\n```json\n{"version":1,"mode":"express","repos":{"saltylvn/war-room":"express","saltylvn/the-factory":"guarded"},"updatedAt":"2026-12-08T19:00:00Z"}\n```\n')"
+AUDIT='[Commander] Mode → express; repos: saltylvn/the-factory=guarded, saltylvn/war-room=express'
 # inp <updatedAt> <comments json> [content]: the dispatch input (get_document fields + Factory project comments).
 inp() { jq -cn --arg u "$1" --argjson c "$2" --arg md "${3:-$MD}" \
   '{doc: {content: $md, updatedAt: $u, updatedBy: {id: "u1", name: "saltylvn"}}, comments: $c}'; }
@@ -33,13 +33,13 @@ test_same_second_counts() { fresh; run <<<"$(inp 2026-12-08T19:00:00.900Z "$(cm 
   t grep -qx 'AUDIT=ok REASON=audited' <<<"$out"; }
 test_audit_before_edit_holds() { fresh; run <<<"$(inp 2026-12-08T19:30:00Z "$(cm "$AUDIT" 2026-12-08T19:00:01Z)")"; held settings-changed-unaudited; }
 test_audit_for_other_settings_holds() { fresh
-  run <<<"$(inp 2026-12-08T19:00:00Z "$(cm '[Commander] Mode → guarded; repos: saltylvn/factory=guarded, saltylvn/war-room=express' 2026-12-08T19:00:01Z)")"
+  run <<<"$(inp 2026-12-08T19:00:00Z "$(cm '[Commander] Mode → guarded; repos: saltylvn/the-factory=guarded, saltylvn/war-room=express' 2026-12-08T19:00:01Z)")"
   held settings-changed-unaudited; }
 test_audit_missing_repo_holds() { fresh
   run <<<"$(inp 2026-12-08T19:00:00Z "$(cm '[Commander] Mode → express; repos: saltylvn/war-room=express' 2026-12-08T19:00:01Z)")"
   held settings-changed-unaudited; }
 test_audit_order_free() { fresh
-  run <<<"$(inp 2026-12-08T19:00:00Z "$(cm '[Commander] Mode → express; repos: saltylvn/war-room=express, saltylvn/factory=guarded' 2026-12-08T19:00:01Z)")"
+  run <<<"$(inp 2026-12-08T19:00:00Z "$(cm '[Commander] Mode → express; repos: saltylvn/war-room=express, saltylvn/the-factory=guarded' 2026-12-08T19:00:01Z)")"
   t grep -qx 'AUDIT=ok REASON=audited' <<<"$out"; }
 test_audit_with_prefix_text_holds() { fresh
   run <<<"$(inp 2026-12-08T19:00:00Z "$(cm "[Breacher] $AUDIT" 2026-12-08T19:00:01Z)")"; held settings-changed-unaudited; }

@@ -35,13 +35,13 @@
   "evidence": {
     "approvalUrl": null,
     "ciRunUrl": null,
-    "prUrl": "https://github.com/saltylvn/factory/pull/62",
+    "prUrl": "https://github.com/saltylvn/the-factory/pull/62",
     "reviewUrl": null,
     "ticketUrl": "https://linear.app/saltylvn/issue/OPS-62"
   },
   "factorySha": "ffffffffffffffffffffffffffffffffffffffff",
   "holdReason": "sentinel",
-  "key": "hold:saltylvn/factory#62:cccccccccccccccccccccccccccccccccccccccc:sentinel",
+  "key": "hold:saltylvn/the-factory#62:cccccccccccccccccccccccccccccccccccccccc:sentinel",
   "kind": "merge",
   "prev": "genesis",
   "readiness": {
@@ -66,7 +66,7 @@
     "headSha": "cccccccccccccccccccccccccccccccccccccccc",
     "mergeSha": null,
     "pr": 62,
-    "repo": "saltylvn/factory",
+    "repo": "saltylvn/the-factory",
     "ticket": "OPS-62"
   },
   "tier": "approve",

@@ -2,7 +2,7 @@
 
 My agentic software building system: the playbook, tools, skills and templates that every project I build starts from, plus the agent runtime my products use.
 
-Lives at `~/Builder` on my Mac; this repo (`saltylvn/factory`, private) is its history and backup.
+Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is its history and backup.
 
 **War Room:** https://war-room-salty17.vercel.app (live ops dashboard; Vercel login required; repo `saltylvn/war-room`).
 
@@ -129,7 +129,7 @@ Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fa
 
 ## Set up on a new machine
 ```bash
-git clone https://github.com/saltylvn/factory ~/Builder
+git clone https://github.com/saltylvn/the-factory ~/Builder
 bash ~/Builder/scripts/bootstrap.sh
 ```
 Then clone the project repos listed in `projects/INDEX.md` into `~/Builder/projects/`.
