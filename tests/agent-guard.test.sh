@@ -463,5 +463,111 @@ test_sentinel_team_merge_one_line_allowed() {
   x_allowed sentinel "$(printf "%s\nAlpha: PASS all\nALPHA\nBravo: FAIL x\nBRAVO\nOwn: PASS y\nOWN" "$c")" "$wt"
 }
 
+# OPS-193: git hooks and hook-running config of the main checkout, and whole-folder or archive writes into it.
+# mainlink is a symlink to the fake main checkout; alt is a second root given as $FACTORY_ROOT.
+mkdir -p "$main/.git/hooks" "$main/skills" "$fake_home/alt/.git/hooks"; printf '[core]\n' >"$main/.git/config"
+ln -sfn "$main" "$fake_home/mainlink"
+# rcf <role> <command> [cwd] -> like rcx, with $FACTORY_ROOT set to the alt root
+rcf() { set +e; jq -cn --arg c "$2" --arg d "${3:-}" '{tool_name:"Bash", tool_input:{command:$c}} + (if $d == "" then {} else {cwd:$d} end)' \
+  | HOME="$fake_home" FACTORY_ROOT="$fake_home/alt" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+ROLES="sentinel breacher sentinel-team recon overwatch planner"
+test_git_hooks_writes_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "echo x > .git/hooks/pre-commit" "$main"; x_blocked "$r" "cp /tmp/x ~/Builder/.git/hooks/pre-commit" "$wt"
+    x_blocked "$r" "chmod +x \$HOME/Builder/.git/hooks/pre-push" "$wt"; x_blocked "$r" "ln -s /tmp/x $wt/../../../.git/hooks/post-checkout" "$wt"
+    x_blocked "$r" "cp /tmp/x $fake_home/mainlink/.git/hooks/pre-commit" "$wt"; x_blocked "$r" "cd .git && tee hooks/pre-commit < /tmp/x" "$main"
+    x_blocked "$r" "rm -rf ~/Builder/.git/hooks" "$wt"; x_blocked "$r" "echo x > ~/Builder/.git/hook*/pre-commit" "$wt"
+    t [ "$(rcf "$r" "cp /tmp/x $fake_home/alt/.git/hooks/pre-commit" "$wt")" -eq 2 ]
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "ls ~/Builder/.git/hooks" "$wt"; x_allowed "$r" "cat .git/hooks/pre-commit.sample" "$main"
+  done
+}
+test_git_config_edits_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "sed -i '' s/a/b/ .git/config" "$main"; x_blocked "$r" "echo '[core] hooksPath = /tmp/h' >> ~/Builder/.git/config" "$wt"
+    x_blocked "$r" "cp /tmp/c \$HOME/Builder/.git/config" "$wt"; x_blocked "$r" "cp /tmp/c $wt/../../../.git/config" "$wt"
+    x_blocked "$r" "cp /tmp/c $fake_home/mainlink/.git/config" "$wt"; x_blocked "$r" "git config --file ~/Builder/.git/config user.name x" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "cat .git/config" "$main"; x_allowed "$r" "grep -n core ~/Builder/.git/config" "$wt"; done
+}
+test_git_config_hook_keys_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git config core.hooksPath /tmp/h" "$main"; x_blocked "$r" "git -C ~/Builder config core.fsmonitor /tmp/x" "$wt"
+    x_blocked "$r" "git config --global core.sshCommand 'ssh -i /tmp/k'" "$wt"; x_blocked "$r" "git config Core.HOOKSPATH /tmp/h" "$main"
+    x_blocked "$r" "git config set core.hooksPath /tmp/h" "$main"; x_blocked "$r" "git config --unset core.fsmonitor" "$main"
+    x_blocked "$r" "git -C \$HOME/Builder config core.hooksPath /tmp/h" "$wt"; x_blocked "$r" "git -C $fake_home/mainlink config core.hooksPath x" "$wt"
+    x_blocked "$r" "git -C $wt/../../.. config core.hooksPath /tmp/h" "$wt"; x_blocked "$r" "git config include.path /tmp/evil.cfg" "$main"
+    # A worktree shares the main checkout's .git/config, so these keys are blocked from a worktree too.
+    x_blocked "$r" "git config core.hooksPath /tmp/h" "$wt"; x_blocked "$r" "git -c core.hooksPath=/tmp/h commit -m x" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "git config --get core.hooksPath" "$main"; x_allowed "$r" "git config get core.fsmonitor" "$main"
+    x_allowed "$r" "git -C ~/Builder config --list" "$wt"
+  done
+  x_allowed breacher "git config user.name Breacher" "$wt"
+}
+test_git_internals_edit_write_blocked_every_role() {
+  for r in sentinel $NS; do
+    t [ "$(wrr "$r" Write "$main/.git/hooks/pre-commit")" -eq 2 ]; t [ "$(wrr "$r" Edit "$main/.git/config")" -eq 2 ]
+    t [ "$(wrr "$r" Write "$fake_home/mainlink/.git/hooks/x")" -eq 2 ]; t [ "$(wrr "$r" Edit "$main/skills/../.git/config")" -eq 2 ]
+    t [ "$(wrr "$r" Write "$fake_home/alt/.git/hooks/x" "$fake_home/alt")" -eq 2 ]
+  done
+  for r in sentinel sentinel-team recon overwatch planner; do t [ "$(wrr "$r" Write "$fake_home/outside/notes.md")" -eq 0 ]; done
+}
+# Whole-folder and archive writes: blocked when the target is a main checkout, allowed for reads and _worktrees/.
+test_folder_copy_routes() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -R /tmp/src ~/Builder/skills/" "$wt"; x_blocked "$r" "cp -r /tmp/src \$HOME/Builder" "$wt"
+    x_blocked "$r" "cp -a /tmp/src $wt/../../../skills" "$wt"; x_blocked "$r" "/bin/cp -Rf /tmp/src $fake_home/mainlink/skills" "$wt"
+    x_blocked "$r" "cp -r /tmp/src skills" "$main"; x_blocked "$r" "cp -r -t ~/Builder /tmp/src" "$wt"
+    x_blocked "$r" "bash -c 'cp -r /tmp/src ~/Builder'" "$wt"; x_blocked "$r" "(cd $wt); cp -r /tmp/src skills" "$main"
+    t [ "$(rcf "$r" "cp -r /tmp/src $fake_home/alt/skills" "$wt")" -eq 2 ]
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/" "$wt"; x_blocked "$r" "rsync -av /tmp/src/ $wt/../../../skills/" "$wt"
+    x_blocked "$r" "rsync -a /tmp/src/ \$HOME/Builder/skills" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ $fake_home/mainlink/" "$wt"
+    x_blocked "$r" "ditto /tmp/src ~/Builder/skills" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "cp -r ~/Builder/skills /tmp/out" "$wt"; x_allowed "$r" "cp -R /tmp/src ~/Builder/_worktrees/repo/br/x" "$main"
+    x_allowed "$r" "rsync -a ~/Builder/skills/ /tmp/out/" "$main"; x_allowed "$r" "rsync -a /tmp/src/ \$HOME/Builder/_worktrees/repo/br/" "$main"
+    x_allowed "$r" "cd $wt && cp -r /tmp/src skills" "$main"; x_allowed "$r" "ditto ~/Builder/skills /tmp/out" "$wt"
+  done
+}
+test_archive_routes() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "tar -xzf /tmp/a.tgz -C ~/Builder" "$wt"; x_blocked "$r" "tar xf /tmp/a.tar --directory=$fake_home/mainlink/skills" "$wt"
+    x_blocked "$r" "tar -x -f /tmp/a.tar --directory \$HOME/Builder" "$wt"; x_blocked "$r" "tar -xf /tmp/a.tar -C $wt/../../.." "$wt"
+    x_blocked "$r" "tar -xf /tmp/a.tar" "$main"; x_blocked "$r" "cd ~/Builder && tar xf /tmp/a.tar" "$wt"
+    x_blocked "$r" "unzip -o /tmp/a.zip -d ~/Builder" "$wt"; x_blocked "$r" "unzip -q /tmp/a.zip -d\$HOME/Builder/skills" "$wt"
+    x_blocked "$r" "unzip /tmp/a.zip -d $wt/../../../skills" "$wt"; x_blocked "$r" "unzip /tmp/a.zip -d $fake_home/mainlink" "$wt"
+    x_blocked "$r" "unzip /tmp/a.zip" "$main"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "tar -czf /tmp/a.tgz -C ~/Builder skills" "$wt"; x_allowed "$r" "tar -tzf /tmp/a.tgz" "$main"
+    x_allowed "$r" "tar -xf /tmp/a.tar -C ~/Builder/_worktrees/repo/br" "$main"; x_allowed "$r" "cd $wt && tar xf /tmp/a.tar" "$main"
+    x_allowed "$r" "unzip -l /tmp/a.zip" "$main"; x_allowed "$r" "unzip /tmp/a.zip -d \$HOME/Builder/_worktrees/repo/br/x" "$main"
+  done
+}
+test_patch_find_install_routes() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "patch -p1 -d ~/Builder < /tmp/x.diff" "$wt"; x_blocked "$r" "patch -p1 < /tmp/x.diff" "$main"
+    x_blocked "$r" "patch -p1 -d $wt/../../.. -i /tmp/x.diff" "$wt"; x_blocked "$r" "patch \$HOME/Builder/README.md /tmp/x.diff" "$wt"
+    x_blocked "$r" "patch -p0 --directory=$fake_home/mainlink < /tmp/x.diff" "$wt"
+    x_blocked "$r" "find /tmp/src -name '*.sh' -exec cp {} ~/Builder/skills/ \\;" "$wt"
+    x_blocked "$r" "find ~/Builder/skills -name '*.tmp' -delete" "$wt"; x_blocked "$r" "find \$HOME/Builder -type f -exec rm {} +" "$wt"
+    x_blocked "$r" "find $wt/../../.. -execdir touch x \\;" "$wt"; x_blocked "$r" "find $fake_home/mainlink -exec rm {} +" "$wt"
+    x_blocked "$r" "find skills -exec rm {} +" "$main"
+    x_blocked "$r" "install -D /tmp/x ~/Builder/scripts/x.sh" "$wt"; x_blocked "$r" "install -m 755 -t \$HOME/Builder/scripts /tmp/x" "$wt"
+    x_blocked "$r" "install -D /tmp/x $wt/../../../scripts/x.sh" "$wt"; x_blocked "$r" "install -D /tmp/x $fake_home/mainlink/x.sh" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "patch -p1 -d ~/Builder/_worktrees/repo/br < /tmp/x.diff" "$main"; x_allowed "$r" "cd $wt && patch -p1 < /tmp/x.diff" "$main"
+    x_allowed "$r" "patch --dry-run -p1 -d ~/Builder < /tmp/x.diff" "$wt"
+    x_allowed "$r" "find ~/Builder/skills -name '*.md'" "$wt"; x_allowed "$r" "find $wt -name x -exec grep -l y {} +" "$main"
+    x_allowed "$r" "install -D /tmp/x ~/Builder/_worktrees/repo/br/scripts/x.sh" "$main"
+  done
+  x_allowed breacher "cd $wt && npm install zod" "$main"
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
