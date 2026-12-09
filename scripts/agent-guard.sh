@@ -168,7 +168,29 @@ if grep -Eq -- "$cont_re" <<<"$cmd"; then
     joined+="$l"$'\n'
   done <<<"$cmd"
   joined+="$carry"; cmd="${joined%$'\n'}"
+  # Round 3: a << split by the continuation itself (`<` + backslash, newline, `<'EOF'`) only exists after joining.
+  if grep -Eq '(^|[^<])<<([^<]|$)' <<<"$cmd"; then block "heredoc with a backslash-newline continuation"; fi
 fi
+# Round 3 (every role): every heredoc delimiter must be read fully and unambiguously, or bash and the guard could
+# disagree on where the body ends (<<'EO'F, <<E'OF', <<'E F', <<E\OF, <<$E). After stripping one pair of
+# surrounding quotes the word must match ^[A-Za-z_][A-Za-z0-9_]*$. Body lines are skipped until their delimiter.
+hd_op='(^|[^<])<<(-?)([^<].*|$)'; hdq=""
+while IFS= read -r l || [ -n "$l" ]; do
+  if [ -n "$hdq" ]; then
+    cur="${hdq%%$'\n'*}"; tl="$l"; [ "${cur%%|*}" = 1 ] && tl="${tl#"${tl%%[!$'\t']*}"}"
+    if [ "$tl" = "${cur#*|}" ]; then hdq="${hdq#*$'\n'}"; fi
+    continue
+  fi
+  rl="$l"
+  while [[ "$rl" =~ $hd_op ]]; do
+    dash="${BASH_REMATCH[2]}"; after="${BASH_REMATCH[3]}"; after="${after#"${after%%[![:space:]]*}"}"
+    w="${after%%[[:space:];&|<>()]*}"; w2="$w"
+    if [[ "$w" =~ ^\'(.*)\'$ || "$w" =~ ^\"(.*)\"$ ]]; then w2="${BASH_REMATCH[1]}"; fi
+    [[ "$w2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || block "heredoc delimiter the guard cannot read: $(head -c 40 <<<"$w")"
+    s=0; [ "$dash" = "-" ] && s=1
+    hdq+="$s|$w2"$'\n'; rl="${after:${#w}}"
+  done
+done <<<"$cmd"
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
 git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
