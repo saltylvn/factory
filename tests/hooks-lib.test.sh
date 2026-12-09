@@ -143,7 +143,8 @@ test_dry_run_would_block_refuses_symlinked_file() {
 test_log_files_are_private() {
   reset
   printf '{"hook_event_name":"Stop"}' | bash "$h/log-activity.sh"
-  t [ "$(stat -f %Lp "$(logfile)" 2>/dev/null || stat -c %a "$(logfile)")" = "600" ]
+  # GNU stat first: on Linux `stat -f` means filesystem status and exits 0 with other output.
+  t [ "$(stat -c %a "$(logfile)" 2>/dev/null || stat -f %Lp "$(logfile)")" = "600" ]
 }
 test_bad_factory_root_writes_nothing() {
   reset; bad="$(mktemp -d)"
