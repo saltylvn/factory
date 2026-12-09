@@ -110,6 +110,8 @@ app_id="$(val FACTORY_APP_ID)"; inst="$(val FACTORY_APP_INSTALLATION_ID)"; key="
 # folder. Plain string matching only: no other expansion, no eval, no sourcing. Errors name the resolved path
 # (a path is not a secret), never the key's contents.
 key="${key:-$keyname}"
+# The quoted ~/ is matched as literal text on purpose.
+# shellcheck disable=SC2088
 case "$key" in
   '~/'*)       key="$HOME/${key#'~/'}" ;;
   '$HOME/'*)   key="$HOME/${key#'$HOME/'}" ;;

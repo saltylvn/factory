@@ -176,7 +176,10 @@ keyform() { # <FACTORY_APP_KEY value> : rewrite breacher's app.env with that key
   { cat "$tmp/app.env.orig"; printf 'FACTORY_APP_KEY=%s\n' "$1"; } > "$cfg/app.env"; chmod 600 "$cfg/app.env"
   rm -f "$fr/curl.log"; set +e; HOME="$home" run "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e
 }
-for form in '~/keys/k.pem' '$HOME/keys/k.pem' '${HOME}/keys/k.pem' "$home/keys/k.pem" 'sub/k.pem' './sub/k.pem'; do
+# A literal ~/ is the config text under test.
+# shellcheck disable=SC2088
+tilde_form='~/keys/k.pem'
+for form in "$tilde_form" '$HOME/keys/k.pem' '${HOME}/keys/k.pem' "$home/keys/k.pem" 'sub/k.pem' './sub/k.pem'; do
   keyform "$form"; t [ "$mrc" -eq 0 ]; t [ "$(cat "$tmp/out")" = "$TOKEN" ]
 done
 keyform '$HOME/keys/nope.pem'                                                         # truly missing: fails closed
@@ -185,7 +188,7 @@ keyform 'sub/nope.pem'; t [ "$mrc" -eq 8 ]; t grep -qF "unreadable: $cfg/sub/nop
 keyform '$USER/keys/k.pem'; t [ "$mrc" -eq 8 ]; t grep -qF "unreadable: $cfg/\$USER/keys/k.pem" "$tmp/err"   # no other expansion
 keyform '$(touch '"$tmp"'/pwned)/k.pem'; t [ "$mrc" -eq 8 ]; t [ ! -e "$tmp/pwned" ]                     # no eval
 keyform '$HOMEkeys/k.pem'; t [ "$mrc" -eq 8 ]; t grep -qF "unreadable: $cfg/\$HOMEkeys/k.pem" "$tmp/err"   # only a whole $HOME/ prefix
-chmod 644 "$home/keys/k.pem"; keyform '~/keys/k.pem'
+chmod 644 "$home/keys/k.pem"; keyform "$tilde_form"
 t [ "$mrc" -eq 8 ]; t grep -qF "permissions too open (chmod 600): $home/keys/k.pem" "$tmp/err"; chmod 600 "$home/keys/k.pem"
 t bash -c '! grep -q "fake key" "$1" "$2"' _ "$tmp/out" "$tmp/err"
 cp "$tmp/app.env.orig" "$cfg/app.env"; chmod 600 "$cfg/app.env"
