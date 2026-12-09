@@ -4,17 +4,17 @@ Dated 2026-12-09 (OPS-201). The rules for spending the $20-plan budget on agent 
 
 ## Model ladder
 
-- **Sonnet is the default** for builders (Breacher) and the reviewer (Sentinel).
-- **Opus only for hard planning** (Planner, design-doc decisions). The reviewer runs on Sonnet per the Commander's 2026-12-09 order, which supersedes "Opus until measured".
-- **Sonnet reviewer is the Commander's order (2026-12-09), not a measured result.** The OPS-185 eval is still wanted to confirm it. Until that eval reports, do not treat Sonnet as proven good enough for review.
+- **Sonnet is the default** for builders. The Sentinel slice runners (`sentinel-team`) also run on Sonnet.
+- **Opus for hard planning and the reviewer (Sentinel)**, per the Commander's later 2026-12-09 order (OPS-246), which reverses the same-day Sonnet order (OPS-235). Planner (design-doc decisions) stays on Opus.
+- **Reviewer model is the Commander's order, not a measured result.** The OPS-185 eval no longer gates the model choice.
 - **Haiku for grunt work**: status reports, recon, research, doc and template chores, lookups.
 - **Up one model after two misses**: if a task fails twice on its current model, move it up one step (Haiku to Sonnet, Sonnet to Opus). Never start higher than the table says.
 - The model per role lives in the `model` column of `ops/identities.tsv` once it exists; this table must match it.
 
 | Role or task | Model |
 |---|---|
-| Planner (hard planning) | Opus |
-| Breacher (builds), Sentinel (reviews) | Sonnet |
+| Planner (hard planning), Sentinel (reviews) | Opus |
+| Breacher (builds), Sentinel slice runners | Sonnet |
 | Recon, status, research, doc/template chores, lookups | Haiku |
 
 ## Sessions

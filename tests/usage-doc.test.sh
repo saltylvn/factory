@@ -21,8 +21,8 @@ t grep -q 'Opus' <(section "Model ladder")
 t grep -q 'Haiku' <(section "Model ladder")
 t grep -qi 'hard planning' <(section "Model ladder")
 t grep -q 'two misses' <(section "Model ladder")
-t grep -q 'reviewer runs on Sonnet' <(section "Model ladder")
-t grep -q 'OPS-185' <(section "Model ladder")
+t grep -q 'Opus for hard planning and the reviewer (Sentinel)' <(section "Model ladder")
+t grep -q 'Sentinel slice runners' <(section "Model ladder")
 
 # Sessions: short sessions and /clear between tickets.
 t grep -q '/clear' <(section "Sessions")
