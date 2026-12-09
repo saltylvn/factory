@@ -72,7 +72,8 @@ roots=("$HOME/Builder"); [ -n "${FACTORY_ROOT:-}" ] && roots+=("$FACTORY_ROOT")
 cwd="$(jq -r '.cwd | strings' <<<"$input")"
 # A body that starts (after blanks and markdown marks) with [Sentinel], any case.
 SIG='[[:space:]*_>#`~-]*\[[[:space:]]*sentinel[[:space:]]*\]'
-starts_sentinel() { tr '\n\r\t' '   ' <<<"$1" | head -c 4096 | grep -Eiq "^${SIG}"; }
+# Cut to 4096 characters before any pipe: under pipefail a long body would make tr die of SIGPIPE (fail open).
+starts_sentinel() { local b="${1:0:4096}"; b="${b//[$'\n\r\t']/ }"; grep -Eiq "^${SIG}" <<<"$b"; }
 # xpath <token> <base> -> resolved path; ~ and $HOME expand, relative joins base; any other $, ` or glob fails.
 xpath() {
   local p="$1"
@@ -136,6 +137,7 @@ case "$tool" in
   *) exit 0 ;;
 esac
 cmd="$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null)" || block "unreadable command"
+cmd="${cmd//$'\\\n'/ }"   # OPS-165: join backslash-newline continuations so every rule sees one line
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
 git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
@@ -200,7 +202,7 @@ if [ "$role" != "sentinel" ]; then
   # A post must be one plain command whose body is inline, a heredoc, or a readable file the guard can check.
   if grep -Eq "${CMDW}gh(${S}[^;&|]*)?${S}(pr|issue)${S}+comment(${S}|$)" <<<"$ncmd" \
      || { grep -Eq "${CMDW}gh(${S}[^;&|]*)?${S}api(${S}|$)" <<<"$ncmd" \
-          && grep -Eq -- "(^|${S})(-f|-F|--field|--raw-field|--input|-X|--method)(${S}|=|$)" <<<"$ncmd"; }; then
+          && grep -Eq -- "(^|${S})(-[[:alnum:]]*[fFX]|--(field|raw-field|input|method)([=[:space:]]|$))" <<<"$ncmd"; }; then
     line1="${cmd%%$'\n'*}"; rest=""; [[ "$cmd" == *$'\n'* ]] && rest="${cmd#*$'\n'}"
     hd_re="<<-?[[:space:]]*([\"']?)([A-Za-z_][A-Za-z0-9_]*)[\"']?"; heredoc=0
     if [[ "$line1" =~ $hd_re ]]; then
@@ -215,15 +217,15 @@ if [ "$role" != "sentinel" ]; then
     if grep -q '[;&|<>$`]' <<<"$head1"; then block "post must be one plain command: $(head -c 80 <<<"$cmd")"; fi
     while IFS= read -r m; do
       [ -n "$m" ] || continue
-      v="$(sed -E 's/^[[:space:]]*(--body-file|--input)(=|[[:space:]]+)//; s/^[[:space:]]*-F[[:space:]]+//; s/^=@//' <<<"$m" | tr -d "\"'")"
-      if [[ "$v" == *=@* ]]; then v="${v#*=@}"                    # gh api -F key=@file: check the file
-      elif [[ "$m" =~ ^[[:space:]]*-F && "$v" == *=* ]]; then continue; fi   # gh api -F key=value: inline text, checked above
+      v="$(sed -E 's/^[[:space:]]*(--body-file|--input)(=|[[:space:]]+)//; s/^[[:space:]]*(-[[:alnum:]]*F|--field)(=|[[:space:]]*)//; s/^=@//' <<<"$m" | tr -d "\"'")"
+      if [[ "$v" == *=@* ]]; then v="${v#*=@}"                    # gh api -F key=@file (also -Fkey=@file): check the file
+      elif [[ "$m" =~ ^[[:space:]]*(-[[:alnum:]]*F|--field) && "$v" == *=* ]]; then continue; fi   # -F key=value: inline text, checked above
       if [ "$v" = "-" ]; then [ "$heredoc" = 1 ] || block "post: a stdin body only from a heredoc"; continue; fi
       bf="$(xpath "$v" "$cwd")" || block "post: unresolvable body file $(head -c 80 <<<"$v")"
       [ -f "$bf" ] && [ -r "$bf" ] || block "post: unreadable body file $(head -c 80 <<<"$v")"
       bcontent="$(head -c 4096 "$bf")"
-      if starts_sentinel "$bcontent" || grep -q 'PullRequestReview' <<<"$bcontent"; then block "post: body file signed [Sentinel] or a review mutation"; fi
-    done < <(grep -oE -- "(--body-file|--input)(=|${S}+)[^[:space:]]+|(^|${S})-F${S}+[^[:space:]]+|=@[^[:space:]]+" <<<"$head1" || true)
+      if starts_sentinel "$bcontent" || grep -q 'PullRequestReview' "$bf"; then block "post: body file signed [Sentinel] or a review mutation"; fi
+    done < <(grep -oE -- "(--body-file|--input|--field)(=|${S}+)[^[:space:]]+|(^|${S})-[[:alnum:]]*F${S}*[^[:space:]]+|=@[^[:space:]]+" <<<"$head1" || true)
   fi
 fi
 
