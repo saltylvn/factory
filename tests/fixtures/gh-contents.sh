@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test fixture (OPS-238): what `gh api repos/<o>/<r>/contents/ops/dispatch.env?ref=main` returns, built from a local
+# Test fixture (OPS-238): what `gh api repos/<o>/<r>/contents/ops/dispatch.env?ref=refs/heads/main` returns, built from a local
 # file that stands in for the copy merged on the remote default branch. No network.
 # Usage: gh-contents.sh <file>
 # Env: REMOTE_MODE = ok (default) | fail (HTTP 502) | dir (a directory entry) | badsha (sha of other content) |

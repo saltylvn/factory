@@ -16,7 +16,7 @@ for c in gh linear; do printf '#!/bin/sh\necho called >> "%s/external-calls"\nex
 # $REMOTE_ENV by tests/fixtures/gh-contents.sh; every other gh call still counts as an external call.
 cat > "$tmp/bin/gh" <<STUB
 #!/bin/sh
-[ "\$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=main" ] \\
+[ "\$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \\
   && exec bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_ENV"
 echo called >> "$tmp/external-calls"; exit 1
 STUB

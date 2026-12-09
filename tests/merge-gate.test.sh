@@ -28,7 +28,7 @@ case "$1 $2" in
   "pr view")  if [ -e "$MERGED_MARK" ]; then jq '.state = "MERGED" | .mergeCommit = {oid: "feedface00000000000000000000000000000000"}' "$FIX_PR"; else cat "$FIX_PR"; fi ;;
   "pr merge") [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
   "run list") cat "$FIX_RUNS" ;;
-  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=main" ] \
+  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
       || { echo "unexpected gh api call: $*" >&2; exit 1; }
     bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
@@ -311,7 +311,7 @@ test_ops238_replace_ref_holds() { reset; remote_off; commit_env "$OFF"; printf '
 test_ops238_remote_on_local_off_merges() { reset; commit_env "$OFF"; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_ops238_reads_main_on_github() { reset; GH_HOST=evil.example GH_REPO=evil/repo gate; t [ "$code" -eq 0 ]
-  t grep -qxF 'api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=main' "$GH_LOG"; }
+  t grep -qxF 'api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
 # Fail closed: unreachable, missing, not a file, not JSON, no content, or content that does not match its sha or size.
 test_ops238_remote_unreachable_holds() { reset; REMOTE_MODE=fail gate; hold settings-unreadable; t grep -q '^DETAIL=.*remote' <<<"$out"; }
 test_ops238_remote_missing_holds() { reset; rm -f "$REMOTE_ENV"; gate_base; hold settings-unreadable; }
