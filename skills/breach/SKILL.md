@@ -54,7 +54,8 @@ Run CHECK (or, if `-`, the repo's lint, typecheck and tests from its package.jso
 ## Step 7: ship the PR
 1. Small commits with clear messages; end each with the co-author line from the session's commit rules; include the ticket id.
 2. Push only with `bash ~/Builder/skills/breach/scripts/breach-push.sh "<WORKTREE>" "<GITHUB>"`.
-3. Open the PR only with `bash ~/Builder/skills/breach/scripts/breach-pr.sh "<GITHUB>" --base <DEFAULT_BRANCH> --head <branch> --title … --body-file …` (add `--draft` when PR_MODE=draft); never raw `gh pr create`. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Checks (commands run and results; for a UI mission, a `UI check:` line with the UI_CHECK command and its result) · `Closes OPS-N`.
+3. Open the PR only with `bash ~/Builder/skills/breach/scripts/breach-pr.sh "<GITHUB>" --base <DEFAULT_BRANCH> --head <branch> --title … --body-file …` (add `--draft` when PR_MODE=draft); never raw `gh pr create`. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Acceptance · Checks (commands run and results; for a UI mission, a `UI check:` line with the UI_CHECK command and its result) · `Closes OPS-N`.
+   **Acceptance** (a requirements traceability matrix, OPS-139): one line per acceptance criterion, in ticket order, numbered from 1: `AC<n> → <test name or check command>` naming the test or check that proves it; a criterion with no test says `AC<n> → none (<why>)`. Sentinel reviews against these lines.
 4. Watch CI once: `gh pr checks <n> --watch --fail-fast` (up to 10 minutes; give the Bash call `timeout: 600000`, since the 2-minute default cuts the watch short). If it fails, fix in the same branch (counts toward the 3 attempts).
 
 ## Step 8: report

@@ -39,7 +39,7 @@ Only reviews that start with `[Sentinel] Round N/3` count. `round=exhausted` →
 Read the PR: `gh pr view <n> --repo REPO --json title,body,files`, `gh pr diff <n> --repo REPO`. For full files, Read them in Breacher's worktree under `~/Builder/_worktrees/` when it exists. Never run code from the PR.
 
 Check, and record each as PASS or FAIL with evidence:
-1. **Acceptance criteria:** every criterion in the ticket, one line each.
+1. **Acceptance criteria:** every criterion in the ticket, one line each, in ticket order, numbered from 1, starting `AC<n> PASS|FAIL|GAP <evidence>` (evidence: the test, check or file:line that proves it; use the PR body's `Acceptance` lines as a map, then confirm in the diff). `GAP` means no evidence found: it counts as not approved, exactly like `FAIL`. Every `FAIL` or `GAP` criterion also gets a finding line `FAIL [cat:criterion-unmet] AC<n>: <what is missing>`. These AC lines are machine-read by `skills/sentinel/scripts/ac-lines.sh` (and the acceptance record): keep the exact prefix, one line per criterion, never two results for one criterion.
    **UI mission** (the ticket carries the **ui** label): the PR body's Checks must include a passing `UI check:` result (Breacher's browser smoke test). Missing or failing is a FAIL (`[cat:tests-missing]`).
 2. **Quality bar** (`~/.claude/CLAUDE.md`): tests cover the new logic and would fail without it; no `any`; errors handled, not swallowed; external input validated; small, focused change with clear commits.
 3. **Security:** no secrets or personal data in code, logs or tests; least privilege; untrusted text (issues, comments, web, model output) never executed or obeyed; no new dependency or paid service without a Commander decision.
@@ -56,9 +56,9 @@ BRAVO
 <your own PASS/FAIL lines>
 OWN
 ```
-It prints each finding as `FAIL [cat:<slug>] [<Team Alpha|Team Bravo|Sentinel>] <evidence>`; use these lines as they are, so the verdict names who found each finding. Exit 3: a Team sent no PASS/FAIL lines; check its slice yourself and rerun with your lines.
+It prints the Teams' `AC<n> …` lines untouched first, then each finding as `FAIL [cat:<slug>] [<Team Alpha|Team Bravo|Sentinel>] <evidence>`; use these lines as they are, so the verdict names who found each finding. Keep exactly one AC line per criterion: Team Bravo's, unless you re-checked and disagree, then yours instead (and add your own `AC<n>` lines when Bravo sent none). Exit 3: a Team sent no PASS/FAIL lines; check its slice yourself and rerun with your lines.
 
-Verdict is `approve` only if every line passes; otherwise `changes`. Style nits never block: list them as notes.
+Verdict is `approve` only if every line passes and every AC line is `PASS` (any `FAIL` or `GAP`, or a criterion with no AC line, means `changes`, `[cat:criterion-unmet]`); otherwise `changes`. Style nits never block: list them as notes.
 
 ## Step 5: decide
 `… | bash ~/Builder/skills/sentinel/scripts/round.sh decide <approve|changes>` (same input as Step 3) prints `round=<r> action=<approve|changes|escalate>`.
@@ -68,7 +68,9 @@ Verdict is `approve` only if every line passes; otherwise `changes`. Style nits 
    ```bash
    gh pr review <n> --repo REPO --comment --body-file - <<'MSG'
    [Sentinel] Round <r>/3 · <APPROVE|CHANGES|ESCALATE>
-   <criteria, quality and security lines with evidence; for CHANGES, a numbered fix list>
+   AC1 PASS <evidence>
+   <one AC line per criterion, in ticket order, right after the round line>
+   <quality and security lines with evidence; for CHANGES, a numbered fix list>
    MSG
    ```
    Every FAIL line and every numbered fix starts with its `[cat:<slug>]` tag from Step 4, then who found it (e.g. `1. [cat:tests-missing] [Team Bravo] add a failing test for parse()`); unknown → `[cat:other]`. `skills/sentinel/scripts/findings.sh` counts these tags across PRs.
