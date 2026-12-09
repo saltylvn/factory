@@ -50,6 +50,9 @@ scripts/linear-token.sh
 scripts/trust-check.sh
 ops/sprint.env
 ops/dispatch.env
+# Static Factory config and the script that validates it (OPS-158).
+ops/factory.json
+scripts/factory-config.sh
 # The prototype lane's dependency allowlist: adding a tool is a Commander decision.
 toolbox/registry.md
 CLAUDE.md
