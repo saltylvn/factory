@@ -36,7 +36,7 @@ todo() { jq -cn --arg id "$1" '{id:$id, state:"Todo", labels:["agent-ok"], comme
 route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
 # tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
 tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
-  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b}'; }
+  '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b, description:null}'; }
 auto() { local d="$1"; shift; local rc=0
   jq -cs --arg doc "$d" '{doc: $doc, tickets: .}' | bash "$S/auto-approve.sh" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
 approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
@@ -135,6 +135,8 @@ test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Fac
   t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c .comments)" = '{}' ]; }
 # Two Acceptance criteria headings (scope-hash.sh exit 5) stop the run: nothing is auto-approved (exit 2).
 test_auto_ambiguous_scope_stops() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a\n## Acceptance criteria\n- b' > "$tmp/in"
+  local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
+test_auto_missing_description_key() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c 'del(.description)' > "$tmp/in"
   local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
 test_auto_bad_description() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c '. + {description: 5}' > "$tmp/in"
   auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }

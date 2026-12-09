@@ -42,7 +42,7 @@ Derived from Linear and GitHub, so the Commander never logs the event itself.
 Every approval records which revision of the ticket was approved, as a content hash (a content-addressed revision id; design doc 3.4, Open question 3). Later changes and the acceptance record are checked against it.
 
 - **Where:** `/approve` comments `[Commander] Human approval via /approve. scope=<hash>`; Express auto-approval comments `[Overwatch] Auto-approved (Express) scope=<hash>`.
-- **Hash:** `skills/approve/scripts/scope-hash.sh` (`--json` takes get_issue's JSON). It prints 32 hex characters (128 bits of sha256) of the **whole description minus the Readiness block** (the column-0 `**Readiness:**` line and the list under it). Any edit to the ticket body voids the approval.
+- **Hash:** `skills/approve/scripts/scope-hash.sh` (`--json` takes get_issue's JSON). It prints 32 hex characters (128 bits of sha256) of the **whole description minus the Readiness block** (the column-0 `**Readiness:**` line and, directly under it, only blank lines and the `Clarity|Complexity|Verifiability <1-3>:` and `To raise:` reason bullets; any other line is hashed). Any edit to the ticket body voids the approval.
 - **Normalisation:** only what Linear rewrites on save. Line ends (`\r\n` and a lone `\r`) are handled everywhere. Code fences and backtick spans are hashed as written. Outside code:
   - markdown escapes are undone;
   - bare-name autolinks (`[route.sh](<http://route.sh>)`) read as their text, but an https → http change does not;
@@ -53,7 +53,7 @@ Every approval records which revision of the ticket was approved, as a content h
 
   The exact rules are in the script header. Changing them changes every hash, so it is a Commander decision.
 - **Exits:** 2 (empty description) and 3 (no Acceptance criteria heading) record `scope=none`, which the acceptance record shows as a gap. 5 (two Acceptance criteria headings or Readiness blocks) and 6 (jq missing or unreadable input) are **holds**: the approval stops and never records `none`.
-- **Checking:** a current `none` or any non-zero exit where a hash was recorded is a **mismatch** (hold), never a pass.
+- **Checking:** use `--json` only; a current `none` or any non-zero exit where a hash was recorded is a **mismatch** (hold), never a pass.
 
 ## Learning from reasons
 A reason other than `deliberate-approval` seen 3+ times in 30 days becomes a `/plan` fix through the lessons loop (`lessons-loop.md`).

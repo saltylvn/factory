@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Express auto-approval (OPS-85): decides which Backlog tickets dispatch moves to Todo on its own.
 # Deterministic (jq only), no model judgment. Reuses approve-check.sh for the state/label gate.
-# Stdin: {doc: "<Factory settings doc markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}], description?}]}
+# Stdin: {doc: "<Factory settings doc markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}], description}]}
 #        project = the Linear project name; blockers = every blockedBy issue with its status name;
-#        description = the ticket description exactly as get_issue returns it (string or null).
+#        description = the ticket description exactly as get_issue returns it (string or null; the key is required,
+#        a missing key is bad input, exit 2, never scope=none).
 # Out:   {mode, approve: [ids], skip: [{id, reason}], comment: "[Overwatch] Auto-approved (Express)",
 #         comments: {<approved id>: "<comment> scope=<hash|none>"}} (scope revision, OPS-140: hash by
 #        skills/approve/scripts/scope-hash.sh --json; none when there is no description or no Acceptance criteria heading).
@@ -22,7 +23,7 @@ die() { echo "auto-approve.sh: $*" >&2; exit 2; }
 input="$(cat)"
 jq -e 'type == "object" and (.doc | type) == "string" and (.tickets | type) == "array"
   and all(.tickets[]; type == "object" and (.project | type) == "string" and (.blockers | type) == "array"
-    and ((.description | type) | IN("string", "null"))
+    and has("description") and ((.description | type) | IN("string", "null"))
     and all(.blockers[]; type == "object" and (.id | type) == "string" and (.state | type) == "string"))' \
   >/dev/null 2>&1 <<<"$input" || die "input must be {doc, tickets: [{id, state, labels, project, blockers: [{id, state}]}]}"
 

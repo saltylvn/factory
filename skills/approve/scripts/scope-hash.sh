@@ -4,8 +4,10 @@
 # Usage: scope-hash.sh          stdin = the description text, exactly as Linear's get_issue returns it
 #        scope-hash.sh --json   stdin = a JSON object with `description` (string or null), e.g. get_issue's output
 # Out:   32 lowercase hex chars (the first 128 bits of sha256; shasum -a 256, else sha256sum).
-# What is hashed: the WHOLE description except the Readiness block (a column-0 line starting `**Readiness:**`
-#   and the blank and list lines directly under it, since that block holds the hash itself). It must have
+# What is hashed: the WHOLE description except the Readiness block (OPS-147 writes it; it holds the hash itself):
+#   a column-0 line starting `**Readiness:**`, then directly under it only blank lines and OPS-147's reason
+#   bullets (`- Clarity|Complexity|Verifiability <1-3>: ...` and `- To raise: ...`, `-` or `*`). The first other
+#   line ends the block and is hashed, so criteria can never hide in it. It must have
 #   exactly one Acceptance criteria heading (`**Acceptance criteria**...`, `**Acceptance criteria:**...` or
 #   `#..###### Acceptance criteria`, case-insensitive, outside code fences) and at most one Readiness block.
 # Normalisation (only what Linear rewrites on save; changing it changes every hash: a Commander decision):
@@ -21,7 +23,8 @@
 # Exit: 2 empty description (callers record scope=none); 3 no Acceptance criteria heading (scope=none);
 #   4 no sha256 tool; 5 more than one Acceptance criteria heading or Readiness block (callers hold/stop, never none);
 #   6 jq missing or the input unreadable (callers stop).
-# For checkers (OPS-144 dispatch hold, OPS-147 readiness): compare against the recorded hash; a current `none`
+# For checkers (OPS-144 dispatch hold, OPS-147 readiness): use --json only (plain-text mode reads stdin through
+#   the shell, which drops trailing newlines, so it can differ at an unclosed fence); compare against the recorded hash; a current `none`
 #   or ANY non-zero exit when a hash was recorded is a MISMATCH (hold), never a pass.
 set -euo pipefail
 die() { echo "scope-hash.sh: $1" >&2; exit "$2"; }
@@ -40,7 +43,7 @@ def norm:
   | sub("^[-*+] "; "- ") | sub("^- \\[[ xX]\\]( |$)"; "- ");
 def ac_heading: test("^ {0,3}(\\*\\*acceptance criteria(\\*\\*|:\\*\\*)|#{1,6}[ \t]+acceptance criteria([ \t:]|$))"; "i");
 def readiness: test("^\\*\\*Readiness:\\*\\*");
-def under_readiness: test("^[ \t]*$|^[ \t]*([-*+]|[0-9]+[.)])[ \t]");
+def under_readiness: test("^[ \t]*$|^[ \t]*[*-][ \t]*((Clarity|Complexity|Verifiability) [1-3]|To raise):");
 def scope:
   if gsub("\\s"; "") == "" then {status: "empty"}
   else
@@ -55,7 +58,7 @@ def scope:
            | if $o then .fence = $o.f | .out += [{f: true, s: $l}] else .out += [{f: false, s: $l}] end
          end)
      | .out) as $lines
-    # 2. Drop the Readiness block: its line and the blank/list lines directly under it.
+    # 2. Drop the Readiness block: its line and the blank lines and reason bullets directly under it.
     | (reduce $lines[] as $x ({skip: false, n: 0, out: []};
          if ($x.f | not) and ($x.s | readiness) then .skip = true | .n += 1
          elif .skip and ($x.f | not) and ($x.s | under_readiness) then .

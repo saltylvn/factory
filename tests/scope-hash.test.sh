@@ -77,9 +77,15 @@ test_https_to_http_differs()  { differ "$(with 'https://example.com/docs' '[http
                                       "$(with 'https://example.com/docs' '[https://example.com/docs](<http://example.com/docs>)')"; }
 test_lone_cr_not_deleted()    { differ $'**Acceptance criteria**\n- a\rb' $'**Acceptance criteria**\n- ab'; }
 
-# Readiness block (holds the hash itself) is left out; only one is allowed.
-test_readiness_block_ignored() { same "$base" "$base"$'\n\n**Readiness:**\n\n* scope=0123\n* ready'
-  same "$base"$'\n**Readiness:** v1\n- a' "$base"$'\n**Readiness:** v2\n- b\n- c'; }
+# Readiness block (holds the hash itself) is left out: its line, blank lines and OPS-147 reason bullets only.
+R1=$'\n\n**Readiness:** 2/3 scope=0123\n\n- Clarity 2: one criterion is vague.\n- To raise: name the file.'
+R2=$'\n**Readiness:** 3/3 scope=4567\n* Clarity 3: clear.\n* Complexity 1: small.\n* Verifiability 3: tests named.\n* To raise: nothing.'
+test_readiness_block_ignored()  { same "$base" "$base$R1"; }
+test_readiness_value_changed()  { same "$base"$'\n**Readiness:** v1\n- Clarity 1: a' "$base"$'\n**Readiness:** v2\n- Clarity 1: a'; }
+test_reason_bullets_changed()   { same "$base$R1" "$base$R2"; }
+test_readiness_appended_criterion() { differ "$base" "$base"$'\n\n**Readiness:** ready\n- [ ] Also delete the logs.'; }
+test_readiness_extra_bullet()   { differ "$base$R1" "$base$R1"$'\n- [ ] Also delete the logs.'; }
+test_reason_bullet_rewritten()  { differ "$base$R1" "${base}${R1/'- Clarity 2: one criterion is vague.'/'- Also delete the logs.'}"; }
 test_readiness_ends_at_text() { differ "$base"$'\n**Readiness:**\n- a\nAfter.' "$base"$'\n**Readiness:**\n- a\nChanged.'; }
 test_readiness_must_be_col0() { differ "$base"$'\n  **Readiness:** x' "$base"$'\n  **Readiness:** y'; }
 test_readiness_in_fence_hashed() { differ "$base"$'\n```\n**Readiness:**\n- a\n```' "$base"$'\n```\n**Readiness:**\n- b\n```'; }
