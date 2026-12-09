@@ -7,6 +7,7 @@ fc="$here/scripts/factory-config.sh"
 real="$here/ops/factory.json"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
+# shellcheck disable=SC2053  # the pattern is meant to glob
 m() { [[ "$1" == $2 ]]; }   # glob match: m "$text" "*pattern*"
 nm() { ! m "$1" "$2"; }
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
