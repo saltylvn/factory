@@ -17,6 +17,19 @@
 #   too-open cache is revoked before it is replaced.
 # Exit: 2 bad input (role not in the registry) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
 set -euo pipefail
+# Fixed PATH and scrubbed environment (OPS-244), unless FACTORY_TESTING=1: no caller PATH shim, and no GH_*, GITHUB_*TOKEN,
+# proxy or CA-bundle variable can redirect gh or curl. Tests need their stubs on PATH, hence the flag.
+if [[ "${FACTORY_TESTING:-}" != 1 ]]; then
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin; export PATH
+  for v in $(compgen -e GH_) GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME OPENSSL_CONF OPENSSL_MODULES SSLKEYLOGFILE \
+           XDG_CONFIG_HOME XDG_CONFIG_DIRS XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME; do unset "$v"; done
+  # HOME from the user database, not the environment: gh and curl read config under it (a planted gh config can set
+  # http_unix_socket or api_host). macOS: dscl; Linux: getent.
+  u="$(id -un)"; h="$(dscl . -read "/Users/$u" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')" || h=""
+  [[ -n "$h" ]] || h="$(getent passwd "$u" 2>/dev/null | cut -d: -f6)" || h=""
+  [[ "$h" == /* && -d "$h" ]] || { echo "linear-token: cannot read the home folder from the user database" >&2; exit 8; }
+  HOME="$h"; export HOME
+fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 [[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 role="${1:-}"; mode="${2:-}"
@@ -41,7 +54,7 @@ private() { [[ "$(ls -ld "$1" 2>/dev/null | cut -c5-10)" == "------" ]]; }   # n
 urlenc() { printf '%s' "$1" | jq -rRj '@uri'; }   # form values; the value goes in on stdin, not argv
 val() { sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$envf" | tail -1; }
 # oauth <endpoint> <form body on stdin> : prints the response body
-oauth() { curl -sS --fail --max-time 20 -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
+oauth() { curl -q -sS --fail --max-time 20 -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
             --data @- "https://api.linear.app/oauth/$1" 2>/dev/null; }
 cached() { [[ -f "$cache" && ! -L "$cache" ]] && private "$cache" || return 1
   local age; age=$(( $(date +%s) - $(date -r "$cache" +%s) )); [[ "$age" -ge 0 && "$age" -le "$max" ]]; }
