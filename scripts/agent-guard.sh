@@ -193,8 +193,9 @@ while IFS= read -r l || [ -n "$l" ]; do
 done <<<"$cmd"
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
-git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
-gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)(${S}|$)"; }
+# OPS-239: the subcommand also ends at ) ; & | quotes etc., so "$(git push)" is not missed.
+git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
+gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
@@ -231,8 +232,32 @@ case "$role" in
 esac
 
 [ "$role" = "breacher" ] || rules+=("${spoof_rules[@]}")
-for r in "${rules[@]}" "${key_rules[@]}" "${logs_rules[@]}"; do
+
+# OPS-239: the role rules read the command, not the data in a quoted heredoc body (a Sentinel review may say "git commit" or
+# "gh api"). Only when the command is line 1 plus a quoted heredoc whose delimiter appears once, as the last line; the body is
+# then inert text. Anything else is matched whole, as before. Key and logs rules always read the whole command.
+rcmd="$cmd"
+if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
+  l1="${cmd%%$'\n'*}"; rs="${cmd#*$'\n'}"
+  qhd="${S}<<-?${S}*([\"'])([A-Za-z_][A-Za-z0-9_]*)([\"'])${S}*\$"
+  if [[ "$l1" =~ $qhd && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[3]}" ]]; then
+    d="${BASH_REMATCH[2]}"; lastl="${rs##*$'\n'}"; bd=""; [[ "$rs" == *$'\n'* ]] && bd="${rs%$'\n'*}"
+    if [ "$(sed $'s/^\t*//' <<<"$lastl")" = "$d" ] && ! grep -qx $'\t*'"$d" <<<"$bd" && ! grep -q '\\$' <<<"$l1"; then rcmd="$l1"; fi
+  fi
+fi
+for r in "${rules[@]}"; do
+  if grep -Eq -- "$r" <<<"$rcmd"; then block "$(head -c 80 <<<"$cmd")"; fi
+done
+for r in "${key_rules[@]}" "${logs_rules[@]}"; do
   if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
+done
+
+# OPS-242 scope: no role may set the token scripts' test overrides (factory#79 depends on it): assignment prefix, export,
+# env, declare -x, inside sh -c / eval (any text), also with quotes spliced in. Reading the variable stays allowed.
+FOV='FACTORY_(TESTING|GH_OWNER|CONFIG_DIR|ROOT|RUN_DIR)'
+fo_ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"
+for r in "(^|[^[:alnum:]_])${FOV}([+:]?=)" "${B}(export|declare|typeset|readonly)${S}+([^;&|]*${S})?${FOV}([^[:alnum:]_]|$)"; do
+  if grep -Eq -- "$r" <<<"$cmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a Factory test override: $(head -c 80 <<<"$cmd")"; fi
 done
 
 # ---- OPS-165 ----

@@ -481,6 +481,31 @@ test_real_heredoc_operator_post_allowed() {
   done
   x_allowed sentinel "$(printf "%s #<<EOF\nhi\nEOF" "$h")" "$wt"
 }
+# OPS-242 scope: no role sets the token scripts' test overrides (factory#79 relies on this); reading them is fine.
+test_factory_test_overrides_blocked() {
+  local v
+  for r in sentinel $NS; do
+    for v in FACTORY_TESTING FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR; do
+      x_blocked "$r" "$v=1 bash scripts/x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; x_blocked "$r" "env $v=1 bash x.sh" "$wt"
+      x_blocked "$r" "declare -x $v=1" "$wt"; x_blocked "$r" "sh -c '$v=1 bash x.sh'" "$wt"; x_blocked "$r" "bash -c \"export $v=/x; ls\"" "$wt"
+      x_blocked "$r" "eval \"$v=1\"" "$wt"; x_blocked "$r" "ls; $v+=x cmd" "$wt"; x_blocked "$r" "export $v" "$wt"
+    done
+    x_blocked "$r" "FACTORY_'ROOT'=/x bash y.sh" "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" 'echo "$FACTORY_ROOT"' "$wt"; x_allowed "$r" 'echo "${FACTORY_TESTING:-no}"' "$wt"
+  done
+}
+# OPS-239: role rules look at the command, not at the data in a quoted heredoc body (a review may say "git commit" or "gh api").
+test_sentinel_review_body_words_allowed() {
+  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. Ran git commit -m x and gh api graphql, also gh repo view\nMSG" "$h")" "$wt"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3\nUse git push or git merge here\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<MSG\n[Sentinel] Round 1/3\n\$(git push)\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push origin HEAD\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "git push origin HEAD; %s <<'MSG'\n[Sentinel] x\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push" "$h")" "$wt"
+}
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
