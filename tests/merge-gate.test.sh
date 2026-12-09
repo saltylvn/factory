@@ -75,10 +75,13 @@ gate() { if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/root/logs/settings-audited
 watch() { out="$(bash "$script" watch </dev/null 2>"$tmp/err")" && code=0 || code=$?; }
 actions() { grep '^ACTIONS=' <<<"$out" | cut -d= -f2-; }
 merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
+# OPS-171: the slug each hold reason must suggest (risk, labels, settings -> deliberate-approval; CI, approval, merge -> failed-verification)
+slug_for() { case "$1" in ci|sentinel|merge) echo failed-verification ;; *) echo deliberate-approval ;; esac; }
 hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs Commander with the reason
   t [ "$code" -eq 1 ]; t grep -qx "GATE=hold REASON=$1" <<<"$out"; t [ "$(merged_calls)" -eq "$m0" ]
   t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
   t grep -q "^\[Overwatch\] Needs Commander: merge gate held $R#7: $1" < <(actions | jq -r '.[0].comment')
+  t [ "$(actions | jq -r '.[0].comment' | tail -1)" = "Suggested reason: $(slug_for "$1")" ]   # OPS-171: the last line
   t [ "$(automerged)" -eq "$a0" ]; }
 
 # --- OPS-192: ops/dispatch.env is read from the main checkout's HEAD, not the working copy ---
@@ -89,7 +92,10 @@ git_() { git -C "$tmp/root" -c user.name=t -c user.email=t@t -c commit.gpgsign=f
 # OPS-238: headsync also makes the remote copy match the disk (absent on disk -> absent on the remote).
 remotesync() { if [ -e "$tmp/root/ops/dispatch.env" ]; then cp "$tmp/root/ops/dispatch.env" "$REMOTE_ENV"; else rm -f "$REMOTE_ENV"; fi; }
 headsync() { [ -d "$tmp/root/.git" ] || git_ init -q; git_ add -A -- ops/dispatch.env; git_ commit -q --allow-empty -m sync; remotesync; }
-eval "$(declare -f reset | sed '1s/^reset /reset_base /')"; reset() { reset_base; headsync; }
+# OPS-171: the gate validates its slugs with reason.sh from <root>/skills/reason/scripts and the list in <root>/playbook
+eval "$(declare -f reset | sed '1s/^reset /reset_base /')"; reset() { reset_base; headsync
+  mkdir -p "$tmp/root/skills/reason/scripts" "$tmp/root/playbook/patterns"
+  cp "$here/skills/reason/scripts/reason.sh" "$tmp/root/skills/reason/scripts/"; cp "$here/playbook/patterns/accountability.md" "$tmp/root/playbook/patterns/"; }
 eval "$(declare -f gate | sed '1s/^gate /gate_base /')"; gate() { headsync; gate_base "$@"; }
 # commit_env <text>: HEAD gets this ops/dispatch.env; the working copy is left as it is
 commit_env() { local keep; keep="$(cat "$tmp/root/ops/dispatch.env")"; printf '%s\n' "$1" > "$tmp/root/ops/dispatch.env"
@@ -137,7 +143,8 @@ test_risk_error()     { reset; export RISK_EXIT=2; gate; hold risk; }
 test_order_first_failure_named() { reset; set_pr '.statusCheckRollup[0].conclusion = "FAILURE"'; MODE=guarded; export RISK_EXIT=1; gate; hold ci
   t [ ! -s "$RISK_LOG" ]; }
 test_merge_refused() { reset; export MERGE_FAIL=1; gate; t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=merge' <<<"$out"
-  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ ! -e "$DISPATCH_LOG" ]; }
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ ! -e "$DISPATCH_LOG" ]
+  t [ "$(actions | jq -r '.[0].comment' | tail -1)" = 'Suggested reason: failed-verification' ]; }
 
 # --- fail closed on missing or unreadable input ---
 test_gh_unreadable() { reset; export GH_FAIL=1; gate; t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=ci' <<<"$out"; t [ ! -e "$MERGED_MARK" ]; }
@@ -171,6 +178,7 @@ test_watch_red() { reset; gate; printf '[{"status":"completed","conclusion":"suc
   t grep -qx 'REVERT=git fetch origin && git switch -c revert-pr-7 origin/main && git revert --no-edit feedface00000000000000000000000000000000' <<<"$out"
   t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
   t grep -qF 'git revert --no-edit feedface00000000000000000000000000000000' < <(actions | jq -r '.[0].comment')
+  t [ "$(actions | jq -r '.[0].comment' | tail -1)" = 'Suggested reason: failed-verification' ]
   t [ "$(grep -c '^pr merge' "$GH_LOG")" -eq 1 ]; t [ "$(grep -c 'revert' "$GH_LOG" || true)" -eq 0 ]
   watch; t [ "$(actions)" = '[]' ]
   rm -f "$MERGED_MARK"; gate; hold settings; }
@@ -321,6 +329,8 @@ test_ops238_remote_unreadable_reported_once() { reset; REMOTE_MODE=fail gate; RE
 # get the same root. $tmp/derived is a full root; $tmp/root is the decoy FACTORY_ROOT.
 derived() { local d="$tmp/derived"; rm -rf "$d"; mkdir -p "$d/skills/dispatch/scripts" "$d/ops" "$d/logs"
   cp "$tmp/scripts/"*.sh "$d/skills/dispatch/scripts/"; cp "$tmp/root/ops/"* "$d/ops/"
+  mkdir -p "$d/skills/reason/scripts" "$d/playbook/patterns"; cp "$tmp/root/skills/reason/scripts/reason.sh" "$d/skills/reason/scripts/"
+  cp "$tmp/root/playbook/patterns/accountability.md" "$d/playbook/patterns/"
   git -C "$d" init -q; git -C "$d" add ops/dispatch.env; git -C "$d" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init; }
 dgate() { out="$(input | bash "$tmp/derived/skills/dispatch/scripts/merge-gate.sh" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; }
 test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-switch"; audited
