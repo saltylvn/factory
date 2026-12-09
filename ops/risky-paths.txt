@@ -29,6 +29,16 @@ skills/approve/*
 skills/dispatch/*
 skills/breach/scripts/*
 skills/sentinel/scripts/*
+# The checks that produce merge confidence are rails too (OPS-169): the Sentinel brief
+# (team.md, the Alpha and Bravo Teams), every Factory script, and every script test.
+# tests/risk-check.test.sh asserts every file under skills/sentinel/ and scripts/ is covered.
+skills/sentinel/*
+scripts/alias-refs.sh
+scripts/lint-frontmatter.sh
+scripts/lessons-format.sh
+scripts/test-counts.sh
+scripts/hooks/*
+tests/*.test.sh
 skills/*/SKILL.md
 agents/*.md
 ops/projects.tsv
