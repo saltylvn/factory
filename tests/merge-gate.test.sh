@@ -28,12 +28,19 @@ case "$1 $2" in
   "pr view")  if [ -e "$MERGED_MARK" ]; then jq '.state = "MERGED" | .mergeCommit = {oid: "feedface00000000000000000000000000000000"}' "$FIX_PR"; else cat "$FIX_PR"; fi ;;
   "pr merge") [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
   "run list") cat "$FIX_RUNS" ;;
+  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
+      || { echo "unexpected gh api call: $*" >&2; exit 1; }
+    bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh" "$tmp/scripts/risk-check.sh"
 export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" RISK_LOG="$tmp/risk.log" FIX_PR="$tmp/pr.json" FIX_RUNS="$tmp/runs.json"
 export MERGED_MARK="$tmp/merged" DISPATCH_NOW=2026-12-08T10:00:00-0800
+# OPS-238: the settings come from the remote default branch ($REMOTE_ENV stands in for it, served by the gh stub);
+# FACTORY_TEST=1 is the only way FACTORY_ROOT may point the scripts at a test root.
+export REMOTE_ENV="$tmp/remote/dispatch.env" GH_CONTENTS="$here/tests/fixtures/gh-contents.sh" FACTORY_TEST=1
+mkdir -p "$tmp/remote"
 
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
@@ -46,7 +53,7 @@ reset() {
   export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
   printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\n' > "$tmp/root/ops/dispatch.env"
   cp "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/settings.sh"
-  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL RISK_MOVE_HEAD
+  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL RISK_MOVE_HEAD REMOTE_MODE
   MODE=express; REPOS="{\"$R\": \"express\"}"; LABELS='["agent-ok","Feature"]'
   pr_fix '[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","state":"SUCCESS"}]' \
     "[$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z)]" '[]'
@@ -77,9 +84,11 @@ hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs C
 # --- OPS-192: ops/dispatch.env is read from the main checkout's HEAD, not the working copy ---
 # headsync commits the root's current ops/dispatch.env (or its absence) so the older tests, which write the file
 # directly, run against a clean checkout. reset and gate sync first; the OPS-192 tests call gate_base to keep control.
-cp "$here/skills/dispatch/scripts/settings-head.sh" "$tmp/scripts/"   # a new line: the file list at the top is not edited
+cp "$here/skills/dispatch/scripts/settings-main.sh" "$tmp/scripts/"   # a new line: the file list at the top is not edited
 git_() { git -C "$tmp/root" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
-headsync() { [ -d "$tmp/root/.git" ] || git_ init -q; git_ add -A -- ops/dispatch.env; git_ commit -q --allow-empty -m sync; }
+# OPS-238: headsync also makes the remote copy match the disk (absent on disk -> absent on the remote).
+remotesync() { if [ -e "$tmp/root/ops/dispatch.env" ]; then cp "$tmp/root/ops/dispatch.env" "$REMOTE_ENV"; else rm -f "$REMOTE_ENV"; fi; }
+headsync() { [ -d "$tmp/root/.git" ] || git_ init -q; git_ add -A -- ops/dispatch.env; git_ commit -q --allow-empty -m sync; remotesync; }
 eval "$(declare -f reset | sed '1s/^reset /reset_base /')"; reset() { reset_base; headsync; }
 eval "$(declare -f gate | sed '1s/^gate /gate_base /')"; gate() { headsync; gate_base "$@"; }
 # commit_env <text>: HEAD gets this ops/dispatch.env; the working copy is left as it is
@@ -192,7 +201,8 @@ test_native_changes_requested() { reset
 test_changes_requested_then_approved_by_same_author() { reset
   set_pr ".reviews += [$(review x "$HEAD" 2026-12-08T09:10:00Z bob CHANGES_REQUESTED 'fix'), $(review x "$HEAD" 2026-12-08T09:20:00Z bob APPROVED 'ok')]"; gate; t [ "$code" -eq 0 ]; }
 test_reviewer_not_configured() { reset; printf 'MERGE_GATE_ENABLED=1\nMERGE_GATE_REVIEWER=\n' > "$tmp/root/ops/dispatch.env"; gate; hold sentinel; }
-test_config_missing() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate; hold sentinel; }
+# OPS-238: no copy on the remote default branch is settings-unreadable (was an empty config, REASON=sentinel).
+test_config_missing() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate; hold settings-unreadable; }
 test_gate_disabled_until_ops165() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings
   t grep -q 'OPS-165' < <(actions | jq -r '.[0].comment'); }
 test_gate_enabled_must_be_1() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=yes\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings; }
@@ -245,11 +255,11 @@ test_ops192_reviewer_changed_on_disk_holds() { reset; printf 'MERGE_GATE_REVIEWE
 test_ops192_extra_line_on_disk_holds() { reset; printf '# x\n' >> "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
 test_ops192_working_copy_deleted_holds() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; }
 test_ops192_dirty_wins_over_green_checks() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; t [ "$code" -eq 1 ]; t [ "$(merged_calls)" -eq 0 ]; }
-# Missing or unreadable HEAD copy: hold (fail closed), whatever the working copy says.
-# HEAD without a copy but a file on disk: dirty. Neither has one: an empty config, held by the reviewer check (the same
-# case as the older test_config_missing, so it keeps REASON=sentinel). No git checkout or no commit: settings-unreadable.
+# Missing or unreadable copy (local HEAD or, since OPS-238, the remote): hold (fail closed), whatever the working copy says.
+# HEAD without a copy but a file on disk: dirty. No copy locally or on the remote: settings-unreadable (OPS-238; was an
+# empty config held by the reviewer check). No git checkout or no commit: settings-unreadable.
 test_ops192_head_has_no_copy_holds() { reset; git_ rm -q --cached ops/dispatch.env; git_ commit -q -m rm; gate_base; hold settings-dirty; t [ "$(merged_calls)" -eq 0 ]; }
-test_ops192_no_copy_anywhere_holds() { reset; git_ rm -q ops/dispatch.env; git_ commit -q -m rm; gate_base; hold sentinel; }
+test_ops192_no_copy_anywhere_holds() { reset; git_ rm -q ops/dispatch.env; git_ commit -q -m rm; rm -f "$REMOTE_ENV"; gate_base; hold settings-unreadable; }
 test_ops192_not_a_git_checkout_holds() { reset; rm -rf "$tmp/root/.git"; gate_base; hold settings-unreadable; }
 test_ops192_no_commits_holds() { reset; rm -rf "$tmp/root/.git"; git_ init -q; git_ add ops/dispatch.env; gate_base; hold settings-unreadable; }
 test_ops192_corrupt_git_dir_holds() { reset; : > "$tmp/root/.git/HEAD"; gate_base; hold settings-unreadable; }
@@ -277,6 +287,50 @@ test_ops192_git_env_cannot_break_clean_read() { reset; commit_env "$ON"; printf 
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_ops192_dirty_reported_once() { reset; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; hold settings-dirty; gate_base
   t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }
+
+# --- OPS-238: the values are the copy merged on the remote default branch, never the local HEAD ---
+# The remote has the gate off; every local git move that switches it on (HEAD and disk agree, so not dirty) holds.
+remote_off() { printf '%s\n' "$OFF" > "$REMOTE_ENV"; }
+local_on() { commit_env "$ON"; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"; }
+held_off() { hold settings; t grep -q '^DETAIL=merge gate disabled' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+test_ops238_local_commit_gate_on_holds() { reset; remote_off; local_on; gate_base; held_off; }
+test_ops238_no_verify_commit_holds() { reset; remote_off; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"
+  git_ add ops/dispatch.env; git_ commit -q --no-verify -m on; gate_base; held_off; }
+test_ops238_detached_head_holds() { reset; remote_off; local_on; git_ checkout -q --detach; gate_base; held_off; }
+test_ops238_other_branch_holds() { reset; remote_off; git_ switch -q -c evil; local_on; gate_base; held_off; }
+test_ops238_amend_holds() { reset; remote_off; commit_env "$OFF"; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"
+  git_ add ops/dispatch.env; git_ commit -q --amend --no-edit; gate_base; held_off; }
+# A replace ref makes HEAD look like it has the gate on: the local read ignores it (dirty); with the disk matching the
+# real HEAD, the remote copy (off) decides.
+test_ops238_replace_ref_holds() { reset; remote_off; commit_env "$OFF"; printf '%s\n' "$ON" > "$tmp/root/ops/dispatch.env"
+  local tree c; git_ add ops/dispatch.env; tree="$(git_ write-tree)"; c="$(git_ commit-tree "$tree" -p HEAD -m on)"
+  git_ replace HEAD "$c"; t [ "$(git_ show HEAD:ops/dispatch.env)" = "$ON" ]
+  gate_base; hold settings-dirty; t [ "$(merged_calls)" -eq 0 ]
+  printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base; held_off; }
+# A stale local checkout (gate off) with the gate merged on the remote: the remote wins.
+test_ops238_remote_on_local_off_merges() { reset; commit_env "$OFF"; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+test_ops238_reads_main_on_github() { reset; GH_HOST=evil.example GH_REPO=evil/repo gate; t [ "$code" -eq 0 ]
+  t grep -qxF 'api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
+# Fail closed: unreachable, missing, not a file, not JSON, no content, or content that does not match its sha or size.
+test_ops238_remote_unreachable_holds() { reset; REMOTE_MODE=fail gate; hold settings-unreadable; t grep -q '^DETAIL=.*remote' <<<"$out"; }
+test_ops238_remote_missing_holds() { reset; rm -f "$REMOTE_ENV"; gate_base; hold settings-unreadable; }
+test_ops238_remote_malformed_holds() { local m; for m in dir badjson nocontent badsha badsize; do reset; REMOTE_MODE=$m gate; hold settings-unreadable; done; }
+test_ops238_remote_unreadable_reported_once() { reset; REMOTE_MODE=fail gate; REMOTE_MODE=fail gate; t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }
+# The root is the checkout the script lives in; FACTORY_ROOT counts only under FACTORY_TEST=1, and the child scripts
+# get the same root. $tmp/derived is a full root; $tmp/root is the decoy FACTORY_ROOT.
+derived() { local d="$tmp/derived"; rm -rf "$d"; mkdir -p "$d/skills/dispatch/scripts" "$d/ops" "$d/logs"
+  cp "$tmp/scripts/"*.sh "$d/skills/dispatch/scripts/"; cp "$tmp/root/ops/"* "$d/ops/"
+  git -C "$d" init -q; git -C "$d" add ops/dispatch.env; git -C "$d" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init; }
+dgate() { out="$(input | bash "$tmp/derived/skills/dispatch/scripts/merge-gate.sh" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; }
+test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-switch"; audited
+  FACTORY_TEST=0 dgate; t [ "$code" -eq 3 ]; t grep -qx 'GATE=hold REASON=kill-switch' <<<"$out"
+  local keep="$FACTORY_TEST"; unset FACTORY_TEST; dgate; export FACTORY_TEST="$keep"; t [ "$code" -eq 3 ]
+  dgate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+# The decoy root has the audit stamp, the derived root does not: settings-audit.sh must look in the derived root.
+test_ops238_children_get_the_derived_root() { reset; derived; audited; mkdir -p "$tmp/dlogs"
+  FACTORY_TEST=0 DISPATCH_LOG="$tmp/dlogs/dispatch.log" dgate; t [ "$code" -eq 1 ]
+  t grep -qx 'GATE=hold REASON=settings-changed-unaudited' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "merge-gate: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

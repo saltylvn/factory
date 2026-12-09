@@ -14,11 +14,16 @@
 #        unknown-project|repo-<guarded|off>. Guarded or unreadable settings -> approve nothing.
 #        Express but the doc is not the one settings-audit.sh audited this run (OPS-170) -> approve nothing and
 #        print held: "settings-changed-unaudited".
-#        Express but ops/dispatch.env on disk differs from HEAD (OPS-192) -> approve nothing, held "settings-dirty"
-#        (no HEAD copy: "settings-unreadable").
-# Exit 3 = kill switch on (approves nothing), 2 = bad input. Env: FACTORY_ROOT (default ~/Builder).
+#        Express but ops/dispatch.env on disk differs from the local HEAD (OPS-192) -> approve nothing, held
+#        "settings-dirty". Express but the copy merged on the remote main branch cannot be read and verified (OPS-238:
+#        unreachable, missing, sha/size mismatch; or no local git checkout) -> held "settings-unreadable".
+# Root (OPS-238): the checkout this script lives in, never FACTORY_ROOT, except under FACTORY_TEST=1 (tests);
+#   exported to the child scripts.
+# Exit 3 = kill switch on (approves nothing), 2 = bad input.
 set -euo pipefail
-root="${FACTORY_ROOT:-$HOME/Builder}"; here="$(dirname "$0")"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; root="$(cd "$here/../../.." && pwd -P)"
+if [ "${FACTORY_TEST:-0}" = 1 ] && [ -n "${FACTORY_ROOT:-}" ]; then root="$FACTORY_ROOT"; fi
+export FACTORY_ROOT="$root"
 C='[Overwatch] Auto-approved (Express)'
 none() { jq -cn --arg m "$1" --arg c "$C" '{mode: $m, approve: [], skip: [], comment: $c, comments: {}}'; }
 if [ -e "$root/.kill-switch" ] || [ -e "$root/.stand-down" ]; then none guarded; echo "auto-approve.sh: kill switch on" >&2; exit 3; fi
@@ -33,17 +38,17 @@ jq -e 'type == "object" and (.doc | type) == "string" and (.tickets | type) == "
 
 settings="$(jq -r .doc <<<"$input" | bash "$here/settings.sh")"
 grep -qx 'MODE=express' <<<"$settings" || { none guarded; exit 0; }
-# OPS-192: ops/dispatch.env is read from the main checkout's HEAD, never the working copy. A working copy that
-# differs from HEAD (or is unreadable) -> approve nothing, held "settings-dirty"; no HEAD copy (not a git checkout,
-# no commit, file absent) -> held "settings-unreadable". Fail closed. Same check as merge-gate.sh (load_cfg).
+# OPS-238: ops/dispatch.env is the copy merged on the remote main branch, never the local HEAD or working copy.
+# A working copy that differs from the local HEAD -> approve nothing, held "settings-dirty" (OPS-192 tamper alarm);
+# a remote copy that cannot be read and verified -> held "settings-unreadable". Fail closed. Same read as
+# merge-gate.sh (load_cfg): skills/dispatch/scripts/settings-main.sh.
 held() { jq -cn --arg c "$C" --arg h "$1" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: $h}'
   echo "auto-approve.sh: $1; approving nothing" >&2; exit 0; }
-# The read is skills/dispatch/scripts/settings-head.sh (shared with merge-gate.sh; env -i, --no-replace-objects).
-head_state="$(bash "$here/settings-head.sh" "$root" 2>/dev/null | head -1 || true)"
-case "$head_state" in
+main_state="$(bash "$here/settings-main.sh" "$root" 2>/dev/null | head -1 || true)"
+case "$main_state" in
   STATE=ok) ;;
   STATE=dirty) held settings-dirty ;;
-  *) held settings-unreadable ;;   # unreadable, absent (nothing at HEAD or on disk) or any unexpected output
+  *) held settings-unreadable ;;   # unreadable or any unexpected output
 esac
 # OPS-170: only the exact doc text settings-audit.sh audited this run; otherwise approve nothing.
 if ! jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify; then
