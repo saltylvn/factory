@@ -19,7 +19,7 @@ test("returns the validated user from the right URL", async () => {
 test("rejects a bad id without calling fetch", async () => {
   let called = false;
   const fetchFn: FetchLike = async () => { called = true; throw new Error("unreachable"); };
-  await assert.rejects(getUser("../admin", fetchFn), UserApiError);
+  await assert.rejects(getUser("../admin", fetchFn), (e: unknown) => e instanceof UserApiError && e.status === null);
   assert.equal(called, false);
 });
 
