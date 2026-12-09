@@ -14,8 +14,15 @@
 # Caller check (OPS-100): the parent process must be bash running one of the role's allowlisted scripts at its
 #   exact path under this checkout. The agent guard's text match can be dodged with wildcards or quotes, so this
 #   checks the parent process too.
+# Trusted code (OPS-236): the caller, this script and scripts/trust-check.sh must be byte-identical to GitHub main's
+#   copies (gh api, fixed repo and ref, hardened git, no local refs; see trust-check.sh) and not under _worktrees/. Else exit 10.
+# Test-only overrides (OPS-241): FACTORY_GH_OWNER, FACTORY_CONFIG_DIR, FACTORY_ROOT and FACTORY_RUN_DIR are honoured
+#   only when FACTORY_TESTING=1; otherwise they are ignored (unset). GUARD TICKET NOTE: add FACTORY_TESTING and those four names to the
+#   agent guard's parent-environment denylist (scripts/agent-guard.sh is not edited here).
 # Exit: 2 bad input · 8 key/config missing or unreadable, or the API failed (fails closed) · 10 caller not allowed
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 
 role="${1:-}"; repo="${2:-}"
 usage() { echo "usage: app-token.sh <role> <owner/repo>" >&2; exit 2; }
@@ -82,6 +89,12 @@ ok=""; for a in $allowed; do [[ "$open" == "$root/$a" ]] && ok=1; done
 grep -q '^PATH=' <<<"$penv" || refuse "parent environment unreadable"
 ! grep -Eq '^(BASH_ENV|ENV|BASH_FUNC_[^=]*|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_[A-Z_]*)=' <<<"$penv" \
   || refuse "parent environment"
+# Trusted code only (OPS-236): the caller, this script and the helper must be byte-identical to the copies merged on
+# GitHub main (scripts/trust-check.sh: fixed repo/ref, hardened git, no local refs). A symlink caller is refused too.
+a1="$argv1"; [[ "$a1" == /* ]] || a1="$pcwd/$a1"
+[[ ! -L "$a1" ]] || refuse "caller is a symlink"
+m="$(bash "$root/scripts/trust-check.sh" "$open" "$root/scripts/app-token.sh" "$root/scripts/trust-check.sh" 2>&1)" \
+  || refuse "${m#trust-check: refused: }"
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
 envf="$cfg/$envname"

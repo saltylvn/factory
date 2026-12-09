@@ -47,6 +47,7 @@ ops/identities.tsv
 scripts/identity.sh
 scripts/app-token.sh
 scripts/linear-token.sh
+scripts/trust-check.sh
 ops/sprint.env
 ops/dispatch.env
 # The prototype lane's dependency allowlist: adding a tool is a Commander decision.

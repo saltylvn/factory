@@ -3,20 +3,23 @@
 # Usage: identity.sh validate
 #        identity.sh get <role> <field>        field: github_login|github_user_id|github_app_id|linear_app_user_id
 #        identity.sh role-of <system> <id>     system: github (login or user id) | github-app | linear
-# Registry path: ${FACTORY_ROOT:-<repo>}/ops/identities.tsv
+# Registry path: <repo> (FACTORY_ROOT only under FACTORY_TESTING=1)/ops/identities.tsv
 # One parser: every command runs rows() (awk, -F'\t'), which validates the whole file and then prints it, so
 # validate, get and role-of can never read the same bytes differently. A row is exactly 5 tab-separated
 # fields; none empty, none containing whitespace (so no leading, trailing or double tab, no CR); the role is
-# one of the 7 known roles, whole-field match; each role appears once; a non-"-" id belongs to one role.
+# one of the 7 known roles, whole-field match; each role appears once; a non-"-" id belongs to one role (a login and a user id share one namespace).
 # Exit: 0 ok · 1 not found · 2 bad usage · 3 registry missing or invalid
 set -euo pipefail
-root="${FACTORY_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+[[ "${FACTORY_TESTING:-}" != 1 || -z "${FACTORY_ROOT:-}" ]] || root="$FACTORY_ROOT"   # test-only override (OPS-241)
 reg="$root/ops/identities.tsv"
 roles="commander breacher sentinel merger overwatch planner recon"
 
 # rows : prints the validated data rows (tab-separated), or exits 3 with the reason on stderr.
 rows() {
   [[ -r "$reg" && ! -d "$reg" ]] || { echo "identity: registry invalid: missing or unreadable" >&2; exit 3; }
+  # A NUL byte would end a line early in some awks, hiding the rest of the row.
+  tr -d '\000' < "$reg" | cmp -s - "$reg" || { echo "identity: registry invalid: NUL byte" >&2; exit 3; }
   local out
   out="$(awk -F'\t' -v roles="$roles" '
     function bad(m) { print "identity: registry invalid: line " NR ": " m > "/dev/stderr"; failed = 1; exit 3 }
@@ -32,7 +35,7 @@ rows() {
       if ($3 !~ /^(-|[0-9]+)$/ || $4 !~ /^(-|[0-9]+)$/) bad("bad numeric id for " $1)
       if ($5 !~ /^(-|[A-Za-z0-9-]+)$/) bad("bad linear_app_user_id for " $1)
       for (c = 2; c <= 5; c++) if ($c != "-") {
-        k = c ":" tolower($c); if (k in ids) bad("id " $c " is used by two roles"); ids[k] = 1
+        k = (c <= 3 ? "gh" : c) ":" tolower($c); if (k in ids) bad("id " $c " is used by two roles"); ids[k] = 1
       }
       print
     }
