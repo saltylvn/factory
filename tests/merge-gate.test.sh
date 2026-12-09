@@ -359,6 +359,21 @@ test_decision_watch_outcome() { reset; gate; watch; t [ "$(wc -l < "$(dlog)")" -
   t [ "$(tail -1 "$(dlog)" | jq -r '[.kind,.decision,.ref] | join(" ")')" = "outcome main-ci-green merge:$R#7:$HEAD" ]; watch; t [ "$(wc -l < "$(dlog)")" -eq 2 ]; }
 test_decision_watch_red() { reset; gate; printf '[{"status":"completed","conclusion":"failure"}]\n' > "$FIX_RUNS"; watch
   t [ "$(tail -1 "$(dlog)" | jq -r .decision)" = main-ci-red ]; t valid_log; }
+# --- OPS-171 round 1: a slug reason.sh rejects writes no state row, no comment and no decision; the next run retries ---
+badslug() { printf '#!/usr/bin/env bash\necho "rejected" >&2\nexit 2\n' > "$tmp/root/skills/reason/scripts/reason.sh"; }
+goodslug() { cp "$here/skills/reason/scripts/reason.sh" "$tmp/root/skills/reason/scripts/reason.sh"; }
+test_rejected_slug_hold_writes_nothing_and_retries() { reset; MODE=guarded; badslug; gate
+  t [ "$code" -eq 2 ]; t [ "$(actions)" = '[]' ]; t [ "$(grep -c "	hold	" "$tmp/root/logs/merge-gate.tsv" || true)" -eq 0 ]
+  t [ ! -s "$(dlog)" ]; t [ "$(merged_calls)" -eq 0 ]
+  goodslug; gate; t [ "$code" -eq 1 ]; t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]
+  t [ "$(actions | jq -r '.[0].comment' | tail -1)" = 'Suggested reason: deliberate-approval' ]
+  t [ "$(grep -c "	hold	" "$tmp/root/logs/merge-gate.tsv")" -eq 1 ]; }
+test_rejected_slug_watch_writes_nothing_and_retries() { reset; gate; printf '[{"status":"completed","conclusion":"failure"}]\n' > "$FIX_RUNS"; badslug; watch
+  t [ "$code" -eq 2 ]; t [ "$(actions)" = '[]' ]; t [ ! -e "$tmp/root/logs/express-paused" ]
+  t [ "$(grep -c "	watched	" "$tmp/root/logs/merge-gate.tsv" || true)" -eq 0 ]
+  goodslug; watch; t [ "$code" -eq 0 ]; t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]
+  t [ "$(actions | jq -r '.[0].comment' | tail -1)" = 'Suggested reason: failed-verification' ]
+  t [ -s "$tmp/root/logs/express-paused" ]; t [ "$(grep -c "	watched	" "$tmp/root/logs/merge-gate.tsv")" -eq 1 ]; }
 test_decision_failure_does_not_change_the_gate() { reset; mkdir -p "$tmp/root/logs/decisions.jsonl.lock"; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done

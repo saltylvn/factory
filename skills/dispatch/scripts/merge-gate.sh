@@ -109,10 +109,10 @@ if [ "${1:-}" = watch ]; then
       || { wl error; continue; }
     wl "$verdict"
     [ "$verdict" != pending ] || continue
-    emit "$(facts outcome "main-ci-$verdict" "$repo" "$pr" "$head" "$sha" "$ticket" "{\"ref\": \"merge:$repo#$pr:$head\"}")"
-    if [ "$verdict" = red ]; then   # OPS-171: no escalation without a validated reason; retried next run
+    if [ "$verdict" = red ]; then   # OPS-171: validated before any record (decision, flag, row): a rejected slug retries next run
       sr="$(suggest "$ticket" failed-verification)" || { echo "WATCH=error REASON=slug"; bad=1; continue; }
     fi
+    emit "$(facts outcome "main-ci-$verdict" "$repo" "$pr" "$head" "$sha" "$ticket" "{\"ref\": \"merge:$repo#$pr:$head\"}")"
     if [ "$verdict" = red ] && ! [ -f "$pause" ]; then   # the flag first: no "watched" row unless the gate is paused
       { printf '%s main CI red after the auto-merge of %s#%s (%s)\n' "$now" "$repo" "$pr" "$sha" > "$pause"; } 2>/dev/null \
         || { echo "WATCH=error FLAG=unwritable"; echo "merge-gate.sh: cannot write $pause; retrying next run" >&2; bad=1; continue; }
@@ -145,18 +145,19 @@ ticket="$(jq -r .ticket.id <<<"$input")"
 head="-"
 
 hold() { # hold <check> <detail>: no merge; Needs Commander once per head commit and check
-  local c a='[]'
+  local c a='[]' sr
   echo "GATE=hold REASON=$1"; echo "DETAIL=$2"
+  # OPS-171: ci, sentinel (missing, stale, edited or negative approval) and a refused merge are failed verification;
+  # risk, labels and settings holds are deliberate approval. The line is validated by reason.sh BEFORE any record:
+  # a rejected slug exits 2 with no state row, decision record or comment, so the next run retries this hold.
+  case "$1" in ci|sentinel|merge) sr="failed-verification" ;; *) sr="deliberate-approval" ;; esac
+  sr="$(suggest "$ticket" "$sr")" || done_ '[]' 2
   if [[ "$head" =~ $RE_SHA ]]; then
     emit "$(facts merge held "$repo" "$pr" "$head" - "$ticket" "{\"holdReason\": \"$1\"}")"
   fi
   if ! awk -F'\t' -v r="$repo" -v p="$pr" -v h="$head" -v c="$1" \
       '$2 == "hold" && $3 == r && $4 == p && $5 == h && $6 == c { f = 1 } END { exit !f }' "$state"; then
     printf '%s\thold\t%s\t%s\t%s\t%s\t%s\n' "$now" "$repo" "$pr" "$head" "$1" "$ticket" >> "$state"
-    # OPS-171: ci, sentinel (missing, stale, edited or negative approval) and a refused merge are failed verification;
-    # risk, labels and settings holds are deliberate approval.
-    case "$1" in ci|sentinel|merge) sr="failed-verification" ;; *) sr="deliberate-approval" ;; esac
-    sr="$(suggest "$ticket" "$sr")" || done_ '[]' 2   # already printed GATE=hold; nothing is escalated or recorded without a valid slug
     c="$(printf '%s\n' "[Overwatch] Needs Commander: merge gate held $repo#$pr: $1 ($2)." "Options:" \
       "1. Fix it on the PR branch; the gate checks again on the next dispatch run (recommended)." \
       "2. Review and merge it yourself." "$sr")"
