@@ -8,6 +8,8 @@
 #        every blocker is Done; its project's repo (ops/projects.tsv) is set to express or prototype (settings.sh,
 #        so the locked rules apply). Unlisted repo = guarded. Reasons: not-backlog|human|no-agent-ok|blocked|
 #        unknown-project|repo-<guarded|off>. Guarded or unreadable settings -> approve nothing.
+#        Express but the doc is not the one settings-audit.sh audited this run (OPS-170) -> approve nothing and
+#        print held: "settings-changed-unaudited".
 # Exit 3 = kill switch on (approves nothing), 2 = bad input. Env: FACTORY_ROOT (default ~/Builder).
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"; here="$(dirname "$0")"
@@ -24,6 +26,11 @@ jq -e 'type == "object" and (.doc | type) == "string" and (.tickets | type) == "
 
 settings="$(jq -r .doc <<<"$input" | bash "$here/settings.sh")"
 grep -qx 'MODE=express' <<<"$settings" || { none guarded; exit 0; }
+# OPS-170: only the exact doc text settings-audit.sh audited this run; otherwise approve nothing.
+if ! jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify; then
+  jq -cn --arg c "$C" '{mode: "express", approve: [], skip: [], comment: $c, held: "settings-changed-unaudited"}'
+  echo "auto-approve.sh: settings-changed-unaudited; approving nothing" >&2; exit 0
+fi
 repos="$({ grep -E '^REPO ' <<<"$settings" || true; } | jq -Rn '[inputs | split(" ") | {key: (.[1] | ascii_downcase), value: .[2]}] | from_entries')"
 registry="$({ grep -v '^#' "$root/ops/projects.tsv" 2>/dev/null || true; } \
   | jq -Rn '[inputs | split("\t") | select(length >= 2) | {key: .[0], value: (.[1] | ascii_downcase)}] | from_entries')"

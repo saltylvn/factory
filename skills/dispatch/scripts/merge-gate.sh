@@ -11,7 +11,8 @@
 #               is CHANGES_REQUESTED
 #   3 labels    ticket has agent-ok and not human; the PR has no customer-facing label; the PR body closes the ticket
 #   4 settings  MERGE_GATE_ENABLED=1 in ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
-#               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists
+#               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists;
+#               the doc must be the one settings-audit.sh audited this run, else REASON=settings-changed-unaudited
 #   5 risk      risk-check.sh <repo> <pr> [prototype] exits 0, and the head is unchanged after it
 # All pass -> gh pr merge --squash --match-head-commit <head> (a push after the checks makes the merge fail),
 #   body "Merged-by: merge-gate"; appends "<now>\t[Overwatch] Auto-merged <repo>#<n>" to logs/dispatch.log
@@ -181,6 +182,8 @@ case "${set_:-guarded}" in
   express) [ "$mode" = express ] || hold settings "repo is express but the mode is ${mode:-unreadable}" ;;
   *) hold settings "repo is ${set_:-guarded} (unlisted means guarded)" ;;
 esac
+jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify 2>/dev/null \
+  || hold settings-changed-unaudited "the settings doc has no matching War Room Setup audit this run (OPS-170)"
 
 # 5. risk
 risk="$(bash "$here/risk-check.sh" "$repo" "$pr" ${lane:+"$lane"} 2>/dev/null)" \

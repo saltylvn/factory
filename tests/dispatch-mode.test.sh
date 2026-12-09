@@ -37,7 +37,10 @@ route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
 # tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
 tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
   '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b}'; }
+# audited <doc>: the stamp settings-audit.sh writes for an audited doc (OPS-170). NOAUDIT=1 leaves it out.
+audited() { mkdir -p "$tmp/logs"; jq -rn --arg d "$1" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/logs/settings-audited"; }
 auto() { local d="$1"; shift; local rc=0
+  if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/logs/settings-audited"; else audited "$d"; fi
   jq -cs --arg doc "$d" '{doc: $doc, tickets: .}' | bash "$S/auto-approve.sh" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
 approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
 
@@ -121,6 +124,11 @@ test_auto_bad_input() { fresh; local r=0; bash "$S/auto-approve.sh" <<<'{"doc":"
   tk OPS-1 Backlog agent-ok Factory '[{"id":"OPS-9"}]' > "$tmp/in"; auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 test_auto_unreadable_settings_is_guarded() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(approved 'not a settings doc')" = "" ]; t [ "$(auto 'x' < "$tmp/in" | jq -r .mode)" = guarded ]; }
+# OPS-170: no matching audit of the settings doc (or a doc edited since) -> nothing is auto-approved.
+test_auto_held_unaudited() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; local o
+  o="$(NOAUDIT=1 auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 0 ]
+  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-changed-unaudited"]' ]
+  audited "$GUARDED"; t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c .approve)" = '[]' ]; }
 
 # 7. A repo set to off gets no actions at all, in both modes (Commander, 2026-12-08). War Room is off in REPOS.
 # Routed or deferred both count as "gets work"; off repos must appear in neither.
