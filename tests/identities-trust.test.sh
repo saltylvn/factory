@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for OPS-236 (token scripts trust only the main checkout) and OPS-241 (test-only overrides, cache hygiene,
-# more registry rejections) on scripts/app-token.sh, scripts/linear-token.sh and scripts/identity.sh.
-# A throwaway git "main checkout" with a local origin/main ref; stub curl/openssl; no network, no real secrets.
+# Tests for OPS-236 (token scripts run only code byte-identical to GitHub main) and OPS-241 (test-only overrides,
+# cache hygiene, more registry rejections) on scripts/app-token.sh, linear-token.sh, trust-check.sh and identity.sh.
+# $remote stands in for GitHub main (stub gh answers from it); $main is a local git checkout. No network, no real secrets.
 set -euo pipefail
 unset BASH_ENV ENV FACTORY_TESTING FACTORY_ROOT FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_RUN_DIR; export -n PS4 2>/dev/null || true
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,17 +11,18 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 TOKEN="tok-TRUST-0123456789"; export TOKEN STUBLOG="$tmp/stub"
 
-# ---- fixture: main checkout (a git repo with a local origin/main ref) and a worktree of it under _worktrees/
-main="$tmp/main"; mkdir -p "$main/scripts" "$main/ops" "$main/skills/breach/scripts" "$main/skills/sentinel/scripts" "$main/skills/dispatch/scripts" "$tmp/bin"
-cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/linear-token.sh" "$main/scripts/"
-cp "$here/ops/identities.tsv" "$main/ops/"
-caller() { printf '#!/usr/bin/env bash\nt="$(bash "$(cd -P -- "$(dirname -- "$0")/../../.." && pwd -P)/scripts/app-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$main/$1"; }
-caller skills/breach/scripts/breach-pr.sh; caller skills/dispatch/scripts/merge-gate.sh
+# ---- fixture
+remote="$tmp/remote"; mkdir -p "$remote/scripts" "$remote/ops" "$remote/skills/breach/scripts" "$remote/skills/sentinel/scripts" "$remote/skills/dispatch/scripts" "$tmp/bin"
+cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/linear-token.sh" "$here/scripts/trust-check.sh" "$remote/scripts/"
+cp "$here/ops/identities.tsv" "$remote/ops/"
+caller() { mkdir -p "$(dirname "$1/$2")"; printf '#!/usr/bin/env bash\nt="$(bash "$(cd -P -- "$(dirname -- "$0")/../../.." && pwd -P)/scripts/app-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$1/$2"; }
+caller "$remote" skills/breach/scripts/breach-pr.sh; caller "$remote" skills/dispatch/scripts/merge-gate.sh
+main="$tmp/main"; cp -R "$remote" "$main"
 git -C "$main" init -q -b main && git -C "$main" add -A && git -C "$main" commit -qm fixture
-git -C "$main" update-ref refs/remotes/origin/main HEAD
-git -C "$main" worktree add -q "$main/_worktrees/wt" -b wt
-caller skills/sentinel/scripts/review.sh                                  # never committed: the untracked caller
+git -C "$main" worktree add -q "$main/_worktrees/wt" -b wt                  # same bytes as main's, but under _worktrees/
 wt="$main/_worktrees/wt"
+caller "$main" skills/sentinel/scripts/review.sh                            # not on remote main: untracked
+cp "$here/tests/fixtures/gh-trust.sh" "$tmp/bin/gh"; export GH_REMOTE_ROOT="$remote"
 cat > "$tmp/bin/openssl" <<'EOS'
 #!/usr/bin/env bash
 case "$1" in base64) base64 | tr -d '\n' ;; dgst) cat >/dev/null; printf 'sig' ;; *) exit 1 ;; esac
@@ -46,41 +47,55 @@ minted() { [ "$mrc" -eq 0 ] && [ "$(cat "$tmp/out")" = "$TOKEN" ] && [ -s "$STUB
 refused10() { [ "$mrc" -eq 10 ] && [ ! -e "$STUBLOG.in" ] && ! grep -q "$TOKEN" "$tmp/out" "$tmp/err"; }
 pr="skills/breach/scripts/breach-pr.sh"; mg="skills/dispatch/scripts/merge-gate.sh"; rv="skills/sentinel/scripts/review.sh"
 
-# ---- OPS-236: app-token.sh trusts only a tracked, unchanged, non-symlink caller in the main checkout
+# ---- OPS-236: app-token.sh trusts only code byte-identical to GitHub main's copy, never a local ref
 rc real bash "$main/$pr" breacher saltylvn/x;       t minted
 rc real bash "$main/$mg" merger saltylvn/x;         t minted
-rc real bash "$wt/$pr" breacher saltylvn/x;         t refused10; t grep -q 'main checkout' "$tmp/err"            # caller in a worktree
+rc real bash "$wt/$pr" breacher saltylvn/x;         t refused10                                                    # caller in a worktree
 echo "# edit" >> "$main/$pr"
-rc real bash "$main/$pr" breacher saltylvn/x;       t refused10; t grep -q 'changed against origin/main' "$tmp/err"   # modified
+rc real bash "$main/$pr" breacher saltylvn/x;       t refused10; t grep -q 'differs from' "$tmp/err"               # modified
 git -C "$main" checkout -q -- "$pr"
-rc real bash "$main/$rv" sentinel saltylvn/x;       t refused10                                                    # untracked
+rc real bash "$main/$rv" sentinel saltylvn/x;       t refused10                                                    # not on main (untracked)
 mv "$main/$mg" "$tmp/mg.sh"; ln -s "$tmp/mg.sh" "$main/$mg"
 rc real bash "$main/$mg" merger saltylvn/x;         t refused10                                                    # symlink
 rm "$main/$mg"; git -C "$main" checkout -q -- "$mg"
-mv "$main/$rv" "$main/skills/sentinel/scripts/target.sh"; ln -s target.sh "$main/$rv"
-rc real bash "$main/$rv" sentinel saltylvn/x;       t refused10                                                    # untracked symlink
-rm "$main/$rv" "$main/skills/sentinel/scripts/target.sh"
-echo "# edit" >> "$main/scripts/app-token.sh"
-rc real bash "$main/$pr" breacher saltylvn/x;       t refused10; t grep -q 'token script changed' "$tmp/err"      # the token script itself
-git -C "$main" checkout -q -- scripts/app-token.sh
-git -C "$main" update-ref -d refs/remotes/origin/main
-rc real bash "$main/$pr" breacher saltylvn/x;       t refused10                                                    # nothing to compare with
-git -C "$main" update-ref refs/remotes/origin/main HEAD
+for f in scripts/app-token.sh scripts/trust-check.sh; do                                                           # the token script and the helper
+  echo "# edit" >> "$main/$f"; rc real bash "$main/$pr" breacher saltylvn/x; t refused10; git -C "$main" checkout -q -- "$f"
+done
+# a standalone clone elsewhere with a forged origin/main
+git clone -q "$main" "$tmp/evil" 2>/dev/null; echo "# evil" >> "$tmp/evil/$pr"
+git -C "$tmp/evil" commit -qam evil; git -C "$tmp/evil" update-ref refs/remotes/origin/main HEAD
+rc real bash "$tmp/evil/$pr" breacher saltylvn/x;   t refused10                                                    # modified caller
+caller "$tmp/evil" "$rv"; git -C "$tmp/evil" add -A; git -C "$tmp/evil" commit -qm rv; git -C "$tmp/evil" update-ref refs/remotes/origin/main HEAD
+rc real bash "$tmp/evil/$rv" sentinel saltylvn/x;   t refused10                                                    # a caller main does not have
+git -C "$tmp/evil" reset -q --hard "$(git -C "$main" rev-parse HEAD)"; git -C "$tmp/evil" update-ref refs/remotes/origin/main HEAD
+rc real bash "$tmp/evil/$pr" breacher saltylvn/x;   t minted                                                       # byte-identical copy: harmless
+# a forged local origin/main in the real checkout
+echo "# evil" >> "$main/$pr"; git -C "$main" commit -qam evil; git -C "$main" update-ref refs/remotes/origin/main HEAD
+rc real bash "$main/$pr" breacher saltylvn/x;       t refused10
+# a PATH-shimmed git that claims every file matches, and `git replace`, must not change the answer
+mkdir -p "$tmp/shim"; printf '#!/usr/bin/env bash\ngrep -q hash-object <<<"$*" && { /usr/bin/git hash-object --stdin < "%s/%s"; exit 0; }\nexec /usr/bin/git "$@"\n' "$remote" "$pr" > "$tmp/shim/git"; chmod +x "$tmp/shim/git"
+rc env HOME="$home" PATH="$tmp/shim:$tmp/bin:$PATH" bash "$main/$pr" breacher saltylvn/x;  t refused10
+git -C "$main" replace "$(git -C "$main" rev-parse HEAD:"$pr")" "$(git -C "$main" rev-parse HEAD~1:"$pr")"
+rc real bash "$main/$pr" breacher saltylvn/x;       t refused10
+git -C "$main" replace -d "$(git -C "$main" rev-parse HEAD:"$pr")"; git -C "$main" reset -q --hard HEAD~1; git -C "$main" update-ref -d refs/remotes/origin/main
 rc real bash "$main/$pr" breacher saltylvn/x;       t minted                                                       # back to normal
-mkdir -p "$tmp/loose/scripts" "$tmp/loose/skills/breach/scripts"; cp "$main/scripts/app-token.sh" "$tmp/loose/scripts/"; cp "$main/$pr" "$tmp/loose/$pr"
-rc real bash "$tmp/loose/$pr" breacher saltylvn/x;  t refused10                                                    # not a git checkout, no test flag
+# fail closed: GitHub unreachable, odd answer, gh missing
+rc real GH_STUB_MODE=fail bash "$main/$pr" breacher saltylvn/x;     t refused10
+rc real GH_STUB_MODE=badjson bash "$main/$pr" breacher saltylvn/x;  t refused10
+mkdir -p "$tmp/nogh"; cp "$tmp/bin/openssl" "$tmp/bin/curl" "$tmp/nogh/"
+rc env HOME="$home" PATH="$tmp/nogh:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash "$main/$pr" breacher saltylvn/x;  t refused10
 
-# ---- OPS-236: linear-token.sh trusts only the main checkout's tracked, unchanged script
+# ---- OPS-236: linear-token.sh runs only byte-identical code
 lt="$main/scripts/linear-token.sh"
 rc real bash "$lt" sentinel;                        t [ "$mrc" -eq 0 ]; t grep -q "Bearer $TOKEN" "$tmp/out"
 rm -rf "$cfg/run"
 rc real bash "$wt/scripts/linear-token.sh" sentinel; t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]                  # in a worktree
-echo "# edit" >> "$lt"; rc real bash "$lt" sentinel; t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]                  # modified
-git -C "$main" checkout -q -- scripts/linear-token.sh
-echo "# edit" >> "$main/scripts/identity.sh"; rc real bash "$lt" sentinel; t [ "$mrc" -eq 10 ]                      # registry reader modified
-git -C "$main" checkout -q -- scripts/identity.sh
+for f in scripts/linear-token.sh scripts/identity.sh scripts/trust-check.sh; do
+  echo "# edit" >> "$main/$f"; rc real bash "$lt" sentinel; t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]; git -C "$main" checkout -q -- "$f"
+done
 mv "$lt" "$tmp/lt.sh"; ln -s "$tmp/lt.sh" "$lt"; rc real bash "$lt" sentinel; t [ "$mrc" -eq 10 ]                   # symlink
 rm "$lt"; git -C "$main" checkout -q -- scripts/linear-token.sh
+rc real GH_STUB_MODE=fail bash "$lt" sentinel;      t [ "$mrc" -eq 10 ]
 rc real bash "$lt" sentinel;                        t [ "$mrc" -eq 0 ]
 
 # ---- OPS-241: overrides are test-only
@@ -91,6 +106,8 @@ rc real FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x;    
 rc real FACTORY_TESTING=1 FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x; t [ "$mrc" -eq 8 ]   # honoured: empty dir
 rc real FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$lt" sentinel;    t [ "$mrc" -eq 0 ]; t [ ! -e "$tmp/runx" ]
 rc real FACTORY_ROOT="$tmp/nowhere" bash "$lt" sentinel;                                   t [ "$mrc" -eq 0 ]   # registry override ignored
+rc real FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate;             t [ "$mrc" -eq 0 ]   # identity.sh too
+rc real FACTORY_TESTING=1 FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate; t [ "$mrc" -eq 3 ]   # honoured: no registry there
 # default owner path (restores the coverage lost in tests/breach.test.sh): saltylvn/x accepted, other/x refused
 rc real bash "$main/$pr" breacher saltylvn/x;       t minted
 rc real bash "$main/$pr" breacher other/x;          t [ "$mrc" -eq 2 ]; t [ ! -e "$STUBLOG.in" ]
@@ -112,7 +129,7 @@ rc real FACTORY_TESTING=1 FACTORY_RUN_DIR="$run" bash "$lt" sentinel --revoke
 t [ "$mrc" -eq 0 ]; t grep -q 'oauth/revoke' "$STUBLOG.argv"; t bash -c '! grep -q "$TOKEN" "$1"' _ "$STUBLOG.argv"  # revoke argv token-free
 
 # ---- OPS-241: identity.sh rejections
-export FACTORY_ROOT="$tmp/reg"; mkdir -p "$FACTORY_ROOT/ops"; idf="$FACTORY_ROOT/ops/identities.tsv"; id="$here/scripts/identity.sh"
+export FACTORY_TESTING=1 FACTORY_ROOT="$tmp/reg"; mkdir -p "$FACTORY_ROOT/ops"; idf="$FACTORY_ROOT/ops/identities.tsv"; id="$here/scripts/identity.sh"
 code_of() { set +e; "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 rows() { local r; for r in commander breacher sentinel merger overwatch planner recon; do printf '%s\t-\t-\t-\t-\n' "$r"; done; }
 bad3() { t [ "$(code_of bash "$id" validate)" -eq 3 ]; t [ "$(code_of bash "$id" role-of github 111)" -eq 3 ]; }

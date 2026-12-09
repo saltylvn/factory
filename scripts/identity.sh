@@ -3,14 +3,15 @@
 # Usage: identity.sh validate
 #        identity.sh get <role> <field>        field: github_login|github_user_id|github_app_id|linear_app_user_id
 #        identity.sh role-of <system> <id>     system: github (login or user id) | github-app | linear
-# Registry path: ${FACTORY_ROOT:-<repo>}/ops/identities.tsv
+# Registry path: <repo> (FACTORY_ROOT only under FACTORY_TESTING=1)/ops/identities.tsv
 # One parser: every command runs rows() (awk, -F'\t'), which validates the whole file and then prints it, so
 # validate, get and role-of can never read the same bytes differently. A row is exactly 5 tab-separated
 # fields; none empty, none containing whitespace (so no leading, trailing or double tab, no CR); the role is
 # one of the 7 known roles, whole-field match; each role appears once; a non-"-" id belongs to one role (a login and a user id share one namespace).
 # Exit: 0 ok · 1 not found · 2 bad usage · 3 registry missing or invalid
 set -euo pipefail
-root="${FACTORY_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+[[ "${FACTORY_TESTING:-}" != 1 || -z "${FACTORY_ROOT:-}" ]] || root="$FACTORY_ROOT"   # test-only override (OPS-241)
 reg="$root/ops/identities.tsv"
 roles="commander breacher sentinel merger overwatch planner recon"
 

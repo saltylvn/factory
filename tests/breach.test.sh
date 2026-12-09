@@ -178,10 +178,12 @@ cat > "$tmp/bin2/curl" <<'EOF'
 [ -n "${STUB_NO_TOKEN_FIELD:-}" ] && echo '{"message":"x"}' || printf '{"token":"%s"}' "$TOKEN"
 EOF
 chmod +x "$tmp/bin2/"*
+cp "$here/tests/fixtures/gh-trust.sh" "$tmp/bin2/gh"; chmod +x "$tmp/bin2/gh"   # OPS-236: trust lookups answer from the fixtures; other gh goes to bin/gh
 # OPS-100: agent-token.sh only runs for breach-push.sh / breach-pr.sh in its own folder. The mint tests
 # call a copy through a minimal breach-pr.sh beside it (an allowed caller), not directly.
 mfx="$tmp/mintfx/skills/breach/scripts"; mkdir -p "$mfx" "$tmp/mintfx/scripts"; cp "$mint" "$mfx/"
 cp "$here/scripts/app-token.sh" "$tmp/mintfx/scripts/"   # agent-token.sh is a thin wrapper around it (OPS-176)
+cp "$here/scripts/trust-check.sh" "$tmp/mintfx/scripts/"; export GH_REMOTE_ROOT="$tmp/mintfx" GH_FALLBACK="$tmp/bin/gh"   # OPS-236
 printf '#!/usr/bin/env bash\nt="$(bash "$(dirname "$0")/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$mfx/breach-pr.sh"
 mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mfx/breach-pr.sh" "$@"; }
 mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
@@ -216,6 +218,7 @@ denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"          
 # The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
 real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
 mkdir -p "$real/scripts"; cp "$here/scripts/app-token.sh" "$real/scripts/"
+cp "$here/scripts/trust-check.sh" "$real/scripts/"   # OPS-236
 cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
 rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
 : > "$real/gh.log"

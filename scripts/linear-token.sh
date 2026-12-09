@@ -9,10 +9,10 @@
 # The client secret goes to curl on stdin, never argv. Nothing secret is written to stderr.
 # ASSUMPTION to verify in the setup ticket against Linear's current OAuth docs: token endpoint
 # https://api.linear.app/oauth/token (grant_type=client_credentials) and revoke endpoint .../oauth/revoke.
-# Trusted root (OPS-236): this script and identity.sh must sit in the MAIN checkout (never under _worktrees/), be
-#   tracked by git, not symlinks, and identical to origin/main's copy; else exit 10.
+# Trusted code (OPS-236): this script, identity.sh and trust-check.sh must be byte-identical to GitHub main's copies
+#   (fixed repo and ref, hardened git, no local refs) and not under _worktrees/; else exit 10.
 # Test-only overrides (OPS-241): FACTORY_CONFIG_DIR, FACTORY_RUN_DIR, FACTORY_ROOT and FACTORY_GH_OWNER are honoured only
-#   when FACTORY_TESTING=1 (otherwise ignored); a checkout that is not a git repo then skips the git checks (fixtures).
+#   when FACTORY_TESTING=1 (otherwise ignored).
 #   FACTORY_LINEAR_CACHE_MAX_SEC is clamped to 3600. The cache's mode is re-checked on every read, and a stale or
 #   too-open cache is revoked before it is replaced.
 # Exit: 2 bad input (role not in the registry) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
@@ -24,20 +24,8 @@ role="${1:-}"; mode="${2:-}"
   || { echo "usage: linear-token.sh <role> [--revoke]" >&2; exit 2; }
 die() { echo "linear-token: $1" >&2; exit 8; }
 here="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-# Trusted root (OPS-236)
-untrusted() { echo "linear-token: refused: untrusted checkout ($1)" >&2; exit 10; }
-root="$(cd -P -- "$here/.." && pwd -P)"
-common="$(cd -P -- "$root" && cd -P -- "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
-if [[ -n "$common" ]]; then
-  [[ "$common" == */.git && "$root" == "${common%/.git}" && "$root/" != */_worktrees/* ]] || untrusted "not the main checkout"
-  for f in scripts/linear-token.sh scripts/identity.sh; do
-    git -C "$root" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && [[ -f "$root/$f" && ! -L "$root/$f" ]] \
-      && [[ "$(git -C "$root" hash-object -- "$root/$f" 2>/dev/null)" == "$(git -C "$root" rev-parse -q --verify "origin/main:$f" 2>/dev/null)" ]] \
-      || untrusted "$f not tracked or changed against origin/main"
-  done
-else
-  [[ "${FACTORY_TESTING:-}" == 1 ]] || untrusted "not in a git checkout"
-fi
+# Trusted code (OPS-236): byte-identical to GitHub main, or exit 10 (scripts/trust-check.sh)
+m="$(bash "$here/trust-check.sh" "$here/linear-token.sh" "$here/identity.sh" "$here/trust-check.sh" 2>&1)" || { echo "linear-token: $m" >&2; exit 10; }
 bash "$here/identity.sh" get "$role" linear_app_user_id >/dev/null 2>&1 || { echo "linear-token: unknown role '$role'" >&2; exit 2; }
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"

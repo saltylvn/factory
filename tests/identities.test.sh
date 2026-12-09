@@ -90,6 +90,7 @@ rm -f "$idf"; t [ "$(code_of bash "$id" validate)" -eq 3 ]      # missing file
 export FACTORY_ROOT="$tmp/fr"; fr="$FACTORY_ROOT"
 mkdir -p "$fr/scripts" "$fr/ops" "$fr/skills/breach/scripts" "$fr/skills/sentinel/scripts" "$fr/skills/dispatch/scripts" "$tmp/bin" "$tmp/cfg"
 cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/linear-token.sh" "$fr/scripts/"
+cp "$here/scripts/trust-check.sh" "$fr/scripts/"   # OPS-236: the helper; the stub answers from $fr (FACTORY_ROOT)
 cp "$here/ops/identities.tsv" "$fr/ops/"
 TOKEN="tok-ROLE-0123456789"; export TOKEN
 cat > "$tmp/bin/openssl" <<'EOF'
@@ -107,6 +108,7 @@ EOF
 real_jq="$(command -v jq)"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/jq.argv"\nexec "%s" "$@"\n' "$tmp" "$real_jq" > "$tmp/bin/jq"
 chmod +x "$tmp/bin/"*
+cp "$here/tests/fixtures/gh-trust.sh" "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"   # OPS-236
 export FACTORY_GH_OWNER=o
 cfg="$tmp/cfg"
 printf 'FACTORY_APP_ID=11\nFACTORY_APP_INSTALLATION_ID=22\n' > "$cfg/app.env"; echo "fake key" > "$cfg/agent-app.pem"
