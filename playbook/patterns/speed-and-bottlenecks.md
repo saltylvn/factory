@@ -2,6 +2,20 @@
 
 First measured 2026-12-09 (SLTY-273), during the Factory v1 sprint. This page records what slows the Factory, the evidence, the fix and its ticket, so every future build starts from the same numbers. **Refresh it at each phase retro** (commands at the bottom); a number older than its phase is a guess.
 
+## The rule: no bottlenecks, ever
+
+Commander rule 2026-12-09. The Factory is run smoothly, efficiently and strategically, so that bottlenecks do not build up in the first place. *Never* is the standard, not a promise that nothing will ever wait: what is never allowed is a bottleneck that is unnoticed, unowned, or left unfixed past the next phase.
+
+Pattern: **theory of constraints.** A system moves at the speed of its slowest step, so improving anything else changes nothing. Find the constraint, fix that, then look for the next one. The builder cap of 4 to 5 is a **work-in-progress limit** (Little's law: more work in flight only lengthens every wait).
+
+How it is held, one habit per stage and the reason for each:
+
+1. **Design:** every design doc names the slowest step, shared resource, hot file or human wait it adds, and how it is designed out or bounded. *Why:* the cheapest time to remove a bottleneck is before it exists. (Wired into the system-design skill by SLTY-275.)
+2. **Build:** no new serial queue, hot file, unbounded shared resource or step that waits on a person when a script can decide, without a stated reason in the PR. Builders add one `Friction:` line to their end-of-build comment when something slowed them (SLTY-269 part c). *Why:* builders are the only ones who feel a wait as it happens.
+3. **Measure:** this page is refreshed at every phase retro, with dated numbers (retro template section "Bottlenecks"). *Why:* a bottleneck you cannot see is the one that hurts.
+4. **Fix:** each bottleneck found gets a ticket before the next phase starts, and the largest one is worked first. *Why:* fixing a non-constraint feels productive and moves nothing.
+5. **Decide in batches:** the Commander gets one list of decisions (ACTION NEEDED), never a drip of questions. *Why:* a person is the slowest step in the system; spend that step once.
+
 ## What limits speed, in order of impact
 
 | # | Bottleneck | Evidence (2026-12-09) | Fix | Ticket |
@@ -17,6 +31,20 @@ First measured 2026-12-09 (SLTY-273), during the Factory v1 sprint. This page re
 | 9 | **The orchestrator session's own overhead.** | Before any work, tool definitions and server instructions took about 68k tokens (17% of the window) in this session, and it has already compacted once. | Scope connectors per project (only Linear, GitHub, Notion for Factory sessions); keep state in a file, not in the conversation. | SLTY-200 (STATUS.md) |
 | 10 | **Interrupted builds restart from zero.** | The OPS-254 and OPS-256 builders were interrupted on Dec 9 and resumed by re-briefing them by hand. | Builder lease and automatic resume. | SLTY-271 |
 | 11 | **Stale worktrees.** | 47 finished worktrees removed by hand on Dec 9; 27 entries remain in `git worktree list` (including the main checkout). | `worktree-gc.sh`. | SLTY-272 |
+
+| 12 | **The v1 exit criteria gate on everything in the milestone.** | The "Factory v1 ready" milestone says every ticket in it must be Done. It holds 7 speed and docs tickets added after the cut line, plus SLTY-247, a log issue its own config says to never close. Linear shows 51.7% (counts 20 already-finished tickets); of the 14 cut-line tickets (13 plus the drill) only 2 are Done. | Keep the milestone to the cut line plus the drill, and put the speed work in its own milestone that runs in parallel; take the never-closed log issue out. Commander's call. | none yet |
+
+## Keep it simple: declutter
+
+Commander order 2026-12-09: don't be afraid to declutter the Factory when something does not serve its plan, goals and aim; good builds are as simple as possible. The test for every file, script, test, skill and ticket: *does it serve the plan?* If not, remove it. *Why it belongs on this page:* clutter is a bottleneck. Each piece costs CI minutes, test time, review attention and builder tokens on every cold start.
+
+First read-only audit, 2026-12-09:
+
+- **Scripts:** none of the root, skill and hook scripts is unreferenced outside itself and its tests, so there is no orphan code to cut.
+- **Deprecated alias skills** `skills/sitrep` and `skills/stand-down`: removal is SLTY-75, already in the milestone.
+- **Biggest always-read pages:** `skills/dispatch/SKILL.md` (about 2,900 words) and `playbook/patterns/modes.md` (about 2,200). Trim by progressive disclosure (SLTY-155, SLTY-269 part c), not by deleting rules.
+- **Tests:** 53 files make up most of CI. Make them cheaper first (SLTY-270, SLTY-267); cut a test only when it protects no behavior.
+- **Backlog:** roughly 75 open tickets sit outside the milestone, frozen. One full listing costs about 40k tokens. The Commander decides which to cancel (SLTY-276). **Removals happen at the end, once Factory v1 is done** (Commander order 2026-12-09); the read-only audit above is already done.
 
 ## Not measured yet (verify before relying on it)
 

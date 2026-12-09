@@ -98,6 +98,7 @@ flowchart LR
 | Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
 | Audit trail | Human-on-the-loop needs every action and its reason visible | live |
 | Context engineering | Builders start at the test, not the search (baseline: 13 tool calls, 83 s before the first edit) | planned (SLTY-269) |
+| **No bottlenecks, ever** (build rule) | The system moves at its slowest step: every design names it, every phase retro measures it, every one found gets a ticket. Limits and fixes: [speed and bottlenecks](playbook/patterns/speed-and-bottlenecks.md) | rule and evidence live; wired into `CLAUDE.md` by SLTY-275 |
 
 ## The team: Special Ops
 
