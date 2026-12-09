@@ -290,6 +290,19 @@ test_review_row_marks_sentinel_guard_live() {
   t grep -q '\*\*live\*\* Guard: only Sentinel posts reviews' <<<"$row"
   t grep -q '#63' <<<"$row"
   t bash -c "! grep -q 'in progress' <<<\"\$1\"" _ "$row"
+  t bash -c "! grep -q 'in review' <<<\"\$1\"" _ "$row"
+  # OPS-240 AC: the row scopes OPS-165 to the dispatch settings and risky-paths write block only.
+  t grep -q 'OPS-165' <<<"$row"
+  t grep -q 'only the `ops/dispatch.env` and `ops/risky-paths.txt` write block' <<<"$row"
+}
+
+test_change_safety_row_marks_ops169_live() {
+  # OPS-240 round 1: #74 merged OPS-169, so the Change-safety row must not list it as planned.
+  local row
+  row="$(awk -F'|' '/^\| Change safety controls/ { print $5 }' "$DOC")"
+  t [ -n "$row" ]
+  t bash -c "! grep -q 'planned (OPS-169)' <<<\"\$1\"" _ "$row"
+  t grep -q 'planned (OPS-165)\*\* Guard: on-disk writes to `ops/dispatch.env` and `ops/risky-paths.txt`' <<<"$row"
 }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
