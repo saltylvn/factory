@@ -86,10 +86,13 @@ mv "$tmp/ops/projects.tsv.orig" "$tmp/ops/projects.tsv"
 # prepare: two runs in parallel on the same repo (OPS-61) both succeed with separate worktrees; the
 # per-repo lock is released after each.
 lock="$tmp/projects/demo/.git/factory-prepare.lock"
+# On a failed parallel prepare, print its output to stderr (check.sh keeps only the summary line of stdout).
+show_par() { while (( $# )); do [ "$2" -eq 0 ] || { echo "  $1 exited $2:"; sed 's/^/    /' "$tmp/$1.out"; } >&2; shift 2; done; }
 bash "$prep" demo saltylvn/par-a > "$tmp/par-a.out" 2>&1 & pa=$!
 bash "$prep" demo saltylvn/par-b > "$tmp/par-b.out" 2>&1 & pb=$!
 ra=0; rb=0; wait "$pa" || ra=$?; wait "$pb" || rb=$?
 t [ "$ra" -eq 0 ]; t [ "$rb" -eq 0 ]
+show_par par-a "$ra" par-b "$rb"
 wta="$(sed -n 's/^WORKTREE=//p' "$tmp/par-a.out")"; wtb="$(sed -n 's/^WORKTREE=//p' "$tmp/par-b.out")"
 t [ -n "$wta" ]; t [ -n "$wtb" ]; t [ "$wta" != "$wtb" ]
 t [ "$(git -C "$wta" branch --show-current)" = "saltylvn/par-a" ]
@@ -113,6 +116,7 @@ bash "$prep" demo saltylvn/par-f > "$tmp/par-f.out" 2>&1 & pf=$!
 bash "$prep" demo saltylvn/par-g > "$tmp/par-g.out" 2>&1 & pg=$!
 rf=0; rg=0; wait "$pf" || rf=$?; wait "$pg" || rg=$?
 t [ "$rf" -eq 0 ]; t [ "$rg" -eq 0 ]
+show_par par-f "$rf" par-g "$rg"
 wtf="$(sed -n 's/^WORKTREE=//p' "$tmp/par-f.out")"; wtg="$(sed -n 's/^WORKTREE=//p' "$tmp/par-g.out")"
 t [ -n "$wtf" ]; t [ -n "$wtg" ]; t [ "$wtf" != "$wtg" ]
 t [ "$(git -C "$wtf" branch --show-current)" = "saltylvn/par-f" ]
