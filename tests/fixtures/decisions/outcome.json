@@ -1,0 +1,42 @@
+{
+  "actors": [],
+  "at": "2026-12-09T10:20:00Z",
+  "by": "merge-gate",
+  "caps": [],
+  "checks": [
+    {
+      "name": "ci",
+      "result": "pass"
+    }
+  ],
+  "confidence": null,
+  "decision": "main-ci-green",
+  "evidence": {
+    "approvalUrl": null,
+    "ciRunUrl": "https://github.com/saltylvn/factory/actions/runs/2",
+    "prUrl": "https://github.com/saltylvn/factory/pull/61",
+    "reviewUrl": null,
+    "ticketUrl": null
+  },
+  "factorySha": "ffffffffffffffffffffffffffffffffffffffff",
+  "holdReason": null,
+  "key": "outcome:main-ci:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "kind": "outcome",
+  "prev": "genesis",
+  "readiness": null,
+  "ref": "merge:saltylvn/factory#61:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "scope": {
+    "approvedHash": null,
+    "hash": null
+  },
+  "subject": {
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mergeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "pr": 61,
+    "repo": "saltylvn/factory",
+    "ticket": "OPS-61"
+  },
+  "tier": "autonomous",
+  "version": 1,
+  "weakest": null
+}
