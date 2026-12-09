@@ -16,6 +16,7 @@ matrix() { awk '/^```json$/{f=1;next} /^```$/{f=0} f' "$1"; }
 # granted <file> -> short tool names from `tools:`, one per line
 granted() { sed -n 's/^tools: //p' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//; s/.*__//'; }
 # matches <name> <glob>...  (true when name matches any glob)
+# shellcheck disable=SC2053  # the unquoted right side is the glob match
 matches() { local n="$1" g; shift; for g in "$@"; do [[ "$n" == $g ]] && return 0; done; return 1; }
 
 # violations <role> <agent-file> <doc> -> prints one line per violation; exit 1 if any
