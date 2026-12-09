@@ -38,6 +38,27 @@ t has "Guarded mode, risky paths and anything the merge gate holds are merged by
 # Sub-agent mapping (Commander comment on OPS-195).
 for s in code-reviewer security-checker test-writer codebase-searcher docs-status-updater; do t has "\`$s\`"; done
 
+# OPS-234 (a): Express stays off until the four prerequisites land.
+merge="$(sed -n '/^## Merge approval/,/^## Sub-agent mapping/p' "$rec")"
+t grep -qE 'Express is not on until .*identities.*guard.*evals.*drill' <<<"$merge"
+
+# OPS-234 (b): legacy tokens keep mapping after the rename; no "until" wording on those rows.
+for pair in Planner:plan Breacher:build; do
+  tok="${pair%%:*}"; id="${pair##*:}"
+  row="$(grep -E "^\| \`$tok\` \|" "$rec" || true)"
+  t grep -qF "still maps to \`$id\` after the rename" <<<"$row"
+  t bash -c '! grep -qi "until" <<<"$1"' _ "$row"
+done
+
+# OPS-234 (c): Overwatch row pairs each time window with its role id; each sub-agent row names its role id.
+ow="$(grep -E '^\| `Overwatch` \|' "$rec" || true)"
+t grep -qE 'at or after the cutover[^;|]*`review`' <<<"$ow"
+t grep -qE 'before the cutover[^;|]*`report`[^;|]*`dispatch`' <<<"$ow"
+for pair in code-reviewer:review security-checker:review test-writer:build-team codebase-searcher:research docs-status-updater:report; do
+  s="${pair%%:*}"; id="${pair##*:}"
+  t grep -qE "^\| \`$s\` \| \`$id\`" "$rec"
+done
+
 # The record is linked from agents/README.md or playbook/lessons.md.
 t grep -q '2026-12-09-agent-roster-and-role-ids.md' "$here/agents/README.md" "$here/playbook/lessons.md"
 
