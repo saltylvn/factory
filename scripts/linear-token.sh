@@ -15,7 +15,8 @@
 #   when FACTORY_TESTING=1 (otherwise ignored).
 #   FACTORY_LINEAR_CACHE_MAX_SEC is clamped to 3600. The cache's mode is re-checked on every read, and a stale or
 #   too-open cache is revoked before it is replaced.
-# Exit: 2 bad input (role not in the registry) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
+# Scopes (OPS-248): recon, overwatch, sentinel, merger read,comments:create; planner, breacher read,write; commander read.
+# Exit: 2 bad input (role not in the registry, or no scope defined for it) · 8 config missing or the API failed (fails closed) · 10 untrusted checkout
 set -euo pipefail
 # Fixed PATH and scrubbed environment (OPS-244), unless FACTORY_TESTING=1: no caller PATH shim, and no GH_*, GITHUB_*TOKEN,
 # proxy or CA-bundle variable can redirect gh or curl. Tests need their stubs on PATH, hence the flag.
@@ -40,6 +41,14 @@ here="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # Trusted code (OPS-236): byte-identical to GitHub main, or exit 10 (scripts/trust-check.sh)
 m="$(bash "$here/trust-check.sh" "$here/linear-token.sh" "$here/identity.sh" "$here/trust-check.sh" 2>&1)" || { echo "linear-token: $m" >&2; exit 10; }
 bash "$here/identity.sh" get "$role" linear_app_user_id >/dev/null 2>&1 || { echo "linear-token: unknown role '$role'" >&2; exit 2; }
+# Least privilege (OPS-248): one scope set per role, names checked against Linear's OAuth docs (read, write,
+# issues:create, comments:create). A role with no row here gets no token (exit 2), never a default.
+case "$role" in
+  recon|overwatch|sentinel|merger) scope="read,comments:create" ;;   # read the board and comment; no issue edits
+  planner|breacher)                scope="read,write" ;;             # create and update issues
+  commander)                       scope="read" ;;                   # the human; the app user only reads
+  *) echo "linear-token: no Linear scope defined for role '$role'" >&2; exit 2 ;;
+esac
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
 run="${FACTORY_RUN_DIR:-$cfg/run}"
@@ -77,7 +86,7 @@ if ! cached; then
   private "$envf" || die "app config permissions too open (chmod 600)"
   cid="$(val LINEAR_CLIENT_ID)"; sec="$(val LINEAR_CLIENT_SECRET)"
   [[ "$cid" =~ ^[A-Za-z0-9_-]+$ && -n "$sec" ]] || die "client id or secret missing in app config"
-  resp="$(printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=read,write' "$(urlenc "$cid")" "$(urlenc "$sec")" | oauth token)" \
+  resp="$(printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=%s' "$(urlenc "$cid")" "$(urlenc "$sec")" "$scope" | oauth token)" \
     || die "Linear API error minting the token"
   tok="$(jq -er '.access_token | select(type == "string" and length > 0)' <<<"$resp" 2>/dev/null)" \
     || die "no token in the Linear API response"
