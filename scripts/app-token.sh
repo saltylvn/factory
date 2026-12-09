@@ -20,6 +20,8 @@ set -euo pipefail
 role="${1:-}"; repo="${2:-}"
 usage() { echo "usage: app-token.sh <role> <owner/repo>" >&2; exit 2; }
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
+# The installation decides the account; this only rejects a repo that is not the Factory owner's (override for tests).
+[[ "${repo%%/*}" == "${FACTORY_GH_OWNER:-saltylvn}" ]] || usage
 case "$role" in
   breacher) perms='{"contents":"write","pull_requests":"write"}'
             allowed="skills/breach/scripts/breach-push.sh skills/breach/scripts/breach-pr.sh"
@@ -84,12 +86,16 @@ grep -q '^PATH=' <<<"$penv" || refuse "parent environment unreadable"
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
 envf="$cfg/$envname"
 [[ -r "$envf" ]] || die "app config missing or unreadable"
+# Secrets files must not be readable by group or others (mode 600): ls -l columns 5-10 must be "------".
+private() { [[ "$(ls -ld "$1" 2>/dev/null | cut -c5-10)" == "------" ]]; }
+private "$envf" || die "app config permissions too open (chmod 600)"
 # Read values without sourcing the file (it is data, not code).
 val() { sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$envf" | tail -1; }
 app_id="$(val FACTORY_APP_ID)"; inst="$(val FACTORY_APP_INSTALLATION_ID)"; key="$(val FACTORY_APP_KEY)"
 [[ "$app_id" =~ ^[0-9]+$ && "$inst" =~ ^[0-9]+$ ]] || die "app id or installation id missing in app config"
 key="${key:-$cfg/$keyname}"; key="${key/#\~/$HOME}"
 [[ -f "$key" && -r "$key" ]] || die "private key missing or unreadable"
+private "$key" || die "private key permissions too open (chmod 600)"
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '=\n'; }
 now="$(date +%s)"

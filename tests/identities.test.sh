@@ -59,6 +59,29 @@ bad rows "planner=-${TAB}-${TAB}-${TAB}bad id!"                 # malformed line
 bad rows "planner=dup${TAB}7${TAB}-${TAB}-" "recon=dup2${TAB}7${TAB}-${TAB}-"   # same user id on two roles
 bad bash -c "$(declare -f rows); TAB=\$'\\t'; rows; printf 'recon\t-\t-\t-\t-\n'"  # duplicate role row
 bad bash -c "printf 'ghost\t-\t-\t-\t-\n'"                      # unknown role
+# Sentinel round 1: one parser for validate/get/role-of. A raw row replaces <drop...> roles; every command must exit 3.
+rawbad() { # <printf format of the bad row> <roles to drop...>
+  local fmt="$1"; shift; local d=() r
+  for r in "$@"; do d+=("drop=$r"); done
+  { echo "# header"; rows "${d[@]}"; printf "$fmt\n"; } > "$idf"
+  t [ "$(code_of bash "$id" validate)" -eq 3 ]
+  t [ "$(code_of bash "$id" get commander github_login)" -eq 3 ]
+  t [ "$(code_of bash "$id" get planner github_app_id)" -eq 3 ]    # never a shifted column
+  t [ "$(code_of bash "$id" role-of github-app 111)" -eq 3 ]
+  t [ "$(code_of bash "$id" role-of github 111)" -eq 3 ]
+}
+rawbad 'planner\t\t-\t-\t-\t-' planner                           # double tab (6 columns, empty second)
+rawbad 'sentinel\t\tbot\t111\t222\tlin' sentinel                 # the reviewer's exact example
+rawbad 'planner\t-\t\t-\t-' planner                              # empty middle field, 5 columns
+rawbad '\tplanner\t-\t-\t-\t-' planner                           # leading tab
+rawbad 'planner\t-\t-\t-\t-\t' planner                           # trailing tab
+rawbad 'planner\t-\t-\t-\t-\r' planner                           # CRLF
+rawbad 'sentinel merger\t-\t-\t-\t-' sentinel merger             # multi-word role must not count as two
+rawbad 'planner \t-\t-\t-\t-' planner                            # space in a field
+rawbad 'planner\t-\t-\t-' planner                                # missing column
+rawbad 'planner\t-\t-\t-\t-\t-' planner                          # extra column
+rawbad 'recon\t-\t-\t-\t-' planner                               # duplicate role (recon twice, planner missing)
+{ echo "# h"; rows; printf 'recon\t-\t-\t-\t-\n'; } > "$idf"; t [ "$(code_of bash "$id" validate)" -eq 3 ]   # duplicate role
 rm -f "$idf"; t [ "$(code_of bash "$id" validate)" -eq 3 ]      # missing file
 : > "$idf"; t [ "$(code_of bash "$id" validate)" -eq 3 ]        # empty file
 
@@ -74,15 +97,21 @@ case "$1" in base64) base64 | tr -d '\n' ;; dgst) cat >/dev/null; printf 'sig' ;
 EOF
 cat > "$tmp/bin/curl" <<'EOF'
 #!/usr/bin/env bash
-{ printf '%s\n' "$@"; cat; } > "$FACTORY_ROOT/curl.log"
+printf '%s\n' "$@" > "$FACTORY_ROOT/curl.argv"
+{ cat "$FACTORY_ROOT/curl.argv"; cat; } > "$FACTORY_ROOT/curl.log"
 [ -z "${STUB_API_FAIL:-}" ] || exit 22
 printf '{"access_token":"%s","token":"%s","expires_in":86400}' "$TOKEN" "$TOKEN"
 EOF
+# jq stub: logs every argv, then runs the real jq (a credential in argv would show up in the process list)
+real_jq="$(command -v jq)"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/jq.argv"\nexec "%s" "$@"\n' "$tmp" "$real_jq" > "$tmp/bin/jq"
 chmod +x "$tmp/bin/"*
+export FACTORY_GH_OWNER=o
 cfg="$tmp/cfg"
 printf 'FACTORY_APP_ID=11\nFACTORY_APP_INSTALLATION_ID=22\n' > "$cfg/app.env"; echo "fake key" > "$cfg/agent-app.pem"
 printf 'FACTORY_APP_ID=33\nFACTORY_APP_INSTALLATION_ID=44\n' > "$cfg/app-sentinel.env"; echo "fake key" > "$cfg/app-sentinel.pem"
 printf 'FACTORY_APP_ID=55\nFACTORY_APP_INSTALLATION_ID=66\n' > "$cfg/app-merger.env"; echo "fake key" > "$cfg/app-merger.pem"
+chmod 600 "$cfg"/*
 # Allowed callers: a minimal script at the allowed path that prints the minted token.
 caller() { # <relpath> : makes $fr/<relpath> call app-token.sh with its own args
   printf '#!/usr/bin/env bash\nt="$(bash "%s/scripts/app-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' "$fr" > "$fr/$1"
@@ -117,6 +146,10 @@ refused 10 "$fr/skills/sentinel/scripts/review.sh" breacher o/factory           
 refused 10 "$fr/skills/dispatch/scripts/merge-gate.sh" sentinel o/factory
 refused 2 "$fr/skills/breach/scripts/breach-pr.sh" planner o/factory                  # role with no App token
 refused 2 "$fr/skills/breach/scripts/breach-pr.sh" breacher no-slash
+refused 2 "$fr/skills/breach/scripts/breach-pr.sh" breacher other/factory              # owner is not the Factory's account
+chmod 644 "$cfg/agent-app.pem"; refused 8 "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory   # key readable by others
+t grep -q 'permissions' "$tmp/err"; chmod 600 "$cfg/agent-app.pem"
+chmod 640 "$cfg/app.env"; refused 8 "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory; chmod 600 "$cfg/app.env"
 refused 2 "$fr/skills/breach/scripts/breach-pr.sh" breacher
 env_denied() { rm -f "$fr/curl.log"; set +e; FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin:$PATH" "$@" >"$tmp/out" 2>/dev/null; mrc=$?; set -e
   t [ "$mrc" -eq 10 ]; t [ ! -e "$fr/curl.log" ]; }
@@ -126,7 +159,7 @@ env_denied env SHELLOPTS=xtrace bash "$fr/skills/breach/scripts/breach-pr.sh" br
 # fail closed with exit 8: missing key/config, API error; never prints the key, token never in stderr
 rm -f "$cfg/app-sentinel.pem"; mint "$fr/skills/sentinel/scripts/review.sh" sentinel o/factory
 t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t grep -q 'private key missing' "$tmp/err"
-echo "fake key" > "$cfg/app-sentinel.pem"
+echo "fake key" > "$cfg/app-sentinel.pem"; chmod 600 "$cfg/app-sentinel.pem"
 rm -f "$cfg/app-merger.env"; mint "$fr/skills/dispatch/scripts/merge-gate.sh" merger o/factory; t [ "$mrc" -eq 8 ]
 STUB_API_FAIL=1 mint "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory; t [ "$mrc" -eq 8 ]
 t bash -c '! grep -q "fake key" "$1" "$2"' _ "$tmp/out" "$tmp/err"
@@ -142,6 +175,8 @@ t [ "$(wc -l < "$here/skills/breach/scripts/agent-token.sh")" -le 12 ]
 # ---- linear-token.sh
 lt="$fr/scripts/linear-token.sh"; rundir="$tmp/run"
 printf 'LINEAR_CLIENT_ID=cid\nLINEAR_CLIENT_SECRET=SECRET-xyz-987\n' > "$cfg/linear-sentinel.env"
+printf 'LINEAR_CLIENT_ID=cid2\nLINEAR_CLIENT_SECRET=a&b+c%%d=\n' > "$cfg/linear-recon.env"
+chmod 600 "$cfg"/linear-*.env; rm -f "$tmp/jq.argv"
 lin() { FACTORY_CONFIG_DIR="$cfg" FACTORY_RUN_DIR="$rundir" PATH="$tmp/bin:$PATH" bash "$lt" "$@"; }
 lmint() { rm -f "$fr/curl.log"; set +e; lin "$@" >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e; }
 lmint sentinel
@@ -152,6 +187,9 @@ t [ ! -s "$tmp/err" ]
 t grep -q 'api.linear.app/oauth/token' "$fr/curl.log"
 t grep -q 'grant_type=client_credentials' "$fr/curl.log"
 t bash -c '! grep -q "SECRET-xyz-987" "$1"' _ "$tmp/err"
+t [ -s "$tmp/jq.argv" ]; t bash -c '! grep -q "$TOKEN" "$1"' _ "$tmp/jq.argv"        # bearer token never in any jq argv
+t bash -c '! grep -q "$TOKEN" "$1"' _ "$fr/curl.argv"                                # nor curl's
+t bash -c '! grep -q "SECRET-xyz-987" "$1"' _ "$fr/curl.argv"
 t [ "$(ls -l "$rundir/linear-sentinel.token" | cut -c1-10)" = "-rw-------" ]       # cached mode 600
 lmint sentinel; t [ "$mrc" -eq 0 ]; t [ ! -e "$fr/curl.log" ]                       # second call uses the cache, no API
 touch -t 200001010000 "$rundir/linear-sentinel.token"                               # stale cache is not trusted
@@ -165,4 +203,12 @@ lmint planner; t [ "$mrc" -eq 8 ]; t grep -q 'config missing' "$tmp/err"        
 STUB_API_FAIL=1 lmint sentinel; t [ "$mrc" -eq 8 ]; t [ ! -e "$rundir/linear-sentinel.token" ]
 t bash -c '! grep -q "SECRET-xyz-987" "$1" "$2"' _ "$tmp/out" "$tmp/err"
 lmint 'bad/role'; t [ "$mrc" -eq 2 ]
+lmint recon; t [ "$mrc" -eq 0 ]
+t grep -qF 'client_secret=a%26b%2Bc%25d%3D&' "$fr/curl.log"                           # form values are URL-encoded
+lmint recon --revoke; t [ "$mrc" -eq 0 ]
+mkdir -p "$rundir"; echo "decoy-$TOKEN" > "$tmp/decoy"; ln -s "$tmp/decoy" "$rundir/linear-recon.token"
+lmint recon --revoke
+t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t [ -f "$tmp/decoy" ]                  # symlinked cache: nothing sent, target kept
+rm -f "$rundir/linear-recon.token"
+chmod 644 "$cfg/linear-recon.env"; lmint recon; t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t grep -q 'permissions' "$tmp/err"
 echo "identities: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
