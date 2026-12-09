@@ -183,6 +183,37 @@ test_bad_exclude_and_only() {
   t [ "$(code2 '' '' "$b")" -eq 0 ]
 }
 
+# Parallel waves (OPS-61): waves.sh splits route.sh's actions; different missions share a wave,
+# actions on one mission go one per wave in printed order (a review's two Team checks share a wave).
+wv="$here/skills/dispatch/scripts/waves.sh"
+waves() { route | bash "$wv" | jq -r '.waves | map(map("\(.mission) \(.action)") | join(",")) | join(" | ")'; }
+wcode() { set +e; bash "$wv" <<<"$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+wa() { jq -cn --arg m "$1" --arg g "$2" --arg a "$3" '{mission:$m, agent:$g, action:$a, reason:"r", order:"p-.d-.t-"}'; }
+test_waves_two_missions_one_wave() {
+  t [ "$( { m OPS-130 Todo agent-ok; m OPS-131 'In Review' agent-ok "$(pr red $T1)"; } | board | waves)" = "OPS-131 fix,OPS-130 build" ]
+}
+test_waves_one_mission_two_actions_two_waves() {
+  out="$( { wa OPS-132 breacher build; wa OPS-132 breacher fix; } | jq -cs '{actions: ., deferred: [], blocked: []}' | bash "$wv")"
+  t [ "$(jq -r '.waves | map(map("\(.mission) \(.action)") | join(",")) | join(" | ")' <<<"$out")" = "OPS-132 build | OPS-132 fix" ]
+}
+test_waves_review_group() {   # Teams together, then Sentinel; another mission's build joins the first wave
+  t [ "$( { m OPS-133 'In Review' agent-ok "$(pr green $T1)"; m OPS-134 Todo agent-ok; } | board | waves)" \
+    = "OPS-133 check,OPS-133 check,OPS-134 build | OPS-133 review" ]
+}
+test_waves_deterministic_and_passthrough() {
+  b="$( { m OPS-135 Todo agent-ok; m OPS-136 Todo agent-ok; m OPS-137 Todo agent-ok; m OPS-138 Todo agent-ok '' '["OPS-1"]'; } | board)"
+  a="$(route <<<"$b" | bash "$wv")"; t [ "$a" = "$(route <<<"$b" | bash "$wv")" ]
+  t [ "$(jq -c '[.deferred, .blocked]' <<<"$a")" = '[["OPS-137"],["OPS-138"]]' ]
+  t [ "$(jq '[.waves[][]] | length' <<<"$a")" -eq 2 ]
+  t [ "$(jq -c '.waves[0][0] | keys' <<<"$a")" = '["action","agent","mission","order","reason"]' ]   # actions unchanged
+}
+test_waves_empty_and_bad_input() {
+  t [ "$(bash "$wv" <<<'{"actions":[],"deferred":[],"blocked":[]}' | jq -c .)" = '{"waves":[],"deferred":[],"blocked":[]}' ]
+  t [ "$(wcode 'nope')" -eq 2 ]
+  t [ "$(wcode '{"actions":[{"mission":"x; rm","agent":"breacher","action":"build"}]}')" -eq 2 ]
+  t [ "$(wcode '{"missions":[]}')" -eq 2 ]
+}
+
 test_bad_id()       { t [ "$(code '{"missions":[{"id":"x; rm","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"project":"Factory"}]}')" -eq 2 ]; }
 test_empty_board()  { t [ "$(board </dev/null | route | jq -c .)" = '{"actions":[],"deferred":[],"blocked":[]}' ]; }
 
