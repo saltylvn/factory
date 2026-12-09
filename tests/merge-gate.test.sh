@@ -7,7 +7,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/scripts"
-cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/"
+cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/settings-audit.sh" "$tmp/scripts/"
 script="$tmp/scripts/merge-gate.sh"
 
 cat > "$tmp/scripts/risk-check.sh" <<'STUB'
@@ -61,7 +61,10 @@ set_pr() { jq "$1" "$FIX_PR" > "$tmp/x" && mv "$tmp/x" "$FIX_PR"; }
 doc() { printf 'Factory settings\n\n```json\n%s\n```\n' "$(jq -cn --arg m "$MODE" --argjson r "$REPOS" '{version: 1, mode: $m, repos: $r, updatedAt: "2026-12-08T00:00:00Z"}')"; }
 input() { jq -cn --arg d "$(doc)" --argjson l "$LABELS" '{doc: $d, ticket: {id: "OPS-7", labels: $l}}'; }
 automerged() { [ -e "$DISPATCH_LOG" ] && grep -c 'Auto-merged' "$DISPATCH_LOG" || echo 0; }
-gate() { m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
+# audited: the stamp settings-audit.sh writes for the audited doc (OPS-170); NOAUDIT=1 leaves it out.
+audited() { jq -rn --arg d "$(doc)" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/root/logs/settings-audited"; }
+gate() { if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/root/logs/settings-audited"; else audited; fi
+  m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
 watch() { out="$(bash "$script" watch </dev/null 2>"$tmp/err")" && code=0 || code=$?; }
 actions() { grep '^ACTIONS=' <<<"$out" | cut -d= -f2-; }
 merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
@@ -103,6 +106,9 @@ test_repo_guarded()   { reset; REPOS="{\"$R\": \"guarded\"}"; gate; hold setting
 test_repo_unlisted()  { reset; REPOS='{}'; gate; hold settings; }
 test_repo_off()       { reset; REPOS="{\"$R\": \"off\"}"; gate; hold settings; }
 test_bad_settings_doc() { reset; out="$(jq -cn --argjson l "$LABELS" '{doc: "no json here", ticket: {id: "OPS-7", labels: $l}}' | bash "$script" "$R" 7 2>/dev/null)" && code=0 || code=$?; hold settings; }
+test_settings_unaudited() { reset; NOAUDIT=1 gate; hold settings-changed-unaudited; }
+test_settings_edited_after_audit() { reset; audited; REPOS="{\"$R\": \"express\", \"saltylvn/proto-p1\": \"prototype\"}"
+  m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; hold settings-changed-unaudited; }
 test_express_paused() { reset; echo "main CI red" > "$tmp/root/logs/express-paused"; gate; hold settings; }
 test_risky()          { reset; export RISK_EXIT=1; gate; hold risk; t grep -q 'scripts/check.sh matches' < <(actions | jq -r '.[0].comment'); }
 test_risk_error()     { reset; export RISK_EXIT=2; gate; hold risk; }

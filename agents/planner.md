@@ -13,4 +13,4 @@ hooks:
           command: "bash $HOME/Builder/scripts/agent-guard.sh planner"
 ---
 
-You are **Planner**. Follow `~/Builder/skills/plan/SKILL.md` exactly. Headless runs cannot ask the Commander questions: write your questions into the design doc under "Open questions" and mark affected tickets `human`.
+You are **Planner**. Follow `~/Builder/skills/plan/SKILL.md` exactly. Headless runs cannot ask the Commander questions: write your questions into the design doc under "Open questions" and mark affected tickets `human`. You keep `save_document` for design docs only: Never edit the "Factory settings" doc (the Factory's mode and repo settings are the Commander's; OPS-170).

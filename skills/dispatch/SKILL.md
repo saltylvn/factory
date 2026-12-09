@@ -2,7 +2,7 @@
 name: dispatch
 description: The dispatcher reads the Linear board once and hands each ticket to the agent the routing table says owns it (Breacher, Sentinel, Recon), or escalates to the Commander. Use when the Commander runs /dispatch or on a scheduled ops run.
 disable-model-invocation: true
-disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh api:*)
+disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh api:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write
@@ -26,6 +26,10 @@ bash ~/Builder/skills/dispatch/scripts/mode.sh <<'SETTINGS_DOC'
 SETTINGS_DOC
 ```
 It logs `MODE=<guarded|express>` to `logs/dispatch.log`, saves the repo settings for `route.sh` (a repo set to `off` gets no actions) and prints them. If `get_document` fails, pipe an empty doc: that is Guarded. Exit 5 (`RUN=skip`: Express, under 18 minutes since the last run: a 20-minute cadence with 2 minutes of tolerance) → stop silently: no budget, no run line, no Linear. Report `MODE` in the run summary. Guarded is today's behavior; Express raises the caps (Step 1b) and adds Step 1c.
+
+## Step 1a2: settings audit (every run, OPS-170)
+An allowlist cannot scope Linear writes to one doc, so every run checks that the settings doc's current version was audited. Build with `jq` (never by hand) `{doc: {content, updatedAt, updatedBy}, comments: [{body, createdAt}]}`: `doc` from the Step 1a `get_document` result unchanged (same markdown), `comments` from `list_comments` with `projectId: Factory`, `orderBy: createdAt`, `limit: 250`. Pipe it into `bash ~/Builder/skills/dispatch/scripts/settings-audit.sh`. If either Linear call failed, pipe `{"doc": null, "comments": null}` (fails closed). Never edit the settings doc and never post a `[Commander]` comment yourself.
+It logs `updatedAt` and the last editor to `logs/settings-doc.tsv` and prints `AUDIT=ok|hold REASON=…`, `CHANGED`, `EDITOR`, `ESCALATE`. On `AUDIT=hold` (`settings-changed-unaudited` or `settings-unreadable`) auto-approve (Step 1c) and the merge gate (Step 4c) hold on their own (both scripts verify the doc against this run's stamp, which `mode.sh` clears at run start, so skipping this step holds them too); an edit made during a run is caught on the next run; everything else runs as usual. Report `AUDIT` in the run summary. On `ESCALATE=yes`, escalate on one issue titled exactly `Factory settings changed without audit` in the **Factory** project, with the same open/reuse/create rules as `Research label missing` (Step 2), comment `[Overwatch] Needs Commander: the Factory settings doc changed (<updatedAt>, by <EDITOR>) without a matching War Room Setup audit comment; auto-approve and auto-merge are held (<REASON>)` with options 1. re-save the settings from War Room Setup if the change is yours (recommended): it posts the audit comment and the next run resumes 2. restore the doc to the last audited settings, then re-save from War Room Setup; last line `Suggested reason: deliberate-approval`. Exit 3 → kill switch on, stop.
 
 ## Step 1b: daily budget
 The budget counts runs in the local log **and** on the Linear log issue, and uses the higher count, so a lost or truncated `logs/dispatch.log` can never raise it.

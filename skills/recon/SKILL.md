@@ -3,7 +3,7 @@ name: recon
 description: Recon answers research requests (spikes) on the backlog (tickets labelled needs-research, or needs-intel until that label is renamed) with sourced findings, library docs, "does this already exist?" checks and tool audits. Use when the Commander runs /recon OPS-N or a ticket carries the needs-research or needs-intel label.
 argument-hint: "OPS-N"
 disable-model-invocation: true
-disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(gh pr:*), Bash(gh api:*), Bash(gh repo:*), Bash(npm install:*), Bash(npm i:*), Bash(npx:*), Bash(pip install:*), Bash(brew install:*), Bash(curl:*), Bash(wget:*)
+disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(gh pr:*), Bash(gh api:*), Bash(gh repo:*), Bash(npm install:*), Bash(npm i:*), Bash(npx:*), Bash(pip install:*), Bash(brew install:*), Bash(curl:*), Bash(wget:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write

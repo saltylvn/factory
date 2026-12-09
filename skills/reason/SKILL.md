@@ -3,7 +3,7 @@ name: reason
 description: The Commander records why he was needed on a ticket, as one signed reason line from the fixed list. Use only when the Commander runs /reason OPS-N <slug> [note].
 argument-hint: "OPS-N <slug> [note]"
 disable-model-invocation: true
-disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*)
+disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write

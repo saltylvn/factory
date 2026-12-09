@@ -3,7 +3,7 @@ name: sentinel
 description: Sentinel reviews one Breacher pull request against its ticket's acceptance criteria, the quality bar and security, and posts a signed verdict. Use when the Commander runs /sentinel OPS-N or a ticket sits In Review with green CI and no Sentinel verdict.
 argument-hint: "OPS-N"
 disable-model-invocation: true
-disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(git checkout:*), Bash(git reset:*), Bash(git clean:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh pr edit:*), Bash(gh pr ready:*), Bash(gh api:*), Bash(gh repo:*)
+disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(git checkout:*), Bash(git reset:*), Bash(git clean:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh pr edit:*), Bash(gh pr ready:*), Bash(gh api:*), Bash(gh repo:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write

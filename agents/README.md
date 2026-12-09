@@ -28,3 +28,5 @@ Why inline for `/plan` and `/breach`: a forked subagent can't ask the Commander 
 1. `agents/<agent-name>.md` with a tool allowlist.
 2. Its skills in `skills/<command>/SKILL.md` with `metadata.team: special-ops`; step 1 must run the kill switch check, `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check` (CI enforces this). The frontmatter must be strict YAML: quote any value that contains `: ` (`scripts/lint-frontmatter.sh`).
 3. `bash scripts/bootstrap.sh`, then add a label under Agent in Linear.
+
+- Roster, role ids and legacy-name aliases: [playbook/decisions/2026-12-09-agent-roster-and-role-ids.md](../playbook/decisions/2026-12-09-agent-roster-and-role-ids.md) (translation key for old and new names).
