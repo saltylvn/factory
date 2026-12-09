@@ -32,18 +32,29 @@ fi
 lock_timeout="${BREACH_LOCK_TIMEOUT:-120}"
 [[ "$lock_timeout" =~ ^[0-9]+$ ]] || { echo "BREACH_LOCK_TIMEOUT must be whole seconds: $lock_timeout" >&2; exit 2; }
 lock="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/factory-prepare.lock"
+# One cleanup trap releases only what this process holds, and only in the main shell: a subshell
+# (e.g. a command substitution) that runs the EXIT trap must never remove a lock or guard (seen on Linux CI).
+own_lock=0; own_guard=0
+release() {
+  [[ "${BASHPID:-$$}" == "$$" ]] || return 0   # bash 3.2 has no BASHPID
+  if (( own_guard )); then rmdir "$lock.break" 2>/dev/null || true; own_guard=0; fi
+  if (( own_lock )); then rm -rf "$lock"; own_lock=0; fi
+}
+trap release EXIT
 trap 'exit 130' INT TERM
 # Break a stale lock at most once (Sentinel OPS-61): only the waiter that wins the $lock.break guard may
 # break it, and only if the lock still holds the dead pid it saw. A newer lock (another pid, or no pid yet)
 # is left alone. The lock is renamed away atomically before it is removed.
 break_stale() { # <dead pid>
+  local now
   mkdir "$lock.break" 2>/dev/null || return 0
-  trap 'rmdir "$lock.break" 2>/dev/null || true' EXIT
-  if [[ "$(cat "$lock/pid" 2>/dev/null || true)" == "$1" ]] && mv "$lock" "$lock.stale.$$" 2>/dev/null; then
+  own_guard=1
+  now="$(cat "$lock/pid" 2>/dev/null || true)"
+  if [[ "$now" == "$1" ]] && mv "$lock" "$lock.stale.$$" 2>/dev/null; then
     echo "breaking stale lock (pid $1 gone): $lock" >&2
     rm -rf "$lock.stale.$$"
   fi
-  rmdir "$lock.break"; trap - EXIT
+  own_guard=0; rmdir "$lock.break"
 }
 waited=0
 until mkdir "$lock" 2>/dev/null; do
@@ -58,7 +69,7 @@ until mkdir "$lock" 2>/dev/null; do
   fi
   sleep 1; waited=$((waited + 1))
 done
-trap 'rm -rf "$lock"' EXIT
+own_lock=1
 echo "$$" > "$lock/pid"
 
 git -C "$repo" fetch -q origin
@@ -74,7 +85,7 @@ fi
 worktree="$root/_worktrees/$(basename "$(cd "$repo" && pwd -P)")/${branch//\//__}"
 mkdir -p "$(dirname "$worktree")"
 git -C "$repo" worktree add -q -b "$branch" "$worktree" "origin/$default"
-rm -rf "$lock"; trap - EXIT INT TERM
+release; trap - EXIT INT TERM
 
 printf 'REPO=%s\nGITHUB=%s\nDEFAULT_BRANCH=%s\nWORKTREE=%s\nCHECK=%s\nPR_MODE=%s\nUI_CHECK=%s\n' \
   "$repo" "$github" "$default" "$worktree" "$check" "${pr_mode:-ready}" "${ui_check:--}"
