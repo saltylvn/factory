@@ -28,7 +28,7 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 - its project is in `~/Builder/ops/projects.tsv`.
 If any fails, tell the Commander which and stop. Do not comment or change anything.
 
-**Fix mode** (the dispatcher's `fix` action): instead of Todo, the ticket is **In Review** with an open PR whose CI is red or whose latest `[Sentinel] Round N/3` review says CHANGES (and N < 3). Skip Step 3's prepare: work in the existing worktree `~/Builder/_worktrees/<repo>/<branch with / as __>` (if it is missing, escalate and stop); take CHECK and UI_CHECK from the project's `check_cmd` and `ui_check_cmd` columns in the registry. Fix only the numbered findings or the failing check, then Steps 6–7 on the same branch and PR (no new PR), and comment `[Breacher] Round N/3 fixes pushed: <one line per finding>` ending with the line `fix_attempts=<n>` (as in Step 8; also in your report). Leave the ticket In Review.
+**Fix mode** (the dispatcher's `fix` action): instead of Todo, the ticket is **In Review** with an open PR whose CI is red or whose latest `[Sentinel] Round N/3` review says CHANGES (and N < 3). Instead of Step 3's prepare, re-enter the existing worktree with `bash ~/Builder/skills/breach/scripts/breach-prepare.sh "<project>" "<branch>" --reenter` (it sets the agent identity again and prints WORKTREE, CHECK and UI_CHECK; exit 5 means the worktree is missing: escalate and stop). Fix only the numbered findings or the failing check, then Steps 6–7 on the same branch and PR (no new PR), and comment `[Breacher] Round N/3 fixes pushed: <one line per finding>` ending with the line `fix_attempts=<n>` (as in Step 8; also in your report). Leave the ticket In Review.
 
 ## Step 3: prepare
 Run `bash ~/Builder/skills/breach/scripts/breach-prepare.sh "<project>" "<issue gitBranchName>"`.
@@ -60,6 +60,8 @@ Run CHECK (or, if `-`, the repo's lint, typecheck and tests from its package.jso
 Linear: comment (`[Breacher] …`) on the ticket with PR link, checks run and results, CI status, and the line `fix_attempts=<n>`; set **In Review**.
 Commander: under 8 lines: ticket, PR link, CI, what changed, anything that needs a decision, and the line `fix_attempts=<n>`.
 Leave the worktree and branch in place. Never merge or delete anything.
+
+**Commit identity (OPS-167):** every commit is authored and committed by the App's bot, `saltylvn-build-factory[bot]`. Prepare sets it (and `commit.gpgsign=false`) in the worktree's own git config only; never set `user.*` or the `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables yourself. `breach-push.sh` exits 11 when a new commit has another author or committer (dated on or after `AGENT_AUTHOR_SINCE=2026-12-09` in `ops/dispatch.env`, the cutoff War Room mirrors; GitHub's update-branch merges are allowed): escalate, never rewrite history. The `Co-Authored-By` trailer rule in Step 7 is unchanged.
 
 **Identity (OPS-51):** every push and PR is made by the GitHub App `saltylvn-build-factory`, never the Commander's login. Both scripts mint a one-repo installation token (contents and pull_requests write only) with `scripts/agent-token.sh` from `~/.config/factory/` and exit 8 (`agent token missing`) if they cannot; on exit 8, escalate, never fall back. Never read the key, print the token or use `gh auth`.
 
