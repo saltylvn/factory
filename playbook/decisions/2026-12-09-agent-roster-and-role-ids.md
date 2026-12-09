@@ -34,17 +34,17 @@ A signature (`[Name]` comment prefix) or Linear label token maps to a role id. R
 
 | Token | Role id | Rule |
 | -- | -- | -- |
-| `Planner` | `plan` | until the rename lands; display Command Post after |
-| `Breacher` | `build` | same |
+| `Planner` | `plan` | still maps to `plan` after the rename; display becomes Command Post |
+| `Breacher` | `build` | still maps to `build` after the rename; display becomes Assault |
 | `Sentinel` | `review` | accepted forever for history |
-| `Overwatch` | `report` or `dispatch` before the cutover timestamp; `review` at or after the cutover timestamp | the cutover timestamp is one registry value |
+| `Overwatch` | before the cutover timestamp: `report` or `dispatch`; at or after the cutover timestamp: `review` | the cutover timestamp is one registry value |
 | `Debrief` | `report` or `complete` | new emitter token |
 | `Recon` | `research` | unchanged |
 
 Until the cutover (a Commander-merged PR, after the identity work), `[Overwatch]` still means reporter or dispatcher, and `[Sentinel]` is the reviewer.
 
 ## Merge approval
-Guarded mode, risky paths and anything the merge gate holds are merged by the Commander; in Express the merge gate merges only the easy ones, after the reviewer's verdict, the calibration gate and the preflight.
+Guarded mode, risky paths and anything the merge gate holds are merged by the Commander; in Express the merge gate merges only the easy ones, after the reviewer's verdict, the calibration gate and the preflight. Express is not on until identities, guard, evals and the drill have landed.
 
 ## Sub-agent mapping
 The Notion "Agentic File Workshops" page lists five sub agents. They are not added as parallel agents; they map onto the roster so nothing is built twice (Commander decision, OPS-195 comment).
