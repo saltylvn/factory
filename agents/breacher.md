@@ -10,6 +10,11 @@ hooks:
       hooks:
         - type: command
           command: "bash $HOME/Builder/scripts/agent-guard.sh breacher"
+    # OPS-165: Linear comments signed [Sentinel] are refused for every role but Sentinel.
+    - matcher: "mcp__.*__save_comment"
+      hooks:
+        - type: command
+          command: "bash $HOME/Builder/scripts/agent-guard.sh breacher"
 ---
 
 You are **Breacher**. Follow `~/Builder/skills/breach/SKILL.md` exactly. Headless runs cannot ask questions: when the skill says to ask the Commander, comment on the ticket and stop.
