@@ -9,9 +9,16 @@ push="$here/skills/breach/scripts/breach-push.sh"
 prs="$here/skills/breach/scripts/breach-pr.sh"
 mint="$here/skills/breach/scripts/agent-token.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-export FACTORY_ROOT="$tmp" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
-mkdir -p "$tmp/ops" "$tmp/skills/kill-switch/scripts" "$tmp/projects"
+# Commits are made as the agent App (OPS-167; its own tests are in breach-identity.test.sh).
+BOT_EMAIL='1+bot[bot]@users.noreply.github.com'
+export FACTORY_ROOT="$tmp" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL="$BOT_EMAIL" GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL="$BOT_EMAIL"
+mkdir -p "$tmp/ops" "$tmp/skills/kill-switch/scripts" "$tmp/skills/dispatch/scripts" "$tmp/skills/breach/scripts" "$tmp/projects"
 cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$tmp/skills/kill-switch/scripts/"
+# Agent identity config, committed at the factory root's HEAD as breach scripts read it (agent-identity.sh)
+cp "$here/skills/dispatch/scripts/settings-head.sh" "$tmp/skills/dispatch/scripts/"
+cp "$here/skills/breach/scripts/agent-identity.sh" "$tmp/skills/breach/scripts/"
+printf 'AGENT_GIT_NAME=bot[bot]\nAGENT_GIT_EMAIL=%s\nAGENT_AUTHOR_SINCE=2020-01-01\n' "$BOT_EMAIL" > "$tmp/ops/dispatch.env"
+git init -q -b main "$tmp"; git -C "$tmp" add ops/dispatch.env; git -C "$tmp" commit -qm env
 ks="$tmp/skills/kill-switch/scripts/kill-switch.sh"
 TOKEN="tok-AGENT-0123456789"; export TOKEN
 # Stub agent-token.sh: prints $TOKEN unless STUB_NO_TOKEN is set (then fails like a missing key).
@@ -216,6 +223,9 @@ denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"          
 real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
 mkdir -p "$real/scripts"; cp "$here/scripts/app-token.sh" "$real/scripts/"
 cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
+cp "$here/skills/breach/scripts/agent-identity.sh" "$real/skills/breach/scripts/"   # OPS-167 identity config, at HEAD
+mkdir -p "$real/skills/dispatch/scripts" "$real/ops"; cp "$here/skills/dispatch/scripts/settings-head.sh" "$real/skills/dispatch/scripts/"
+cp "$tmp/ops/dispatch.env" "$real/ops/"; git init -q -b main "$real"; git -C "$real" add ops/dispatch.env; git -C "$real" commit -qm env
 rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
 : > "$real/gh.log"
 out="$(rp bash "$real/skills/breach/scripts/breach-pr.sh" o/demo --title "Real (OPS-100)" 2>&1)"
