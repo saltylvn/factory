@@ -106,6 +106,7 @@ xpath() {
   local p="$1"
   case "$p" in \~) p="$HOME" ;; \~/*) p="$HOME/${p#\~/}" ;; '$HOME'|'${HOME}') p="$HOME" ;;
     '$HOME/'*) p="$HOME/${p#\$HOME/}" ;; '${HOME}/'*) p="$HOME/${p#\$\{HOME\}/}" ;; esac
+  case "$p" in \~*) return 1 ;; esac   # ~user, ~+, ~-: not expanded here, so unresolvable (fail closed, OPS-193)
   case "$p" in ''|*'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) return 1 ;; esac
   [[ "$p" == /* ]] || { [ -n "$2" ] || return 1; p="$2/$p"; }
   resolve "$p"
@@ -346,7 +347,9 @@ if [ "$gunsafe" = 1 ]; then plain_read || block "main checkout git hooks or .git
 
 # OPS-193 (every role, any repo): no git config change to a key that runs code (hooks, fsmonitor, ssh) or pulls in
 # another config file. A worktree shares the main checkout's .git/config. --get, get, --list and -l are reads.
-GKEY="core\\.(hookspath|fsmonitor|sshcommand)|include\\.path|includeif\\."
+GKEY="core\\.(hookspath|fsmonitor|sshcommand)|include\\.path|includeif\\.|init\\.templatedir"
+# git init / clone with a template folder copies hook files into the repo's hook folder (a re-init of the main repo).
+if grep -Eiq -- "GIT_TEMPLATE_DIR|${CMDW}git(${S}[^;&|]*)?${S}(init|clone)(${S}[^;&|]*)?${S}--template" <<<"$ncmd"; then block "git init/clone with a template folder"; fi
 if grep -Eiq -- "${CMDW}git(${S}[^;&|]*)?${S}-c${S}*(${GKEY})" <<<"$ncmd"; then block "git -c with a hook-running key"; fi
 while IFS= read -r m; do
   [ -n "$m" ] || continue
@@ -400,17 +403,43 @@ route_targets() {
   local n="$1" a ops=() tdir="" dflag=0 rec=0 mode="" dirs=() nxt="" find_act=0 starts=1 nstart=0 dry=0 lst=0; shift
   case "$n" in cp|gcp|ditto|rsync|install|ginstall|tar|gtar|bsdtar|unzip|patch|gpatch|find|gfind) ;; *) return 0 ;; esac
   [ "$n" = ditto ] && rec=1
-  for a in "$@"; do
+  # A word starting with # is a shell comment: drop it and what follows, and treat every operand before it as a
+  # possible destination (strict), since the last operand is no longer a destination the guard can tell.
+  local args=() strict=0 k c rest val
+  for a in "$@"; do [[ "$a" == "#"* ]] && { strict=1; break; }; args+=("$a"); done
+  for a in "${args[@]+"${args[@]}"}"; do
     if [ -n "$nxt" ]; then case "$nxt" in t) tdir="$a" ;; d) dirs+=("$a") ;; o) ops+=("$a") ;; esac; nxt=""; continue; fi
     case "$n" in
       cp|gcp|ditto|rsync)
         case "$a" in --recursive|--archive) rec=1 ;; --target-directory=*) tdir="${a#*=}" ;; --target-directory) nxt=t ;;
           -t) [[ "$n" == *cp ]] && nxt=t ;; -t?*) if [[ "$n" == *cp ]]; then tdir="${a#-t}"; else rec=1; fi ;;
-          --*) ;; -*) [[ "$a" == *[rRa]* ]] && rec=1 ;; *) ops+=("$a") ;; esac ;;
+          --exclude|--include|--filter|--exclude-from|--include-from|--files-from|--rsh|--log-file|--temp-dir|--partial-dir|--backup-dir|--compare-dest|--copy-dest|--link-dest|--chmod|--chown|--max-size|--min-size|--bwlimit|--timeout|--port|--rsync-path|--suffix|--block-size|--usermap|--groupmap|--out-format|--info|--debug|--address|--sockopts|--password-file|--read-batch|--write-batch|--only-write-batch|--max-delete|--modify-window|--checksum-choice|--compress-level|--skip-compress|--iconv|--protocol|--stop-after|--stop-at|--outbuf|--config|--remote-option) [ "$n" = rsync ] && nxt=skip ;;
+          --*) ;;
+          -*) # a short cluster: -rt (cp: t takes the next word as DIR), -ae ssh (rsync: e, f, T, B, M take a value)
+            rest="${a#-}"
+            for ((k=0; k<${#rest}; k++)); do
+              c="${rest:k:1}"; val="${rest:k+1}"
+              case "$c" in
+                [rRa]) rec=1 ;;
+                t) if [[ "$n" == *cp ]]; then if [ -n "$val" ]; then tdir="$val"; else nxt=t; fi; break; fi ;;
+                [efTBM]) if [ "$n" = rsync ]; then [ -n "$val" ] || nxt=skip; break; fi ;;
+              esac
+            done ;;
+          *) ops+=("$a") ;; esac ;;
       install|ginstall)
         case "$a" in --target-directory=*) tdir="${a#*=}" ;; -t|--target-directory) nxt=t ;; -t?*) tdir="${a#-t}" ;;
           --directory) dflag=1 ;; -m|-o|-g|-S|--mode|--owner|--group|--suffix) nxt=skip ;; --*) ;;
-          -*) [[ "$a" == -*d* ]] && dflag=1 ;; *) ops+=("$a") ;; esac ;;
+          -*) # a short cluster: d (all operands are folders), D, and t (the next word, or the rest, is DIR)
+            rest="${a#-}"
+            for ((k=0; k<${#rest}; k++)); do
+              c="${rest:k:1}"; val="${rest:k+1}"
+              case "$c" in
+                d) dflag=1 ;;
+                t) if [ -n "$val" ]; then tdir="$val"; else nxt=t; fi; break ;;
+                [mogSBf]) [ -n "$val" ] || nxt=skip; break ;;
+              esac
+            done ;;
+          *) ops+=("$a") ;; esac ;;
       tar|gtar|bsdtar)
         case "$a" in --directory=*) dirs+=("${a#*=}") ;; -C|--directory) nxt=d ;; -C?*) dirs+=("${a#-C}") ;;
           --extract|--get) mode=x ;; --create|--list|--append|--update|--diff|--compare) [ "$mode" = x ] || mode=c ;;
@@ -438,10 +467,11 @@ route_targets() {
     cp|gcp|ditto|rsync)
       [ "$rec" = 1 ] || return 0
       if [ -n "$tdir" ]; then echo "$tdir"; return 0; fi
+      if [ "$strict" = 1 ]; then [ "${#ops[@]}" -eq 0 ] || printf '%s\n' "${ops[@]}"; return 0; fi
       [ "${#ops[@]}" -ge 2 ] || return 0
       a="${ops[${#ops[@]}-1]}"; [[ "$n" == rsync && "$a" =~ ^[^/]*: ]] && return 0; echo "$a" ;;
     install|ginstall)
-      if [ -n "$tdir" ]; then echo "$tdir"; elif [ "$dflag" = 1 ]; then [ "${#ops[@]}" -eq 0 ] || printf '%s\n' "${ops[@]}"
+      if [ -n "$tdir" ]; then echo "$tdir"; elif [ "$dflag" = 1 ] || [ "$strict" = 1 ]; then [ "${#ops[@]}" -eq 0 ] || printf '%s\n' "${ops[@]}"
       elif [ "${#ops[@]}" -ge 2 ]; then echo "${ops[${#ops[@]}-1]}"; fi ;;
     tar|gtar|bsdtar)
       [ "$mode" = c ] && return 0
@@ -469,22 +499,29 @@ while IFS= read -r seg; do
     continue
   fi
   if grep -Eq "${CMDW}(cd|pushd|popd)(${S}|$)" <<<"$seg"; then dir=""; fi
+  # cwd (after any chain of cd) is a main checkout's .git folder or inside .git/hooks: a relative write lands there.
+  if [ -n "$dir" ] && { is_git_internal "$dir/config" || is_git_internal "$dir/x"; }; then plain_read || { set +f; block "write from inside a main checkout's .git or .git/hooks folder"; }; fi
   # Skip assignments and wrappers (sudo, env, timeout 5, sh -c, ...) to reach the command word.
   i=0; wrapped=0
   while [ "$i" -lt "${#w[@]}" ]; do
     case "${w[$i]}" in
       [A-Za-z_]*=*) ;;
-      sudo|env|command|builtin|exec|nohup|time|nice|then|do|else|if|while|until|'!'|xargs|timeout|*/env|sh|bash|zsh|dash|ksh|*/sh|*/bash|*/zsh) wrapped=1 ;;
+      '{'|'}'|function|sudo|env|command|builtin|exec|nohup|time|nice|then|do|else|if|while|until|'!'|xargs|timeout|*/env|sh|bash|zsh|dash|ksh|*/sh|*/bash|*/zsh) wrapped=1 ;;
       -*|[0-9]*) [ "$wrapped" = 1 ] || break ;;
       *) break ;;
     esac
     i=$((i+1))
   done
   [ "$i" -lt "${#w[@]}" ] || continue
-  while IFS= read -r tg; do
-    [ -n "$tg" ] || continue
-    if hits_main "$tg" "$dir"; then set +f; block "whole-folder or archive write into the main checkout: $(head -c 80 <<<"$seg")"; fi
-  done < <(route_targets "${w[$i]##*/}" "${w[@]:i+1}")
+  # A command word that is not a known data-only command may be a launcher (caffeinate, arch, env -u VAR ...):
+  # check every later word that names a route command too (fail closed).
+  case "${w[$i]##*/}" in echo|printf|grep|egrep|fgrep|rg|cat|head|tail|wc|ls|git|gh|jq|sed|awk|npm|pnpm|yarn|which|type) jend="$i" ;; *) jend=$((${#w[@]}-1)) ;; esac
+  for ((j=i; j<=jend; j++)); do
+    while IFS= read -r tg; do
+      [ -n "$tg" ] || continue
+      if hits_main "$tg" "$dir"; then set +f; block "whole-folder or archive write into the main checkout: $(head -c 80 <<<"$seg")"; fi
+    done < <(route_targets "${w[$j]##*/}" "${w[@]:j+1}")
+  done
 done <<<"$segs"
 set +f
 exit 0

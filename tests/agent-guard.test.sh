@@ -198,8 +198,8 @@ printf 'mutation { updatePullRequestReview(input: {}) { clientMutationId } }\n' 
 # rcx <role> <command> [cwd] -> exit code with the fake HOME (and the hook's cwd, when given)
 rcx() { set +e; jq -cn --arg c "$2" --arg d "${3:-}" '{tool_name:"Bash", tool_input:{command:$c}} + (if $d == "" then {} else {cwd:$d} end)' \
   | HOME="$fake_home" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
-x_blocked() { t [ "$(rcx "$@")" -eq 2 ]; }
-x_allowed() { t [ "$(rcx "$@")" -eq 0 ]; }
+x_blocked() { local xc; xc="$(rcx "$@")"; [ "$xc" -eq 2 ] || echo "    (expected block) $1: $2"; t [ "$xc" -eq 2 ]; }
+x_allowed() { local xc; xc="$(rcx "$@")"; [ "$xc" -eq 0 ] || echo "    (expected allow) $1: $2"; t [ "$xc" -eq 0 ]; }
 
 test_pr_review_blocked_except_sentinel() {
   for r in $NS; do
@@ -568,6 +568,57 @@ test_patch_find_install_routes() {
   done
   x_allowed breacher "cd $wt && npm install zod" "$main"
 }
+# OPS-193 round 1: bypass shapes found in review.
+test_round1_cluster_flags() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -rt ~/Builder /tmp/src" "$wt"; x_blocked "$r" "cp -Rt \$HOME/Builder/skills /tmp/src" "$wt"
+    x_blocked "$r" "cp -at ~/Builder /tmp/src" "$wt"; x_blocked "$r" "cp -rt~/Builder /tmp/src" "$wt"
+    x_blocked "$r" "install -Dt ~/Builder/scripts /tmp/x" "$wt"; x_blocked "$r" "install -vt ~/Builder/scripts /tmp/x" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "cp -rt ~/Builder/_worktrees/repo/br/x /tmp/src" "$main"; x_allowed "$r" "install -Dt ~/Builder/_worktrees/repo/br /tmp/x" "$main"
+  done
+}
+test_round1_comment_and_rsync_trailing() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -r /tmp/src ~/Builder #note" "$wt"; x_blocked "$r" "cp -r /tmp/src ~/Builder # a b" "$wt"
+    x_blocked "$r" "ditto /tmp/src ~/Builder # x" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ # x" "$wt"
+    x_blocked "$r" "install -D /tmp/x ~/Builder/scripts/x.sh # x" "$wt"
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ -e ssh" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ --exclude .git" "$wt"
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ --exclude=.git -f x" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "rsync -a ~/Builder/skills/ /tmp/out/ --exclude .git" "$wt"; done
+}
+test_round1_brace_and_launchers() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "{ cp -r /tmp/src ~/Builder; }" "$wt"; x_blocked "$r" "env -u FOO cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "caffeinate cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "arch -arm64 rsync -a /tmp/src/ ~/Builder/" "$wt"
+    x_blocked "$r" "stdbuf -o0 cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "ionice -c3 install -Dt ~/Builder/scripts /tmp/x" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "caffeinate cp -r /tmp/src ~/Builder/_worktrees/repo/br/x" "$main"; x_allowed "$r" "echo cp -r a b" "$wt"; done
+}
+test_round1_tilde_user() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -r /tmp/src ~root/Builder" "$wt"; x_blocked "$r" "cd ~root/Builder && cp -r /tmp/src ." "$wt"
+    x_blocked "$r" "cd ~nobody/Builder; tar xf /tmp/a.tar" "$wt"
+  done
+}
+test_round1_git_init_template() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git init --template=/tmp/t ~/Builder" "$wt"; x_blocked "$r" "git init --template /tmp/t" "$main"
+    x_blocked "$r" "GIT_TEMPLATE_DIR=/tmp/t git init" "$main"; x_blocked "$r" "git -c init.templateDir=/tmp/t init" "$main"
+    x_blocked "$r" "git config init.templateDir /tmp/t" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "git init /tmp/newrepo" "$wt"; done
+}
+test_round1_chained_cd_relative_write() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cd ~/Builder; cd .git; cd hooks; echo x > pre-commit" "$wt"
+    x_blocked "$r" "cd ~/Builder && cd .git && echo x > config" "$wt"
+    x_blocked "$r" "echo x > pre-commit" "$main/.git/hooks"
+  done
+  for r in $ROLES; do x_allowed "$r" "ls" "$main/.git/hooks"; x_allowed "$r" "cd $wt && echo x > y" "$main"; done
+}
 
-for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
+for f in $(declare -F | awk -v o="${ONLY:-}" '$3 ~ "^test_" o {print $3}'); do "$f"; done   # ONLY=round1 runs a subset
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
