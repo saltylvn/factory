@@ -282,5 +282,15 @@ test_kill_switch_row_points_at_ops237() {
   t bash -c "! grep -q 'ticket to follow' <<<\"\$1\"" _ "$row"
 }
 
+test_review_row_marks_sentinel_guard_live() {
+  # OPS-240 round 1: #63 merged the Sentinel-only review guard, so the Review row must call it live and cite #63.
+  local row
+  row="$(awk -F'|' '/^\| Review: the verdict/ { print $5 }' "$DOC")"
+  t [ -n "$row" ]
+  t grep -q '\*\*live\*\* Guard: only Sentinel posts reviews' <<<"$row"
+  t grep -q '#63' <<<"$row"
+  t bash -c "! grep -q 'in progress' <<<\"\$1\"" _ "$row"
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "duties: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
