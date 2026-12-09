@@ -7,5 +7,6 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); 
 model_of() { awk '/^---$/{n++; next} n==1 && /^model:/{print $2; exit}' "$here/agents/$1.md"; }
 t [ "$(model_of sentinel)" = "opus" ]
 t [ "$(model_of sentinel-team)" = "sonnet" ]
+t [ "$(model_of breacher)" = "sonnet" ]
 echo "agent-models: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

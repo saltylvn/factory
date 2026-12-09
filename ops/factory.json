@@ -9,7 +9,7 @@
   "logIssues": { "dispatch": "OPS-93", "eval": "OPS-128" },
   "stages": {
     "plan":     { "agent": "planner",       "model": "opus",   "timeLimitMin": 30 },
-    "build":    { "agent": "breacher",      "model": "opus",   "timeLimitMin": 60 },
+    "build":    { "agent": "breacher",      "model": "sonnet", "timeLimitMin": 60 },
     "check":    { "agent": "sentinel-team", "model": "sonnet", "timeLimitMin": 20 },
     "review":   { "agent": "sentinel",      "model": "opus",   "timeLimitMin": 30 },
     "research": { "agent": "recon",         "model": "sonnet", "timeLimitMin": 30 },
