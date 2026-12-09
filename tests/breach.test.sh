@@ -178,7 +178,8 @@ EOF
 chmod +x "$tmp/bin2/"*
 # OPS-100: agent-token.sh only runs for breach-push.sh / breach-pr.sh in its own folder. The mint tests
 # call a copy through a minimal breach-pr.sh beside it (an allowed caller), not directly.
-mfx="$tmp/mintfx"; mkdir -p "$mfx"; cp "$mint" "$mfx/"
+mfx="$tmp/mintfx/skills/breach/scripts"; mkdir -p "$mfx" "$tmp/mintfx/scripts"; cp "$mint" "$mfx/"
+cp "$here/scripts/app-token.sh" "$tmp/mintfx/scripts/"   # agent-token.sh is a thin wrapper around it (OPS-176)
 printf '#!/usr/bin/env bash\nt="$(bash "$(dirname "$0")/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$mfx/breach-pr.sh"
 mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mfx/breach-pr.sh" "$@"; }
 mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
@@ -212,6 +213,7 @@ denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"          
 
 # The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
 real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
+mkdir -p "$real/scripts"; cp "$here/scripts/app-token.sh" "$real/scripts/"
 cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
 rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
 : > "$real/gh.log"

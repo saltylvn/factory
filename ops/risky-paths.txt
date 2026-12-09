@@ -32,6 +32,11 @@ skills/sentinel/scripts/*
 skills/*/SKILL.md
 agents/*.md
 ops/projects.tsv
+# Identity registry and the scripts that mint role credentials (OPS-176).
+ops/identities.tsv
+scripts/identity.sh
+scripts/app-token.sh
+scripts/linear-token.sh
 ops/sprint.env
 ops/dispatch.env
 # The prototype lane's dependency allowlist: adding a tool is a Commander decision.
