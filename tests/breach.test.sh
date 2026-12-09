@@ -106,6 +106,24 @@ sh -c 'exit 0' & dead=$!; wait "$dead" || true
 echo "$dead" > "$lock/pid"
 t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-d)" -eq 0 ]
 t [ ! -e "$lock" ]
+# ...a stale lock with two prepares waiting in parallel: only one breaks it (under the $lock.break guard),
+# both succeed with separate worktrees, and no lock, guard or stale copy is left behind
+mkdir "$lock"; echo "$dead" > "$lock/pid"
+bash "$prep" demo saltylvn/par-f > "$tmp/par-f.out" 2>&1 & pf=$!
+bash "$prep" demo saltylvn/par-g > "$tmp/par-g.out" 2>&1 & pg=$!
+rf=0; rg=0; wait "$pf" || rf=$?; wait "$pg" || rg=$?
+t [ "$rf" -eq 0 ]; t [ "$rg" -eq 0 ]
+wtf="$(sed -n 's/^WORKTREE=//p' "$tmp/par-f.out")"; wtg="$(sed -n 's/^WORKTREE=//p' "$tmp/par-g.out")"
+t [ -n "$wtf" ]; t [ -n "$wtg" ]; t [ "$wtf" != "$wtg" ]
+t [ "$(git -C "$wtf" branch --show-current)" = "saltylvn/par-f" ]
+t [ "$(git -C "$wtg" branch --show-current)" = "saltylvn/par-g" ]
+t [ ! -e "$lock" ]; t [ ! -e "$lock.break" ]
+t [ -z "$(ls -d "$lock".stale.* 2>/dev/null || true)" ]
+# ...while another waiter holds the break guard, a stale lock is not broken a second time (exit 6, lock kept)
+mkdir "$lock" "$lock.break"; echo "$dead" > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-h)" -eq 6 ]
+t [ "$(cat "$lock/pid")" = "$dead" ]
+rm -rf "$lock" "$lock.break"
 t [ "$(code_of env BREACH_LOCK_TIMEOUT=x bash "$prep" demo saltylvn/par-e)" -eq 2 ]   # bad timeout
 
 # push: refuses dirty tree, pushes the branch, never main (origin is the HTTPS github.com URL, as in the registry)

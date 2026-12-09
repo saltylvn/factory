@@ -5,7 +5,7 @@
 # Exit: 2 bad input/unknown project · 3 kill switch on · 4 repo not a checkout · 5 branch exists · 6 repo busy (lock timeout)
 # Parallel dispatch (OPS-61): fetch, the branch check and worktree add run under a per-repo lock, a directory
 # (mkdir is atomic; no flock on macOS) in the repo's git dir holding the owner's pid. A lock whose owner is
-# dead is stale and broken; a live one is waited on for up to BREACH_LOCK_TIMEOUT seconds (default 120).
+# dead is stale and broken once, under a $lock.break guard; a live one is waited on for up to BREACH_LOCK_TIMEOUT seconds (default 120).
 set -euo pipefail
 
 root="${FACTORY_ROOT:-$HOME/Builder}"
@@ -32,11 +32,25 @@ fi
 lock_timeout="${BREACH_LOCK_TIMEOUT:-120}"
 [[ "$lock_timeout" =~ ^[0-9]+$ ]] || { echo "BREACH_LOCK_TIMEOUT must be whole seconds: $lock_timeout" >&2; exit 2; }
 lock="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/factory-prepare.lock"
+trap 'exit 130' INT TERM
+# Break a stale lock at most once (Sentinel OPS-61): only the waiter that wins the $lock.break guard may
+# break it, and only if the lock still holds the dead pid it saw. A newer lock (another pid, or no pid yet)
+# is left alone. The lock is renamed away atomically before it is removed.
+break_stale() { # <dead pid>
+  mkdir "$lock.break" 2>/dev/null || return 0
+  trap 'rmdir "$lock.break" 2>/dev/null || true' EXIT
+  if [[ "$(cat "$lock/pid" 2>/dev/null || true)" == "$1" ]] && mv "$lock" "$lock.stale.$$" 2>/dev/null; then
+    echo "breaking stale lock (pid $1 gone): $lock" >&2
+    rm -rf "$lock.stale.$$"
+  fi
+  rmdir "$lock.break"; trap - EXIT
+}
 waited=0
 until mkdir "$lock" 2>/dev/null; do
   holder="$(cat "$lock/pid" 2>/dev/null || true)"
   if [[ "$holder" =~ ^[0-9]+$ ]] && ! kill -0 "$holder" 2>/dev/null; then
-    echo "breaking stale lock (pid $holder gone): $lock" >&2; rm -rf "$lock"; continue
+    break_stale "$holder"
+    [[ -e "$lock" ]] || continue
   fi
   if (( waited >= lock_timeout )); then
     echo "repo busy: another prepare has held $lock for over ${lock_timeout}s (owner pid ${holder:-unknown}); retry, or remove it if no prepare is running" >&2
@@ -45,7 +59,6 @@ until mkdir "$lock" 2>/dev/null; do
   sleep 1; waited=$((waited + 1))
 done
 trap 'rm -rf "$lock"' EXIT
-trap 'exit 130' INT TERM
 echo "$$" > "$lock/pid"
 
 git -C "$repo" fetch -q origin
