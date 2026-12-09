@@ -40,8 +40,11 @@ printf 'FACTORY_APP_ID=33\nFACTORY_APP_INSTALLATION_ID=44\n' > "$cfg/app-sentine
 printf 'FACTORY_APP_ID=55\nFACTORY_APP_INSTALLATION_ID=66\n' > "$cfg/app-merger.env"; echo "fake key" > "$cfg/app-merger.pem"
 printf 'LINEAR_CLIENT_ID=cid\nLINEAR_CLIENT_SECRET=SECRET-xyz-987\n' > "$cfg/linear-sentinel.env"
 chmod 600 "$cfg"/*
-# Real runs never set FACTORY_TESTING. real <VAR=val...> <command...>
-real() { env HOME="$home" PATH="$tmp/bin:$PATH" "$@"; }
+# real <VAR=val...> <command...>: FACTORY_TESTING=1, because (OPS-244) without it the token scripts reset PATH and
+# never find the stubs. realnf: no flag, as in production: fixed PATH, the real gh (an unauthenticated lookup that
+# fails closed), FACTORY_* overrides ignored.
+real() { env HOME="$home" PATH="$tmp/bin:$PATH" FACTORY_TESTING=1 "$@"; }
+realnf() { env HOME="$home" PATH="$tmp/bin:$PATH" "$@"; }
 rc() { rm -f "$STUBLOG".argv "$STUBLOG".in; set +e; "$@" >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e; }
 minted() { [ "$mrc" -eq 0 ] && [ "$(cat "$tmp/out")" = "$TOKEN" ] && [ -s "$STUBLOG.in" ]; }
 refused10() { [ "$mrc" -eq 10 ] && [ ! -e "$STUBLOG.in" ] && ! grep -q "$TOKEN" "$tmp/out" "$tmp/err"; }
@@ -58,6 +61,11 @@ rc real bash "$main/$rv" sentinel saltylvn/x;       t refused10                 
 mv "$main/$mg" "$tmp/mg.sh"; ln -s "$tmp/mg.sh" "$main/$mg"
 rc real bash "$main/$mg" merger saltylvn/x;         t refused10                                                    # symlink
 rm "$main/$mg"; git -C "$main" checkout -q -- "$mg"
+# The case above is stopped earlier, by the parent-script check (the open script resolves to the link's target). To reach
+# trust-check's own symlink rule (OPS-244), a legitimate caller runs a token script that is itself a symlink.
+mv "$main/scripts/app-token.sh" "$main/scripts/app-token-real.sh"; ln -s app-token-real.sh "$main/scripts/app-token.sh"
+rc real bash "$main/$pr" breacher saltylvn/x;       t refused10; t grep -q 'not a regular file: app-token.sh' "$tmp/err"   # symlinked token script
+rm "$main/scripts/app-token.sh" "$main/scripts/app-token-real.sh"; git -C "$main" checkout -q -- scripts/app-token.sh
 for f in scripts/app-token.sh scripts/trust-check.sh; do                                                           # the token script and the helper
   echo "# edit" >> "$main/$f"; rc real bash "$main/$pr" breacher saltylvn/x; t refused10; git -C "$main" checkout -q -- "$f"
 done
@@ -74,7 +82,7 @@ echo "# evil" >> "$main/$pr"; git -C "$main" commit -qam evil; git -C "$main" up
 rc real bash "$main/$pr" breacher saltylvn/x;       t refused10
 # a PATH-shimmed git that claims every file matches, and `git replace`, must not change the answer
 mkdir -p "$tmp/shim"; printf '#!/usr/bin/env bash\ngrep -q hash-object <<<"$*" && { /usr/bin/git hash-object --stdin < "%s/%s"; exit 0; }\nexec /usr/bin/git "$@"\n' "$remote" "$pr" > "$tmp/shim/git"; chmod +x "$tmp/shim/git"
-rc env HOME="$home" PATH="$tmp/shim:$tmp/bin:$PATH" bash "$main/$pr" breacher saltylvn/x;  t refused10
+rc env FACTORY_TESTING=1 HOME="$home" PATH="$tmp/shim:$tmp/bin:$PATH" bash "$main/$pr" breacher saltylvn/x;  t refused10
 git -C "$main" replace "$(git -C "$main" rev-parse HEAD:"$pr")" "$(git -C "$main" rev-parse HEAD~1:"$pr")"
 rc real bash "$main/$pr" breacher saltylvn/x;       t refused10
 git -C "$main" replace -d "$(git -C "$main" rev-parse HEAD:"$pr")"; git -C "$main" reset -q --hard HEAD~1; git -C "$main" update-ref -d refs/remotes/origin/main
@@ -83,7 +91,7 @@ rc real bash "$main/$pr" breacher saltylvn/x;       t minted                    
 rc real GH_STUB_MODE=fail bash "$main/$pr" breacher saltylvn/x;     t refused10
 rc real GH_STUB_MODE=badjson bash "$main/$pr" breacher saltylvn/x;  t refused10
 mkdir -p "$tmp/nogh"; cp "$tmp/bin/openssl" "$tmp/bin/curl" "$tmp/nogh/"
-rc env HOME="$home" PATH="$tmp/nogh:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash "$main/$pr" breacher saltylvn/x;  t refused10
+rc env FACTORY_TESTING=1 HOME="$home" PATH="$tmp/nogh:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash "$main/$pr" breacher saltylvn/x;  t refused10
 
 # ---- OPS-236: linear-token.sh runs only byte-identical code
 lt="$main/scripts/linear-token.sh"
@@ -100,13 +108,13 @@ rc real bash "$lt" sentinel;                        t [ "$mrc" -eq 0 ]
 
 # ---- OPS-241: overrides are test-only
 mkdir -p "$tmp/cfg2"
-rc real FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;                                  t [ "$mrc" -eq 2 ]   # owner override ignored without the flag
+rc realnf FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;                                t [ "$mrc" -eq 2 ]   # owner override ignored without the flag
 rc real FACTORY_TESTING=1 FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;                t minted             # honoured with it
-rc real FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x;               t minted             # config override ignored
+rc realnf FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x;             t [ "$mrc" -ne 8 ]; t [ ! -e "$STUBLOG.in" ]   # config override ignored (no stubs: never reaches the config)
 rc real FACTORY_TESTING=1 FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x; t [ "$mrc" -eq 8 ]   # honoured: empty dir
-rc real FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$lt" sentinel;    t [ "$mrc" -eq 0 ]; t [ ! -e "$tmp/runx" ]
-rc real FACTORY_ROOT="$tmp/nowhere" bash "$lt" sentinel;                                   t [ "$mrc" -eq 0 ]   # registry override ignored
-rc real FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate;             t [ "$mrc" -eq 0 ]   # identity.sh too
+rc realnf FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$lt" sentinel;  t [ "$mrc" -ne 8 ]; t [ ! -e "$tmp/runx" ]
+rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$lt" sentinel;                                 t [ "$mrc" -ne 3 ]   # registry override ignored
+rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate;           t [ "$mrc" -eq 0 ]   # identity.sh too
 rc real FACTORY_TESTING=1 FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate; t [ "$mrc" -eq 3 ]   # honoured: no registry there
 # default owner path (restores the coverage lost in tests/breach.test.sh): saltylvn/x accepted, other/x refused
 rc real bash "$main/$pr" breacher saltylvn/x;       t minted

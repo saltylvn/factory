@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# Asserts the reviewer agents run on Sonnet (Commander decision 2026-12-09, OPS-235). Usage: bash tests/agent-models.test.sh
+# Asserts each agent's model (the Commander's model ladder). Usage: bash tests/agent-models.test.sh
+# Each line below is the agent's model; a later change is a visible diff here.
+# Ladder: Haiku research and status (OPS-231); Sonnet slice runners (OPS-246) and builder (OPS-253); Opus planning and review (OPS-246 reverses OPS-235).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
-t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
 model_of() { awk '/^---$/{n++; next} n==1 && /^model:/{print $2; exit}' "$here/agents/$1.md"; }
-for a in sentinel sentinel-team; do
-  t [ "$(model_of "$a")" = "sonnet" ]
-done
+expect() { # expect <agent> <model>
+  local got; got="$(model_of "$1")"
+  if [ "$got" = "$2" ]; then pass=$((pass+1)); else echo "  FAIL: agents/$1.md model is '${got:-missing}', want '$2'"; fail=$((fail+1)); fi
+}
+# Research and status: Haiku (OPS-231).
+expect recon haiku
+expect overwatch haiku
+# Reviewer on Opus, its slice runners on Sonnet (OPS-246).
+expect sentinel opus
+expect sentinel-team sonnet
+# Builder on Sonnet (OPS-253). Planner stays Opus.
+expect breacher sonnet
+expect planner opus
 echo "agent-models: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

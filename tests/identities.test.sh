@@ -129,6 +129,7 @@ t [ "$mrc" -eq 0 ]; t [ "$(cat "$tmp/out")" = "$TOKEN" ]; t [ ! -s "$tmp/err" ]
 t grep -qF '{"repositories":["factory"],"permissions":{"contents":"write","pull_requests":"write"}}' "$fr/curl.log"
 t grep -q '/app/installations/22/access_tokens$' "$fr/curl.log"
 t grep -q '^Authorization: Bearer [A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.c2ln$' "$fr/curl.log"
+t [ "$(head -1 "$fr/curl.argv")" = -q ]                                                    # OPS-244: curl ignores any .curlrc
 mint "$fr/skills/breach/scripts/breach-push.sh" breacher o/factory; t [ "$mrc" -eq 0 ]
 mint "$fr/skills/sentinel/scripts/review.sh" sentinel o/factory
 t [ "$mrc" -eq 0 ]; t grep -q '/app/installations/44/access_tokens$' "$fr/curl.log"
@@ -211,6 +212,7 @@ lin() { FACTORY_CONFIG_DIR="$cfg" FACTORY_RUN_DIR="$rundir" PATH="$tmp/bin:$PATH
 lmint() { rm -f "$fr/curl.log"; set +e; lin "$@" >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e; }
 lmint sentinel
 t [ "$mrc" -eq 0 ]
+t [ "$(head -1 "$fr/curl.argv")" = -q ]                                           # OPS-244: curl ignores any .curlrc
 t [ "$(jq -c . "$tmp/out")" = "{\"Authorization\":\"Bearer $TOKEN\"}" ]            # only the headers JSON
 t [ "$(jq -r 'keys | length' "$tmp/out")" -eq 1 ]
 t [ ! -s "$tmp/err" ]

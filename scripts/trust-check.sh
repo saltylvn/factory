@@ -6,11 +6,14 @@
 # How: the repo, host and ref are fixed here (never env, a local file or git config): `gh api --hostname github.com
 #   repos/saltylvn/factory/contents/<path>?ref=refs/heads/main` (the full ref, so a pushed tag `main` cannot shadow it,
 #   as in skills/dispatch/scripts/settings-main.sh). The local blob sha is `git hash-object --no-filters` run under
-#   `env -i` with a fixed PATH, no system or global config and --no-replace-objects, so a PATH shim, GIT_* variable,
-#   `git replace`, clean filter or forged local origin/main ref cannot change the answer. Local refs are never read.
+#   `env -i` with a fixed PATH, no system or global config and --no-replace-objects, so a GIT_* variable,
+#   `git replace`, clean filter or forged local origin/main ref cannot change the answer, and a PATH shim is
+#   neutralised for git and jq only (not gh). Local refs are never read.
 #   A copy of the scripts anywhere else works only if it is byte-identical to main's, which is harmless.
 # Also refused: a symlink, a path under _worktrees/, a path outside this checkout.
-# Limit: gh itself is found on the caller's PATH (as in settings-main.sh); jq and git come from fixed system dirs.
+# Limit: gh itself is found on the PATH this script inherits (as in settings-main.sh); jq and git come from fixed system
+#   dirs. app-token.sh and linear-token.sh (OPS-244) set a fixed PATH and scrub GH_*/proxy/SSL_* variables before calling
+#   this, unless FACTORY_TESTING=1; run directly, this script trusts the caller's PATH for gh.
 set -uo pipefail
 REMOTE_REPO=saltylvn/factory; REMOTE_REF=refs/heads/main; REMOTE_HOST=github.com
 tpath=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin
