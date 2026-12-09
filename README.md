@@ -12,7 +12,7 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 
 | Agent name | Role | What it does | Command | Never does | Status | Color |
 |---|---|---|---|---|---|---|
-| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs, owns anything outward-facing | `/approve OPS-N` or `/approve all` | — | — | green `#629c5b` |
+| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs (in Express, only the risky ones), owns anything outward-facing | `/approve OPS-N` or `/approve all` | — | — | green `#629c5b` |
 | **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **status report**, flags what needs me | `/status-report`, `/kill-switch`, `/dispatch` | Code, merge, contact anyone | Live | black `#1d1d1d` |
 | **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (Linear issues) | `/plan <project> <idea>` | Write code, move tickets to Todo | Live | yellow `#ffac00` |
 | **Breacher** | Builder | Takes one approved ticket → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` tickets, merge | Live | blue `#78afd7` |
@@ -97,13 +97,22 @@ Every piece of work runs the **software development life cycle (SDLC)**, one tic
 | # | Stage | SDLC phase | Who | Gate / output |
 |---|---|---|---|---|
 | 1 | **Plan** | Planning · Requirements · Design | Commander (me), Planner, Recon | Design doc + tickets with acceptance criteria |
-| 2 | **Approve** | Approval (sign-off) | Commander (me) | Human approval: ticket moves Backlog → Todo |
+| 2 | **Approve** | Approval (sign-off) | Commander (me); in Express, `auto-approve.sh` for low-risk tickets | Human approval: ticket moves Backlog → Todo |
 | 3 | **Build** | Implementation | Breacher (+ Team Alpha, Team Bravo) | Branch, tests first, PR with evidence |
 | 4 | **Review** | Testing · Code review | Sentinel (+ Team Alpha, Team Bravo); Breacher fixes | CI green + signed verdict, at most 3 rounds |
-| 5 | **Merge** | Release (deploy) | Commander (me) | I merge; Vercel deploys from `main` |
+| 5 | **Merge** | Release (deploy) | Commander (me); in Express, the merge gate script | I merge, or the gate merges a low-risk PR (all 5 checks); Vercel deploys from `main` |
 | 6 | **Done** | Maintenance · Monitoring | Overwatch | Ticket closed, status report, next ticket dispatched |
 
 Overwatch dispatches every 20 minutes and watches all stages. No stage is skipped: no build without an approved ticket, no merge without green CI and a Sentinel approval. Lessons from each loop go to `playbook/lessons.md` ([decision](playbook/decisions/2026-12-07-sdlc-core-method.md)).
+
+## Modes: Guarded and Express
+Each repo runs in a mode set in the Linear "Factory settings" doc (changed from War Room Setup).
+- **Guarded** (human-in-the-loop, the default): I approve every ticket and merge every PR.
+- **Express** (human-on-the-loop): low-risk tickets are auto-approved and low-risk PRs are merged by `merge-gate.sh` when CI, Sentinel, labels, settings and the risky-change list all pass. Risky changes still wait for me. Agents never decide a merge.
+- **Fail closed:** anything unreadable means Guarded; any gate check that can't be read holds the PR. Kill switch and caps hold in both modes.
+- **Status:** Express ships disabled (`MERGE_GATE_ENABLED` unset) until its preconditions land.
+
+Operating rules: [`playbook/patterns/modes.md`](playbook/patterns/modes.md). Why: [decision](playbook/decisions/2026-12-09-guarded-express-modes.md).
 
 Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fallback, limits, audit hooks, kill switch, evals). Full design: [`playbook/system-design.md`](playbook/system-design.md).
 

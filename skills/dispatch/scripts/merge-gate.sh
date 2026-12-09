@@ -46,6 +46,20 @@ state="$dir/merge-gate.tsv"; pause="$dir/express-paused"
 now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
 RE_REPO='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; RE_SHA='^[0-9a-f]{40}$'
 
+# OPS-178: one decision record per merge, hold and watch outcome (decision.sh emit). A failure to record is
+# reported on stderr and never changes the gate's verdict. Only emits when the facts are complete (a hold before
+# the head commit is known has no key).
+emit() { # emit <facts-json>
+  local sha; sha="$(git -C "$root" rev-parse HEAD 2>/dev/null || true)"; [[ "$sha" =~ $RE_SHA ]] || sha=0000000000000000000000000000000000000000
+  jq -c --arg f "$sha" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '. + {factorySha: $f, at: $at, by: "merge-gate"}' <<<"$1" \
+    | bash "$here/decision.sh" emit 2>&1 >/dev/null | { grep -v 'key already logged' || true; } | sed 's/^/merge-gate.sh: decision record: /' >&2 || true
+}
+facts() { # facts <kind> <decision> <repo> <pr> <head> <mergeSha|-> <ticket> [extra-json]
+  jq -cn --arg k "$1" --arg d "$2" --arg r "$3" --arg p "$4" --arg h "$5" --arg m "$6" --arg t "$7" --argjson x "${8:-{\}}" '
+    {kind: $k, decision: $d, subject: {ticket: $t, repo: $r, pr: ($p | tonumber), headSha: $h, mergeSha: (if $m == "-" then null else $m end)},
+     scope: {hash: null, approvedHash: null}, evidence: {ticketUrl: null, prUrl: "https://github.com/\($r)/pull/\($p)", reviewUrl: null, ciRunUrl: null, approvalUrl: null}} + $x'
+}
+
 done_() { printf 'ACTIONS=%s\n' "${1:-[]}"; exit "$2"; }
 action() { jq -cn --arg id "$1" --arg s "$2" --arg c "$3" '[{id: $id, state: $s, comment: $c}]'; }
 if [ -e "$root/.kill-switch" ] || [ -e "$root/.stand-down" ]; then
@@ -88,6 +102,7 @@ if [ "${1:-}" = watch ]; then
       || { wl error; continue; }
     wl "$verdict"
     [ "$verdict" != pending ] || continue
+    emit "$(facts outcome "main-ci-$verdict" "$repo" "$pr" "$head" "$sha" "$ticket" "{\"ref\": \"merge:$repo#$pr:$head\"}")"
     if [ "$verdict" = red ] && ! [ -f "$pause" ]; then   # the flag first: no "watched" row unless the gate is paused
       { printf '%s main CI red after the auto-merge of %s#%s (%s)\n' "$now" "$repo" "$pr" "$sha" > "$pause"; } 2>/dev/null \
         || { echo "WATCH=error FLAG=unwritable"; echo "merge-gate.sh: cannot write $pause; retrying next run" >&2; bad=1; continue; }
@@ -122,6 +137,9 @@ head="-"
 hold() { # hold <check> <detail>: no merge; Needs Commander once per head commit and check
   local c a='[]'
   echo "GATE=hold REASON=$1"; echo "DETAIL=$2"
+  if [[ "$head" =~ $RE_SHA ]]; then
+    emit "$(facts merge held "$repo" "$pr" "$head" - "$ticket" "{\"holdReason\": \"$1\"}")"
+  fi
   if ! awk -F'\t' -v r="$repo" -v p="$pr" -v h="$head" -v c="$1" \
       '$2 == "hold" && $3 == r && $4 == p && $5 == h && $6 == c { f = 1 } END { exit !f }' "$state"; then
     printf '%s\thold\t%s\t%s\t%s\t%s\t%s\n' "$now" "$repo" "$pr" "$head" "$1" "$ticket" >> "$state"
@@ -133,7 +151,7 @@ hold() { # hold <check> <detail>: no merge; Needs Commander once per head commit
   done_ "$a" 1
 }
 
-pj="$(gh pr view "$pr" --repo "$repo" --json state,headRefOid,baseRefName,body,labels,reviews,statusCheckRollup 2>/dev/null)" \
+pj="$(gh pr view "$pr" --repo "$repo" --json state,headRefOid,baseRefName,body,labels,reviews,statusCheckRollup,additions,deletions 2>/dev/null)" \
   || hold ci "could not read the PR from GitHub"
 jq -e --arg re "$RE_SHA" 'type == "object" and (.state | type) == "string" and (.headRefOid | type) == "string"
   and (.headRefOid | test($re)) and (.baseRefName | type) == "string" and (.body | type) == "string" and (.labels | type) == "array"
@@ -221,5 +239,11 @@ msha="$(gh pr view "$pr" --repo "$repo" --json mergeCommit 2>/dev/null | jq -r '
 [[ "$msha" =~ $RE_SHA ]] || msha="-"
 printf '%s\t[Overwatch] Auto-merged %s#%s\n' "$now" "$repo" "$pr" >> "$log"
 printf '%s\tmerged\t%s\t%s\t%s\t%s\t%s\t%s\n' "$now" "$repo" "$pr" "$head" "$msha" "$ticket" "$base" >> "$state"
+if [[ "$msha" =~ $RE_SHA ]]; then
+  lines="$(jq -r '((.additions // null) as $a | (.deletions // null) as $d | if ($a | type) == "number" and ($d | type) == "number" then $a + $d else "null" end)' <<<"$pj" 2>/dev/null || echo null)"
+  # first merge in a repo: no "merged" row for it from another PR (this PR's row was just written)
+  first=true; ! awk -F'\t' -v r="$repo" -v p="$pr" '$2 == "merged" && $3 == r && $4 != p { f = 1 } END { exit !f }' "$state" || first=false
+  emit "$(facts merge merged "$repo" "$pr" "$head" "$msha" "$ticket" "{\"lines\": $lines, \"firstMerge\": $first}")"
+fi
 echo "GATE=merge REASON=all-checks"; echo "DETAIL=squash ${msha:0:7} of head ${head:0:7}${lane:+ (prototype lane)}"
 done_ "$(action "$ticket" Done "[Overwatch] Auto-merged $repo#$pr (squash ${msha:0:7}, head ${head:0:7}). All 5 merge-gate checks passed; $base CI is checked on the next dispatch run.")" 0

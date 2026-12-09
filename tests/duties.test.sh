@@ -50,6 +50,9 @@ agent_doc_violations() {
   done
   true
 }
+# OPS-240: the Linear connector id. A Linear-named tool (short name in LINEAR_TOOLS) must come from this server.
+LINEAR_MCP='8f1ebf74-6986-4ce7-9cf3-55e8686081db'
+LINEAR_TOOLS='get_issue save_issue save_comment list_comments get_document save_document list_issues list_projects list_issue_labels list_documents'
 # matches <name> <glob>...  (true when name matches any glob)
 # shellcheck disable=SC2053  # the unquoted right side is the glob match
 matches() { local n="$1" g; shift; for g in "$@"; do [[ "$n" == $g ]] && return 0; done; return 1; }
@@ -65,8 +68,17 @@ violations() {
   # An empty list would trip `set -u` on bash 3.2 and means the matrix is unfinished: say so.
   [[ ${#allow[@]} -gt 0 ]] || { echo "$role: empty allow list in the matrix"; return 1; }
   [[ ${#deny[@]} -gt 0 ]] || { echo "$role: empty deny list in the matrix"; return 1; }
-  local tools
+  local tools raw t1 server short
   tools="$(granted "$file")" || { echo "$role: $tools"; return 1; }
+  # OPS-240: check the full names too. granted() strips the server id, so a Linear tool from another server would pass by its short name.
+  raw="$(frontmatter "$file" | grep -E '^tools:' | sed 's/^tools: *//' | tr ',' '\n' | sed 's/^ *//; s/ *$//')"
+  while IFS= read -r t1; do
+    [[ "$t1" == mcp__* ]] || continue
+    server="${t1#mcp__}"; server="${server%%__*}"; short="${t1#mcp__*__}"
+    if matches "$short" $LINEAR_TOOLS && [[ "$server" != "$LINEAR_MCP" ]]; then
+      echo "$role: holds $short from foreign server $server, not the Linear connector"; bad=1
+    fi
+  done <<<"$raw"
   while IFS= read -r tool; do
     [[ -n "$tool" ]] || continue
     if matches "$tool" "${deny[@]}"; then echo "$role: holds denied tool $tool"; bad=1; fi
@@ -229,6 +241,55 @@ test_agent_doc_write_lint_fires() {
   printf '# README, no frontmatter\n' > "$r/agents/README.md"
   t [ "$(agent_doc_violations "$r" | sort | tr '\n' '|')" = "agent bare has no tools: line (gets every tool)|agent recon grants a document-write tool|agent star grants a whole MCP server|agent wide grants a whole MCP server|" ]
   rm -rf "$r"
+}
+
+# --- OPS-240: pin the Linear connector id; ticket references in the Enforced-by column ---
+test_foreign_server_linear_tool_fails() {
+  local d out; d="$(mktemp -d)"
+  # Another MCP server exposing a Linear-named tool must not pass the allow list by its short name.
+  fixture "$d" sentinel "Bash, Read, mcp__deadbeef-0000-4000-8000-000000000000__save_issue" sentinel
+  out="$(violations sentinel "$d/sentinel.md" "$DOC" 2>&1)" && t false || t grep -q 'foreign server' <<<"$out"
+  # Control: the same tool from the pinned Linear connector id passes.
+  fixture "$d" sentinel "Bash, Read, mcp__${LINEAR_MCP}__save_issue" sentinel
+  t violations sentinel "$d/sentinel.md" "$DOC"
+  rm -rf "$d"
+}
+
+test_enforced_by_ticket_refs_are_valid() {
+  # Every "planned (...)" in the Enforced-by column (table field 5) names OPS-<n>, or says no ticket yet / ticket to follow.
+  local bad=0 ref
+  while IFS= read -r ref; do
+    [[ -n "$ref" ]] || continue
+    if [[ "$ref" =~ ^OPS-[0-9]+ || "$ref" == *"no ticket yet"* || "$ref" == *"ticket to follow"* ]]; then :; else
+      echo "  bad ticket reference in Enforced-by: planned ($ref)"; bad=1
+    fi
+  done < <(awk -F'|' '/^\|/ { print $5 }' "$DOC" | grep -oE 'planned \([^)]*\)' | sed -E 's/^planned \((.*)\)$/\1/')
+  t [ "$bad" -eq 0 ]
+}
+
+test_approve_row_names_decisions_not_ops174() {
+  local row
+  row="$(awk -F'|' '/^\| Approve to build/ { print $5 }' "$DOC")"
+  t [ -n "$row" ]
+  t grep -q 'Decisions 2' <<<"$row"
+  t bash -c "! grep -q 'OPS-174' <<<\"\$1\"" _ "$row"
+}
+
+test_kill_switch_row_points_at_ops237() {
+  local row
+  row="$(awk -F'|' '/^\| Kill switch/ { print $5 }' "$DOC")"
+  t grep -q 'OPS-237' <<<"$row"
+  t bash -c "! grep -q 'ticket to follow' <<<\"\$1\"" _ "$row"
+}
+
+test_review_row_marks_sentinel_guard_live() {
+  # OPS-240 round 1: #63 merged the Sentinel-only review guard, so the Review row must call it live and cite #63.
+  local row
+  row="$(awk -F'|' '/^\| Review: the verdict/ { print $5 }' "$DOC")"
+  t [ -n "$row" ]
+  t grep -q '\*\*live\*\* Guard: only Sentinel posts reviews' <<<"$row"
+  t grep -q '#63' <<<"$row"
+  t bash -c "! grep -q 'in progress' <<<\"\$1\"" _ "$row"
 }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done

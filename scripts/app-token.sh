@@ -10,12 +10,19 @@
 # Other roles (commander, overwatch, planner, recon) have no GitHub App token: exit 2.
 # Config in ${FACTORY_CONFIG_DIR:-~/.config/factory}: breacher uses app.env + agent-app.pem (unchanged);
 #   other roles use app-<role>.env + app-<role>.pem. The .env holds FACTORY_APP_ID, FACTORY_APP_INSTALLATION_ID,
-#   optional FACTORY_APP_KEY (path to the key).
+#   optional FACTORY_APP_KEY (path to the key: absolute, ~/, $HOME/ or ${HOME}/, or relative to the config folder).
 # Caller check (OPS-100): the parent process must be bash running one of the role's allowlisted scripts at its
 #   exact path under this checkout. The agent guard's text match can be dodged with wildcards or quotes, so this
 #   checks the parent process too.
+# Trusted code (OPS-236): the caller, this script and scripts/trust-check.sh must be byte-identical to GitHub main's
+#   copies (gh api, fixed repo and ref, hardened git, no local refs; see trust-check.sh) and not under _worktrees/. Else exit 10.
+# Test-only overrides (OPS-241): FACTORY_GH_OWNER, FACTORY_CONFIG_DIR, FACTORY_ROOT and FACTORY_RUN_DIR are honoured
+#   only when FACTORY_TESTING=1; otherwise they are ignored (unset). GUARD TICKET NOTE: add FACTORY_TESTING and those four names to the
+#   agent guard's parent-environment denylist (scripts/agent-guard.sh is not edited here).
 # Exit: 2 bad input · 8 key/config missing or unreadable, or the API failed (fails closed) · 10 caller not allowed
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[[ "${FACTORY_TESTING:-}" == 1 ]] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR
 
 role="${1:-}"; repo="${2:-}"
 usage() { echo "usage: app-token.sh <role> <owner/repo>" >&2; exit 2; }
@@ -82,6 +89,12 @@ ok=""; for a in $allowed; do [[ "$open" == "$root/$a" ]] && ok=1; done
 grep -q '^PATH=' <<<"$penv" || refuse "parent environment unreadable"
 ! grep -Eq '^(BASH_ENV|ENV|BASH_FUNC_[^=]*|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_[A-Z_]*)=' <<<"$penv" \
   || refuse "parent environment"
+# Trusted code only (OPS-236): the caller, this script and the helper must be byte-identical to the copies merged on
+# GitHub main (scripts/trust-check.sh: fixed repo/ref, hardened git, no local refs). A symlink caller is refused too.
+a1="$argv1"; [[ "$a1" == /* ]] || a1="$pcwd/$a1"
+[[ ! -L "$a1" ]] || refuse "caller is a symlink"
+m="$(bash "$root/scripts/trust-check.sh" "$open" "$root/scripts/app-token.sh" "$root/scripts/trust-check.sh" 2>&1)" \
+  || refuse "${m#trust-check: refused: }"
 
 cfg="${FACTORY_CONFIG_DIR:-$HOME/.config/factory}"
 envf="$cfg/$envname"
@@ -93,9 +106,21 @@ private "$envf" || die "app config permissions too open (chmod 600)"
 val() { sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$envf" | tail -1; }
 app_id="$(val FACTORY_APP_ID)"; inst="$(val FACTORY_APP_INSTALLATION_ID)"; key="$(val FACTORY_APP_KEY)"
 [[ "$app_id" =~ ^[0-9]+$ && "$inst" =~ ^[0-9]+$ ]] || die "app id or installation id missing in app config"
-key="${key:-$cfg/$keyname}"; key="${key/#\~/$HOME}"
-[[ -f "$key" && -r "$key" ]] || die "private key missing or unreadable"
-private "$key" || die "private key permissions too open (chmod 600)"
+# Key path (OPS-108): a leading ~/, $HOME/ or ${HOME}/ means the home folder; a relative path is under the config
+# folder. Plain string matching only: no other expansion, no eval, no sourcing. Errors name the resolved path
+# (a path is not a secret), never the key's contents.
+key="${key:-$keyname}"
+# The quoted ~/ is matched as literal text on purpose.
+# shellcheck disable=SC2088
+case "$key" in
+  '~/'*)       key="$HOME/${key#'~/'}" ;;
+  '$HOME/'*)   key="$HOME/${key#'$HOME/'}" ;;
+  '${HOME}/'*) key="$HOME/${key#'${HOME}/'}" ;;
+  /*)          ;;
+  *)           key="$cfg/${key#./}" ;;
+esac
+[[ -f "$key" && -r "$key" ]] || die "private key missing or unreadable: $key"
+private "$key" || die "private key permissions too open (chmod 600): $key"
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '=\n'; }
 now="$(date +%s)"

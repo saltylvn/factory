@@ -620,5 +620,64 @@ test_round1_chained_cd_relative_write() {
   for r in $ROLES; do x_allowed "$r" "ls" "$main/.git/hooks"; x_allowed "$r" "cd $wt && echo x > y" "$main"; done
 }
 
+# OPS-242: a heredoc operator that bash does not see (comment, quotes, backslash) must not let line 2 run unread.
+test_fake_heredoc_operator_post_blocked() {
+  local p="gh api graphql -F query=@$fh/add.graphql" bsl="$bs" h="gh pr comment 8 --body-file -"
+  for r in $NS; do
+    x_blocked "$r" "$(printf "%s #<<EOF\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s \"<<EOF\"\n%s\nEOF" "$h" "$p")" "$wt"
+    x_blocked "$r" "$(printf "%s '<<EOF'\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s %s<<EOF\n%s\nEOF" "$h" "$bsl" "$p")" "$wt"
+    x_blocked "$r" "$(printf "%s#<<EOF\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s <<EOF # x\nhi\nEOF" "$h")" "$wt"
+    x_blocked "$r" "$(printf "%s <<EOF extra\nhi\nEOF" "$h")" "$wt"; x_blocked "$r" "$(printf "%s <<'EOF' \"\nhi\nEOF" "$h")" "$wt"
+  done
+}
+test_real_heredoc_operator_post_allowed() {
+  local h="gh pr comment 8 --body-file -"
+  local r=breacher   # only breacher may post; the other roles are refused by their role rules
+  {
+    x_allowed "$r" "$(printf "%s <<'EOF'\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<\"EOF\"\nhi\nEOF" "$h")" "$wt"
+    x_allowed "$r" "$(printf "%s <<EOF\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<-EOF\n\thi\n\tEOF" "$h")" "$wt"
+  }
+  x_allowed sentinel "$(printf "%s #<<EOF\nhi\nEOF" "$h")" "$wt"
+}
+# OPS-242 scope: no role sets the token scripts' test overrides (factory#79 relies on this); reading them is fine.
+test_factory_test_overrides_blocked() {
+  local v
+  for r in sentinel $NS; do
+    for v in FACTORY_TESTING FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR; do
+      x_blocked "$r" "$v=1 bash scripts/x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; x_blocked "$r" "env $v=1 bash x.sh" "$wt"
+      x_blocked "$r" "declare -x $v=1" "$wt"; x_blocked "$r" "sh -c '$v=1 bash x.sh'" "$wt"; x_blocked "$r" "bash -c \"export $v=/x; ls\"" "$wt"
+      x_blocked "$r" "eval \"$v=1\"" "$wt"; x_blocked "$r" "ls; $v+=x cmd" "$wt"; x_blocked "$r" "export $v" "$wt"
+    done
+    x_blocked "$r" "FACTORY_'ROOT'=/x bash y.sh" "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" 'echo "$FACTORY_ROOT"' "$wt"; x_allowed "$r" 'echo "${FACTORY_TESTING:-no}"' "$wt"
+  done
+}
+# OPS-239: role rules look at the command, not at the data in a quoted heredoc body (a review may say "git commit" or "gh api").
+test_sentinel_review_body_words_allowed() {
+  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. Ran git commit -m x and gh api graphql, also gh repo view\nMSG" "$h")" "$wt"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3\nUse git push or git merge here\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<MSG\n[Sentinel] Round 1/3\n\$(git push)\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push origin HEAD\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "git push origin HEAD; %s <<'MSG'\n[Sentinel] x\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push" "$h")" "$wt"
+}
+# OPS-239 round 1: the exemption is only for one plain review/comment post (--body-file -, one heredoc, no #, backslash or odd quote).
+test_sentinel_exemption_only_for_plain_post() {
+  local h="gh pr review 8 --repo a/b --comment --body-file -" push="git pu" api="gh a" mrg="gh pr mer"
+  push="${push}sh origin HEAD"; api="${api}pi graphql -F query=@$fh/add.graphql"; mrg="${mrg}ge 8"
+  for pl in "$push" "$api" "$mrg"; do
+    x_blocked sentinel "$(printf "bash <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "sh <<'X'\n%s\nX" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "python3 <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "cat <<'X' | bash\n%s\nX" "$pl")" "$wt"
+    x_blocked sentinel "$(printf ": # <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "%s # <<'X'\n%s\nX" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "%s \\\\<<'X'\n%s\nX" "$h" "$pl")" "$wt"; x_blocked sentinel "$(printf "%s \"<<'X'\n%s\nX" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "cat <<A; %s <<'MSG'\nx\nA\n%s\nMSG" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "%s <<'MSG' <<'B'\nx\nMSG\n%s\nB" "$h" "$pl")" "$wt"
+  done
+  x_allowed sentinel "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] x gh api, git commit\nMSG")" "$wt"
+}
+
 for f in $(declare -F | awk -v o="${ONLY:-}" '$3 ~ "^test_" o {print $3}'); do "$f"; done   # ONLY=round1 runs a subset
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
