@@ -61,6 +61,13 @@ facts() { # facts <kind> <decision> <repo> <pr> <head> <mergeSha|-> <ticket> [ex
 }
 
 done_() { printf 'ACTIONS=%s\n' "${1:-[]}"; exit "$2"; }
+# OPS-171: every escalation ends with "Suggested reason: <slug>". The slug is checked by reason.sh (the list in
+# playbook/patterns/accountability.md), so a renamed or unknown slug fails loudly instead of reaching the Commander.
+suggest() { # suggest <OPS-N> <slug>: prints the last comment line; returns 1 (nothing printed) if reason.sh rejects the slug
+  local l; l="$(bash "$root/skills/reason/scripts/reason.sh" line "$1" "$2" 2>/dev/null)" || {
+    echo "merge-gate.sh: reason.sh rejected slug '$2'" >&2; return 1; }
+  printf 'Suggested reason: %s' "${l#\[Commander\] Reason: }"
+}
 action() { jq -cn --arg id "$1" --arg s "$2" --arg c "$3" '[{id: $id, state: $s, comment: $c}]'; }
 if [ -e "$root/.kill-switch" ] || [ -e "$root/.stand-down" ]; then
   echo "GATE=hold REASON=kill-switch"; echo "merge-gate.sh: kill switch on" >&2; done_ '[]' 3
@@ -102,6 +109,9 @@ if [ "${1:-}" = watch ]; then
       || { wl error; continue; }
     wl "$verdict"
     [ "$verdict" != pending ] || continue
+    if [ "$verdict" = red ]; then   # OPS-171: validated before any record (decision, flag, row): a rejected slug retries next run
+      sr="$(suggest "$ticket" failed-verification)" || { echo "WATCH=error REASON=slug"; bad=1; continue; }
+    fi
     emit "$(facts outcome "main-ci-$verdict" "$repo" "$pr" "$head" "$sha" "$ticket" "{\"ref\": \"merge:$repo#$pr:$head\"}")"
     if [ "$verdict" = red ] && ! [ -f "$pause" ]; then   # the flag first: no "watched" row unless the gate is paused
       { printf '%s main CI red after the auto-merge of %s#%s (%s)\n' "$now" "$repo" "$pr" "$sha" > "$pause"; } 2>/dev/null \
@@ -115,7 +125,7 @@ if [ "${1:-}" = watch ]; then
       "The merge gate is paused (logs/express-paused): no more auto-merges until you delete that file. Nothing was reverted." \
       "Options:" \
       "1. Set the Factory settings mode to guarded, then revert on a branch and open a PR (recommended): $revert" \
-      "2. Fix forward on a new ticket, then delete logs/express-paused once $base is green.")"
+      "2. Fix forward on a new ticket, then delete logs/express-paused once $base is green." "$sr")"
     acts="$(jq -c --argjson a "$(action "$ticket" "Needs Commander" "$c")" '. + $a' <<<"$acts")"
   done < <(awk -F'\t' '$2 == "watched" { w[$3 "#" $4] = 1 } $2 == "merged" { m[NR] = $0; k[NR] = $3 "#" $4 }
                        END { for (i = 1; i <= NR; i++) if ((i in m) && !(k[i] in w)) print m[i] }' "$state")
@@ -135,8 +145,13 @@ ticket="$(jq -r .ticket.id <<<"$input")"
 head="-"
 
 hold() { # hold <check> <detail>: no merge; Needs Commander once per head commit and check
-  local c a='[]'
+  local c a='[]' sr
   echo "GATE=hold REASON=$1"; echo "DETAIL=$2"
+  # OPS-171: ci, sentinel (missing, stale, edited or negative approval) and a refused merge are failed verification;
+  # risk, labels and settings holds are deliberate approval. The line is validated by reason.sh BEFORE any record:
+  # a rejected slug exits 2 with no state row, decision record or comment, so the next run retries this hold.
+  case "$1" in ci|sentinel|merge) sr="failed-verification" ;; *) sr="deliberate-approval" ;; esac
+  sr="$(suggest "$ticket" "$sr")" || done_ '[]' 2
   if [[ "$head" =~ $RE_SHA ]]; then
     emit "$(facts merge held "$repo" "$pr" "$head" - "$ticket" "{\"holdReason\": \"$1\"}")"
   fi
@@ -145,7 +160,7 @@ hold() { # hold <check> <detail>: no merge; Needs Commander once per head commit
     printf '%s\thold\t%s\t%s\t%s\t%s\t%s\n' "$now" "$repo" "$pr" "$head" "$1" "$ticket" >> "$state"
     c="$(printf '%s\n' "[Overwatch] Needs Commander: merge gate held $repo#$pr: $1 ($2)." "Options:" \
       "1. Fix it on the PR branch; the gate checks again on the next dispatch run (recommended)." \
-      "2. Review and merge it yourself.")"
+      "2. Review and merge it yourself." "$sr")"
     a="$(action "$ticket" "Needs Commander" "$c")"
   fi
   done_ "$a" 1

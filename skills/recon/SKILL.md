@@ -34,7 +34,7 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 ## Step 4: tool audits
 If the question is "should we use X?" and X is not in the registry: run the `/audit-oss` steps **read-only** (read the package and repo; no install, no `npm`/`npx`, nothing executed). Put the verdict and a proposed registry row in your answer:
 `| tool | use for | pinned version | license | audit date | verdict | notes |`
-Adopting a new tool is the Commander's call: after answering, move the ticket to **Needs Commander** (`Needs Commander: adopt <tool>?`, options 1. adopt at <version> 2. hold).
+Adopting a new tool is the Commander's call: after answering, move the ticket to **Needs Commander** (`Needs Commander: adopt <tool>?`, options 1. adopt at <version> 2. hold, last line `Suggested reason: deliberate-approval`).
 
 ## Step 5: answer
 One comment on the ticket:
@@ -47,7 +47,7 @@ Credits: <used/stop_at from credits.sh check, or "none (no web)">
 ```
 Every claim needs a source. Then remove whichever of **needs-research** and **needs-intel** is present (both, if both are; pass the full remaining label list; keep the Agent label as it is).
 
-If credits hit the stop line before you have an answer: post what you found, move the ticket to **Needs Commander** (`Needs Commander: Firecrawl credits at the stop line`, options 1. wait for next month (recommended) 2. answer without web), and leave the research label on.
+If credits hit the stop line before you have an answer: post what you found, move the ticket to **Needs Commander** (`Needs Commander: Firecrawl credits at the stop line`, options 1. wait for next month (recommended) 2. answer without web, last line `Suggested reason: missing-context`), and leave the research label on.
 
 ## Step 6: report
 Commander, under 5 lines: ticket, question, answer, credits used.
