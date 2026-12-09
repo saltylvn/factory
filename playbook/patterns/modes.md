@@ -6,10 +6,12 @@ How dispatch knows the Factory's mode and each repo's setting on every run. Desi
 | | Guarded (human-in-the-loop) | Express (human-on-the-loop) | Prototype lane (sandbox repos) | Off |
 |---|---|---|---|---|
 | Ticket approval | Commander (`/approve`) | `auto-approve.sh` for agent-ok, not human, blockers Done | as Express | no dispatch actions |
-| Caps | 6 Breacher/day, 2 per run | 10/day, 3 per run, 20-minute cadence | as Express | — |
+| Caps | 6 Breacher/day, 2 per run | 10/day, 3 per run; a run under 18 minutes after the last is skipped (20-minute cadence) | as Express | — |
 | Sentinel review | every PR | every PR | every PR | — |
 | Merge | Commander | `merge-gate.sh` if all 5 checks pass, else Commander | gate, without the 400-line limit; registered deps allowed | — |
 | Risky change (`ops/risky-paths.txt`, `customer-facing`) | Commander | Commander | Commander | — |
+
+**Schedule:** dispatch is meant to run every 20 minutes in every mode (README); only Express skips a run that comes under 18 minutes after the last one (`mode.sh`). Guarded never skips.
 
 **In every mode:** agents never decide a merge (Breacher and Sentinel cannot merge; only the gate script or the Commander); the kill switch, daily caps and agent guards hold; nothing pushes to `main` directly; secrets, real data and promoting a prototype into a product repo stay with the Commander.
 **Commander in Express:** watch the status report and War Room, answer Needs Commander (holds and risky changes), and delete `logs/express-paused` only after `main` is green again.

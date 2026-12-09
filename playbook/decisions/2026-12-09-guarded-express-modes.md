@@ -19,7 +19,8 @@ Anything unknown or unreadable makes the Factory **more** careful:
 - Settings doc missing, invalid or edited without an audit comment → Guarded (`settings.sh`, `settings-audit.sh`).
 - A repo not listed → guarded. The factory repo is never `prototype`. Product repos read as `off` while Factory-first is on.
 - Any gate check missing or unreadable → hold, and the ticket goes to Needs Commander with the reason.
-- `MERGE_GATE_ENABLED` ships unset, so every PR is held until the Commander turns it on after the Express preconditions (OPS-165, OPS-170 follow-ups).
+- `MERGE_GATE_ENABLED` ships unset, so every PR is held until the Commander turns it on. The preconditions for turning it on, and for setting any repo to Express, are listed in `playbook/patterns/modes.md` (sections "Merge gate" and "Who may change the settings"). OPS-165 alone is not enough.
+- Express builds run only as hooked `breacher` subagents, never as a main-session `/breach` (OPS-194, option (a) in `playbook/patterns/modes.md`).
 - A red `main` after an auto-merge → `logs/express-paused`, every PR held, revert command posted. The gate never reverts by itself.
 - The kill switch, daily caps and agent guards hold in both modes.
 
