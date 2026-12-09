@@ -475,10 +475,11 @@ test_fake_heredoc_operator_post_blocked() {
 }
 test_real_heredoc_operator_post_allowed() {
   local h="gh pr comment 8 --body-file -"
-  for r in breacher; do
+  local r=breacher   # only breacher may post; the other roles are refused by their role rules
+  {
     x_allowed "$r" "$(printf "%s <<'EOF'\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<\"EOF\"\nhi\nEOF" "$h")" "$wt"
     x_allowed "$r" "$(printf "%s <<EOF\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<-EOF\n\thi\n\tEOF" "$h")" "$wt"
-  done
+  }
   x_allowed sentinel "$(printf "%s #<<EOF\nhi\nEOF" "$h")" "$wt"
 }
 # OPS-242 scope: no role sets the token scripts' test overrides (factory#79 relies on this); reading them is fine.
