@@ -1,5 +1,7 @@
 # Sentinel runs on Sonnet (2026-12-09, OPS-235)
 
+**Status:** superseded by `2026-12-09-sentinel-on-opus.md` (OPS-246).
+
 **Decision (Commander, 2026-12-09):** the reviewer agents `agents/sentinel.md` and `agents/sentinel-team.md` run on Sonnet (`model: sonnet`), with no per-run override.
 
 **History:** the reviewer had stayed on Opus until a Sonnet eval could confirm review quality.
