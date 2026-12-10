@@ -11,8 +11,11 @@
 # Prints the review's URL. The token is never printed and never an argument of any process; gh gets it in a clean
 # environment (no caller variable, exported function, proxy or gh config can redirect the post).
 # Nothing but gh is looked up on PATH: the script uses builtins, and runs its two helper scripts under this same bash
-# ($BASH, which bash sets itself). A shim mktemp, jq or cat on the caller's PATH therefore has nothing to intercept.
-# Exit: 2 bad input or a start-up variable set · 3 kill switch on · 8 Sentinel token missing (or no safe folder for gh) · otherwise gh's exit code
+# ($BASH), and only when that names a bash at one of four fixed paths: bash works out $BASH from how it was started,
+# so a caller could otherwise make it name a wrapper. A shim mktemp, jq, cat or bash on the caller's PATH therefore
+# has nothing to intercept. Not covered here: a program replaced inside a fixed folder this user can write
+# (/opt/homebrew/bin). That is the same-user limit of every App token on this Mac (issues #124 and #126).
+# Exit: 2 bad input, a start-up variable set or an unknown bash · 3 kill switch on · 8 Sentinel token missing (or no safe folder for gh) · otherwise gh's exit code
 # Run it as agents do, `bash <this file>` with Homebrew's bash first on PATH: the token script refuses a caller whose
 # environment it cannot read, and on macOS that includes /bin/bash (exit 8, nothing posted).
 # Start-up variables from the environment run caller code here (BASH_ENV, ENV) or trace it (SHELLOPTS, BASHOPTS, PS4);
@@ -21,6 +24,8 @@ for v in BASH_ENV ENV SHELLOPTS BASHOPTS PS4; do
   [[ ! "$(declare -p "$v" 2>/dev/null)" =~ ^declare\ -[a-zA-Z-]*x ]] || { echo "$v is set: refusing to post a review" >&2; exit 2; }
 done
 set -euo pipefail
+case "$BASH" in /opt/homebrew/bin/bash|/usr/local/bin/bash|/usr/bin/bash|/bin/bash) ;;
+  *) echo "review.sh: the shell reports itself as '$BASH', not a known bash: refusing to post a review" >&2; exit 2 ;; esac
 # This script's own names are never exported, whatever the caller exported: the token stays in this shell's memory
 # and the final environment below holds five names only.
 declare +x v f repo pr sha body round_re src dir root token gdir gpath 2>/dev/null || true

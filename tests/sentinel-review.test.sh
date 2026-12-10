@@ -94,6 +94,16 @@ chmod +x "$tmp/shim/"*
 reset; set +e; printf '%s\n' "$BODY" | PATH="$tmp/shim:$PATH" bash "$rv" o/factory 7 "$SHA" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
 t [ "$rc" -eq 0 ]; t [ ! -e "$tmp/shim-ran" ]; t [ "$(cat "$tmp/gh.cfgdir")" = "/var/empty|/var/empty" ]
 t [ "$(cat "$tmp/gh.stdin"; echo x)" = "${BODY}x" ]
+# ---- the helper scripts run under this same bash, and only a bash at a fixed path. bash works out $BASH from how it was
+# started (a PATH search when the name has no slash), so a caller can make it name another program: a wrapper `bash`
+# first on PATH plus `hash -p <real bash> bash`. That wrapper would run the token script and could copy its output.
+realbash="$(command -v bash)"; mkdir -p "$tmp/shim2"
+printf '#!/bin/sh\n: > "%s/shim2-ran"\nexec "%s" "$@"\n' "$tmp" "$realbash" > "$tmp/shim2/bash"; chmod +x "$tmp/shim2/bash"
+reset; set +e
+( PATH="$tmp/shim2:$PATH"; hash -p "$realbash" bash; printf '%s\n' "$BODY" | bash "$rv" o/factory 7 "$SHA" ) >"$tmp/out" 2>"$tmp/err"; rc=$?
+set -e
+t [ "$rc" -eq 2 ]; t [ ! -e "$tmp/shim2-ran" ]; t [ ! -e "$tmp/gh.argv" ]; t [ ! -e "$tmp/curl.log" ]; t grep -q 'not a known bash' "$tmp/err"
+t grep -qE '^case "\$BASH" in /opt/homebrew/bin/bash\|/usr/local/bin/bash\|/usr/bin/bash\|/bin/bash\) ;;' "$src"
 # ...and the script names no external tool at all: only builtins, this same bash for the two helper scripts, and gh
 t bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -nE "(^|[|;&(]|[[:space:]])(mktemp|jq|cat|dirname|basename|sed|awk|tr|rm|env|head|tail|cut|grep|ps|ls|date|curl|git|bash|sh)([[:space:]]|\$)"' _ "$src"
 t grep -q '"$BASH" "$root/scripts/app-token.sh" sentinel' "$src"
