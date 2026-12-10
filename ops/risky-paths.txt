@@ -37,6 +37,8 @@ scripts/alias-refs.sh
 scripts/lint-frontmatter.sh
 scripts/lessons-format.sh
 scripts/test-counts.sh
+# The attest job's script (OPS-183): it decides who may author, review and merge.
+scripts/attest.sh
 scripts/hooks/*
 tests/*.test.sh
 skills/*/SKILL.md
