@@ -2,6 +2,11 @@
 # The same checks CI runs. Usage: bash scripts/check.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Local runs share one Mac: hold one of CHECK_SLOTS machine-wide slots (default 3) for the whole run.
+# CI has its own runner; CHECK_SLOT_HELD marks the re-run inside the slot. (SLTY-270)
+if [[ -z "${CI:-}" && -z "${CHECK_SLOT_HELD:-}" ]]; then
+  CHECK_SLOT_HELD=1 exec bash scripts/with-check-slot.sh bash "$0" "$@"
+fi
 fail=0
 
 echo "1. Shell scripts parse"
@@ -37,10 +42,8 @@ echo "5. Special Ops skills follow the comms protocol"
 bash scripts/lint-skills.sh || fail=1
 
 echo "6. Script tests"
-for t in tests/*.test.sh; do
-  [[ -e "$t" ]] || continue
-  bash "$t" | tail -1 || { echo "  failed: $t"; fail=1; }
-done
+# Concurrent, at most CHECK_JOBS at a time; results print in file order (scripts/run-script-tests.sh).
+bash scripts/run-script-tests.sh tests || fail=1
 
 echo "7. Lessons entries match the format, newest first"
 bash scripts/lessons-format.sh || fail=1
