@@ -26,8 +26,13 @@ echo "$*" >> "$GH_LOG"
 [ "${GH_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }
 case "$1 $2" in
   "pr view")  if [ -e "$MERGED_MARK" ]; then jq '.state = "MERGED" | .mergeCommit = {oid: "feedface00000000000000000000000000000000"}' "$FIX_PR"; else cat "$FIX_PR"; fi ;;
-  "pr merge") [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
+  "pr merge") echo "${GH_TOKEN:-none}" >> "$MERGE_TOKEN_LOG"; [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
   "run list") cat "$FIX_RUNS" ;;
+  "api repos/"*) [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }
+    case "$*" in "api repos/saltylvn/factory/pulls/7") cat "$FIX_REST_PR" ;;
+      *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
+  "api --paginate") case "$*" in "api --paginate repos/saltylvn/factory/pulls/7/reviews") [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FIX_REST_REVIEWS" ;;
+      *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
   "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
       || { echo "unexpected gh api call: $*" >&2; exit 1; }
     bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
@@ -35,27 +40,37 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$tmp/bin/gh" "$tmp/scripts/risk-check.sh"
+# SLTY-179: the gate reads $FACTORY_ROOT/scripts/{identity,verify-actors,app-token}.sh; the stub token script prints
+# tok-merger unless NO_TOKEN=1 (exit 8, like app-token.sh failing closed).
+
 export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" RISK_LOG="$tmp/risk.log" FIX_PR="$tmp/pr.json" FIX_RUNS="$tmp/runs.json"
-export MERGED_MARK="$tmp/merged" DISPATCH_NOW=2026-12-08T10:00:00-0800
+export MERGED_MARK="$tmp/merged" MERGE_TOKEN_LOG="$tmp/merge-tokens.log" DISPATCH_NOW=2026-12-08T10:00:00-0800
+export FIX_REST_PR="$tmp/rest-pr.json" FIX_REST_REVIEWS="$tmp/rest-reviews.json"
 # OPS-238: the settings come from the remote default branch ($REMOTE_ENV stands in for it, served by the gh stub);
 # FACTORY_TEST=1 is the only way FACTORY_ROOT may point the scripts at a test root.
 export REMOTE_ENV="$tmp/remote/dispatch.env" GH_CONTENTS="$here/tests/fixtures/gh-contents.sh" FACTORY_TEST=1
 mkdir -p "$tmp/remote"
 
 pass=0; fail=0
+_not() { ! "$@"; }
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 
-R=saltylvn/factory; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
+R=saltylvn/factory; BID=151; SID=111; MID=141; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
 # reset: a fresh root, log dir and an all-passing PR (CI green, Sentinel APPROVE on the head, no labels).
 reset() {
   rm -rf "$tmp/root" "$MERGED_MARK"; mkdir -p "$tmp/root/ops" "$tmp/root/logs"
   printf '# registry\nFactory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
   export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
-  printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\n' > "$tmp/root/ops/dispatch.env"
+  printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=legacy\n' > "$tmp/root/ops/dispatch.env"
+  mkdir -p "$tmp/root/scripts"; cp "$here/scripts/identity.sh" "$here/scripts/verify-actors.sh" "$tmp/root/scripts/"
+  printf '#!/usr/bin/env bash\n[ "${NO_TOKEN:-0}" = 1 ] && exit 8\n[ "$1" = merger ] && [ "$2" = "%s" ] || exit 2\necho tok-merger\n' "$R" > "$tmp/root/scripts/app-token.sh"
+  mkreg "commander=saltylvn,5,-,u-cmd" "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "merger=merge-bot[bot],$MID,142,-" "breacher=breach-bot[bot],$BID,152,lin-breach"
+  : > "$MERGE_TOKEN_LOG"; unset NO_TOKEN REST_FAIL
+  rest_fix "$BID" "[$(rest_review "$SID" sentinel-bot[bot])]"
   cp "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/settings.sh"
   : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL RISK_MOVE_HEAD REMOTE_MODE
   MODE=express; REPOS="{\"$R\": \"express\"}"; LABELS='["agent-ok","Feature"]'
-  pr_fix '[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","state":"SUCCESS"}]' \
+  pr_fix '[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"factory-attest","workflowName":"Attest","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","state":"SUCCESS"}]' \
     "[$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z)]" '[]'
   printf '[{"status":"completed","conclusion":"success"}]\n' > "$FIX_RUNS"
 }
@@ -76,7 +91,7 @@ watch() { out="$(bash "$script" watch </dev/null 2>"$tmp/err")" && code=0 || cod
 actions() { grep '^ACTIONS=' <<<"$out" | cut -d= -f2-; }
 merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
 # OPS-171: the slug each hold reason must suggest (risk, labels, settings -> deliberate-approval; CI, approval, merge -> failed-verification)
-slug_for() { case "$1" in ci|sentinel|merge) echo failed-verification ;; *) echo deliberate-approval ;; esac; }
+slug_for() { case "$1" in ci|sentinel|merge|identity*|attest*) echo failed-verification ;; *) echo deliberate-approval ;; esac; }
 hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs Commander with the reason
   t [ "$code" -eq 1 ]; t grep -qx "GATE=hold REASON=$1" <<<"$out"; t [ "$(merged_calls)" -eq "$m0" ]
   t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
@@ -100,7 +115,20 @@ eval "$(declare -f gate | sed '1s/^gate /gate_base /')"; gate() { headsync; gate
 # commit_env <text>: HEAD gets this ops/dispatch.env; the working copy is left as it is
 commit_env() { local keep; keep="$(cat "$tmp/root/ops/dispatch.env")"; printf '%s\n' "$1" > "$tmp/root/ops/dispatch.env"
   git_ add ops/dispatch.env; git_ commit -q -m env; printf '%s\n' "$keep" > "$tmp/root/ops/dispatch.env"; }
-ON=$'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1'; OFF='MERGE_GATE_REVIEWER=saltylvn'
+ON=$'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=legacy'; OFF=$'MERGE_GATE_REVIEWER=saltylvn\nIDENTITY_MODE=legacy'
+
+# SLTY-179/182: REST fixtures (user ids), and the registry with the three Apps' ids filled in.
+mkreg() { awk -F'\t' -v OFS='\t' -v spec="$(IFS=';'; echo "$*")" '
+    BEGIN { n = split(spec, s, ";"); for (i = 1; i <= n; i++) { split(s[i], kv, "="); split(kv[2], f, ","); m[kv[1]] = f[1] "\t" f[2] "\t" f[3] "\t" f[4] } }
+    /^#/ || $0 == "" { print; next }
+    $1 in m { split(m[$1], f, "\t"); $2 = f[1]; $3 = f[2]; $4 = f[3]; $5 = f[4] }
+    { print }' "$here/ops/identities.tsv" > "$tmp/root/ops/identities.tsv"; }
+rest_review() { jq -cn --arg id "$1" --arg l "$2" --arg c "$HEAD" '{id: 1, user: {login: $l, id: ($id | tonumber)}, state: "COMMENTED", commit_id: $c,
+  submitted_at: "2026-12-08T09:00:00Z", body: "[Sentinel] Round 1/3 · APPROVE\nHead: x"}'; }
+rest_fix() { jq -cn --arg a "$1" '{number: 7, user: {login: "breach-bot[bot]", id: ($a | tonumber)}}' > "$FIX_REST_PR"; printf '%s\n' "$2" > "$FIX_REST_REVIEWS"; }
+# strict_on: IDENTITY_MODE=strict on the remote copy of ops/dispatch.env (and the gate's Sentinel review under the App's login)
+strict_on() { printf '# test config\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=%s\n' "${1:-strict}" > "$tmp/root/ops/dispatch.env"
+  set_pr '.reviews[0].author.login = "sentinel-bot"'; }
 
 # --- all checks pass ---
 test_all_pass_merges() { reset; gate
@@ -211,9 +239,9 @@ test_changes_requested_then_approved_by_same_author() { reset
 test_reviewer_not_configured() { reset; printf 'MERGE_GATE_ENABLED=1\nMERGE_GATE_REVIEWER=\n' > "$tmp/root/ops/dispatch.env"; gate; hold sentinel; }
 # OPS-238: no copy on the remote default branch is settings-unreadable (was an empty config, REASON=sentinel).
 test_config_missing() { reset; rm -f "$tmp/root/ops/dispatch.env"; gate; hold settings-unreadable; }
-test_gate_disabled_until_ops165() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings
+test_gate_disabled_until_ops165() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\nIDENTITY_MODE=legacy\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings
   t grep -q 'OPS-165' < <(actions | jq -r '.[0].comment'); }
-test_gate_enabled_must_be_1() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=yes\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings; }
+test_gate_enabled_must_be_1() { reset; printf 'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=yes\nIDENTITY_MODE=legacy\n' > "$tmp/root/ops/dispatch.env"; gate; hold settings; }
 test_repo_config_ships_disabled() { t grep -qx 'MERGE_GATE_REVIEWER=saltylvn' "$here/ops/dispatch.env"
   t [ "$(grep -cE '^MERGE_GATE_ENABLED=' "$here/ops/dispatch.env" || true)" -eq 0 ]; }
 # Edited reviews: editing keeps submittedAt and commit.oid, so an edited verdict never counts (fail closed).
@@ -375,6 +403,52 @@ test_rejected_slug_watch_writes_nothing_and_retries() { reset; gate; printf '[{"
   t [ "$(actions | jq -r '.[0].comment' | tail -1)" = 'Suggested reason: failed-verification' ]
   t [ -s "$tmp/root/logs/express-paused" ]; t [ "$(grep -c "	watched	" "$tmp/root/logs/merge-gate.tsv")" -eq 1 ]; }
 test_decision_failure_does_not_change_the_gate() { reset; mkdir -p "$tmp/root/logs/decisions.jsonl.lock"; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+
+# --- SLTY-179 / SLTY-182 part 2 / SLTY-183 part 2: identity mode, registry ids, attest check, Merger App token ---
+strict_pass() { reset; strict_on; gate; }
+test_strict_all_pass_merges_as_the_merger_app() { strict_pass
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; t grep -q 'identity=strict' <<<"$out"
+  t [ "$(cat "$MERGE_TOKEN_LOG")" = tok-merger ]; t [ "$(merged_calls)" -eq 1 ]
+  t _not grep -q 'tok-merger' "$GH_LOG" "$tmp/err" "$DISPATCH_LOG"; }   # the token is never logged
+test_legacy_merges_with_the_ambient_login_and_says_so() { reset; gate
+  t [ "$code" -eq 0 ]; t grep -q 'identity=legacy' <<<"$out"; t [ "$(cat "$MERGE_TOKEN_LOG")" = none ]; }
+test_missing_identity_mode_is_strict() { reset; printf 'MERGE_GATE_ENABLED=1\nMERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/root/ops/dispatch.env"; gate; hold sentinel
+  t grep -q 'no Sentinel verdict from sentinel-bot' <<<"$out"; }   # the shared account's review no longer counts
+test_unknown_identity_mode_is_strict() { reset; strict_on strictish; set_pr '.reviews[0].author.login = "saltylvn"'; gate; hold sentinel; }
+test_strict_review_by_the_shared_account_holds() { reset; strict_on; set_pr '.reviews[0].author.login = "saltylvn"'; gate; hold sentinel; }
+test_strict_login_forms_all_match() { local l; for l in sentinel-bot 'sentinel-bot[bot]' app/sentinel-bot; do reset; strict_on; set_pr ".reviews[0].author.login = \"$l\""; gate
+  t [ "$code" -eq 0 ]; done; }
+test_strict_recycled_login_holds_by_id() { reset; strict_on; rest_fix "$BID" "[$(rest_review 999 'sentinel-bot[bot]')]"; gate; hold identity:sentinel-round; }
+test_strict_forged_sentinel_review_holds() { reset; strict_on; rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]'),$(rest_review 5 saltylvn)]"; gate; hold identity:sentinel-round; }
+test_strict_other_authors_reviews_are_not_claims() { reset; strict_on
+  rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]'),$(rest_review 5 saltylvn | jq -c '.body = "looks fine"')]"; gate; t [ "$code" -eq 0 ]; }
+test_strict_pr_by_someone_else_holds() { reset; strict_on; rest_fix 5 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
+test_strict_pr_by_sentinel_holds() { reset; strict_on; rest_fix "$SID" "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
+test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
+test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
+test_strict_github_rest_failure_holds() { reset; strict_on; REST_FAIL=1 gate; hold identity:author; }
+test_strict_verifier_failure_holds() { reset; strict_on; printf '#!/usr/bin/env bash\nexit 7\n' > "$tmp/root/scripts/verify-actors.sh"; gate; hold identity:verifier; }
+test_strict_without_a_merger_token_holds() { reset; strict_on; NO_TOKEN=1 gate; hold merge; t [ ! -s "$MERGE_TOKEN_LOG" ]; }
+test_strict_refused_merge_holds() { reset; strict_on; MERGE_FAIL=1 gate; t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=merge' <<<"$out"
+  t [ "$(cat "$MERGE_TOKEN_LOG")" = tok-merger ]; t [ ! -e "$DISPATCH_LOG" ]
+  t [ "$(actions | jq -r '.[0].comment' | tail -1)" = 'Suggested reason: failed-verification' ]; }
+# Sentinel (Round 3 on #102): until the cutover factory-attest only reports, so strict mode (also the default when
+# IDENTITY_MODE is missing) must never ship while the attest cutover date is still unset.
+test_strict_never_ships_with_attest_report_only() { local m; m="$(grep -E '^IDENTITY_MODE=' "$here/ops/dispatch.env" | tail -1 | cut -d= -f2 || true)"
+  [ "$m" = legacy ] || t _not grep -qE '^AGENT_AUTHOR_SINCE="\$\{AGENT_AUTHOR_SINCE:-9999-' "$here/scripts/attest.sh"; t grep -q 'AGENT_AUTHOR_SINCE=' "$here/scripts/attest.sh"; }
+test_identity_holds_are_recorded() { reset; strict_on; rest_fix 5 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author
+  t [ "$(tail -1 "$(dlog)" | jq -r '.holdReason')" = identity:author ]; t _not grep -q 'decision record:' "$tmp/err"; }
+# attest: a factory-attest check run from the Attest workflow, success on the head (both modes)
+test_attest_missing_holds() { local m; for m in legacy strict; do reset; [ "$m" = legacy ] || strict_on
+  set_pr '.statusCheckRollup |= map(select(.name != "factory-attest"))'; gate; hold attest:missing; done; }
+test_attest_by_api_check_does_not_count() { reset; set_pr '.statusCheckRollup |= map(if .name == "factory-attest" then .workflowName = "" else . end)'; gate; hold attest:missing; }
+test_attest_from_another_workflow_does_not_count() { reset; set_pr '.statusCheckRollup |= map(if .name == "factory-attest" then .workflowName = "CI" else . end)'; gate; hold attest:missing; }
+test_attest_as_a_commit_status_does_not_count() { reset
+  set_pr '.statusCheckRollup |= (map(select(.name != "factory-attest")) + [{__typename: "StatusContext", context: "factory-attest", state: "SUCCESS"}])'; gate; hold attest:missing; }
+test_attest_failure_holds_on_ci() { reset; set_pr '.statusCheckRollup |= map(if .name == "factory-attest" then .conclusion = "FAILURE" else . end)'; gate; hold ci; }
+test_attest_hold_comment_names_the_check() { reset; set_pr '.statusCheckRollup |= map(select(.name != "factory-attest"))'; gate
+  t grep -q '^DETAIL=no successful factory-attest check run from the Attest workflow' <<<"$out"; }
+test_repo_config_ships_legacy_identity() { t grep -qx 'IDENTITY_MODE=legacy' "$here/ops/dispatch.env"; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "merge-gate: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
