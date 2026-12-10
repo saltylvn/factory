@@ -307,10 +307,12 @@ x254="${rcmd//$'\n'/;}"        # a newline separates commands like ';' (bash's =
 n254="${x254//[\"\'\\]/}"      # quotes and backslashes removed: BASH_E''NV
 NM254="(${FOV}|${SCR})"        # an inline interpreter (python -c, perl -e, ruby -e, node -e) may not set these either
 rules254=(
-  "(^|[^[:alnum:]_\$])${SCR}(\\[[^]]*\\])?[+:]?="                                   # NAME=, NAME+=, NAME[i]=
-  "\\\$\\{${SCR}(\\[[^]]*\\])?:?="                                                   # ${NAME:=default}
-  "${B}(${VERBS})${S}+([^;&|]*${S})?${SCR}([^[:alnum:]_]|\$)"                         # export|unset|read|for ... NAME
-  "${B}printf${S}+([^;&|]*${S})?-v${S}*${SCR}([^[:alnum:]_]|\$)"                      # printf -v NAME
+  "(^|[^[:alnum:]_\$])${NM254}(\\[[^]]*\\])?([+:]|[-*/%&|^]|<<|>>)?="                 # NAME=, NAME+=, NAME[i]=, NAME-=, NAME<<= (the FACTORY_* overrides too: read/let/(( )) set them as well)
+  "\\(\\([^)]*(^|[^[:alnum:]_\$])${NM254}(\\[[^]]*\\])?${S}*([-+*/%&|^]|<<|>>)?=([^=]|\$)"   # (( NAME += 1 )), (( NAME = 1 )): spaces are fine inside arithmetic
+  "(^|[^[:alnum:]_\$])(\\+\\+|--)${S}*${NM254}([^[:alnum:]_]|\$)|(^|[^[:alnum:]_\$])${NM254}${S}*(\\+\\+|--)"   # ((NAME++)), ((--NAME))
+  "\\\$\\{${NM254}(\\[[^]]*\\])?:?="                                                   # ${NAME:=default}
+  "${B}(${VERBS})${S}+([^;&|]*${S})?${NM254}([^[:alnum:]_]|\$)"                         # export|unset|read|for ... NAME
+  "${B}printf${S}+([^;&|]*${S})?-v${S}*${NM254}([^[:alnum:]_]|\$)"                      # printf -v NAME
   "${B}(export|declare|typeset|readonly|unset|local)${S}+([^;&|]*${S})?[^[:space:]=;&|]*[\$\`]"   # a name from $ or backtick
   "${B}env${S}+(-[^[:space:]]+${S}+)*[^[:space:]=;&|]*[\$\`]"
   "${B}eval${S}[^;&|]*[\$\`]" "${B}${SHELLS}${S}+-[[:alnum:]]*c${S}+[\$\`]"

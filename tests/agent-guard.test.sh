@@ -839,6 +839,19 @@ test_scrubbed_nested_brace_and_line_continuation() {
     done
   done
 }
+# Sentinel review of #114: the FACTORY_* overrides were only caught after export/declare or before `=`.
+test_factory_overrides_by_read_local_let_and_arithmetic() {
+  local r c
+  for r in breacher sentinel planner; do
+    for c in 'f(){ local -x FACTORY_TESTING; read FACTORY_TESTING <<<1; bash x.sh; }; f' 'f(){ local -x FACTORY_TESTING; ((FACTORY_TESTING++)); bash x.sh; }; f' \
+             'read FACTORY_ROOT <<<"/tmp/x"; bash x.sh' 'let FACTORY_TESTING=1; bash x.sh' 'let "FACTORY_TESTING+=1"' '(( FACTORY_TESTING += 1 ))' \
+             '((++FACTORY_TESTING))' '((FACTORY_CONFIG_DIR--))' 'printf -v FACTORY_TESTING %s 1' 'mapfile FACTORY_RUN_DIR <<<x' \
+             'FACTORY_TESTING|=1' 'for FACTORY_TESTING in 1; do bash x.sh; done' 'let GH_TOKEN^=1' 'export -n FACTORY_TESTING=1' \
+             'echo ${FACTORY_TESTING:=1}; bash x.sh' 'declare -n r=FACTORY_TESTING; r=1'; do
+      x_blocked "$r" "$c" "$wt"
+    done
+  done
+}
 test_scrubbed_nested_brace_rules_allow_ordinary_commands() {
   local r c nl=$'\n'
   for r in breacher sentinel planner; do
