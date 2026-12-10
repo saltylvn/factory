@@ -29,11 +29,11 @@ case "$1 $2" in
   "pr merge") echo "${GH_TOKEN:-none}" >> "$MERGE_TOKEN_LOG"; [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
   "run list") cat "$FIX_RUNS" ;;
   "api repos/"*) [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }
-    case "$*" in "api repos/saltylvn/factory/pulls/7") cat "$FIX_REST_PR" ;;
+    case "$*" in "api repos/saltylvn/the-factory/pulls/7") cat "$FIX_REST_PR" ;;
       *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
-  "api --paginate") case "$*" in "api --paginate repos/saltylvn/factory/pulls/7/reviews") [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FIX_REST_REVIEWS" ;;
+  "api --paginate") case "$*" in "api --paginate repos/saltylvn/the-factory/pulls/7/reviews") [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FIX_REST_REVIEWS" ;;
       *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
-  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
+  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
       || { echo "unexpected gh api call: $*" >&2; exit 1; }
     bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
@@ -55,11 +55,11 @@ pass=0; fail=0
 _not() { ! "$@"; }
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 
-R=saltylvn/factory; BID=151; SID=111; MID=141; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
+R=saltylvn/the-factory; BID=151; SID=111; MID=141; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
 # reset: a fresh root, log dir and an all-passing PR (CI green, Sentinel APPROVE on the head, no labels).
 reset() {
   rm -rf "$tmp/root" "$MERGED_MARK"; mkdir -p "$tmp/root/ops" "$tmp/root/logs"
-  printf '# registry\nFactory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
+  printf '# registry\nFactory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
   export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
   printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=legacy\n' > "$tmp/root/ops/dispatch.env"
   mkdir -p "$tmp/root/scripts"; cp "$here/scripts/identity.sh" "$here/scripts/verify-actors.sh" "$tmp/root/scripts/"
@@ -256,7 +256,7 @@ test_edited_changes_turned_approve_holds() { reset
 test_unedited_approve_passes() { reset; gate; t [ "$code" -eq 0 ]; }
 test_edit_field_missing_holds() { reset; set_pr 'del(.reviews[0].includesCreatedEdit)'; gate; hold sentinel; }
 # gh has no per-subfield selection: "--json reviews" returns includesCreatedEdit on every review (gh 2.103).
-test_requests_reviews() { reset; gate; t grep -q '^pr view 7 --repo saltylvn/factory --json .*reviews' "$GH_LOG"; }
+test_requests_reviews() { reset; gate; t grep -q '^pr view 7 --repo saltylvn/the-factory --json .*reviews' "$GH_LOG"; }
 # Inputs the gate must not trust.
 test_unknown_pr_state() { reset; set_pr '.state = "WEIRD"'; gate; hold ci; }
 test_bad_base_branch() { reset; set_pr '.baseRefName = "main;rm -rf"'; gate; hold ci; }
@@ -351,7 +351,7 @@ test_ops238_replace_ref_holds() { reset; remote_off; commit_env "$OFF"; printf '
 test_ops238_remote_on_local_off_merges() { reset; commit_env "$OFF"; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_ops238_reads_main_on_github() { reset; GH_HOST=evil.example GH_REPO=evil/repo gate; t [ "$code" -eq 0 ]
-  t grep -qxF 'api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
+  t grep -qxF 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
 # Fail closed: unreachable, missing, not a file, not JSON, no content, or content that does not match its sha or size.
 test_ops238_remote_unreachable_holds() { reset; REMOTE_MODE=fail gate; hold settings-unreadable; t grep -q '^DETAIL=.*remote' <<<"$out"; }
 test_ops238_remote_missing_holds() { reset; rm -f "$REMOTE_ENV"; gate_base; hold settings-unreadable; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Merge gate (OPS-88): in Express, a PR merges only when this script proves all 5 checks pass. No agent judges it.
+# Merge gate (OPS-88): in Express, a PR merges only when this script proves every check below passes (the five numbered ones, plus identity and attest). No agent judges it.
 # Usage:
 #   merge-gate.sh <owner/repo> <pr>   stdin: {"doc": "<Factory settings doc markdown>", "ticket": {"id": "OPS-N", "labels": [...]}}
 #   merge-gate.sh watch               the post-merge watch: main CI of every auto-merge not yet seen green or red
@@ -10,7 +10,7 @@
 #               (commit.oid == headRefOid) is APPROVE, so a newer push voids it; no author's latest native review
 #               is CHANGES_REQUESTED
 #   3 labels    ticket has agent-ok and not human; the PR has no customer-facing label; the PR body closes the ticket
-#   (0) OPS-238: ops/dispatch.env is read by settings-main.sh from the remote default branch (saltylvn/factory main
+#   (0) OPS-238: ops/dispatch.env is read by settings-main.sh from the remote default branch (saltylvn/the-factory main
 #               on GitHub, fixed in the helper), never the local HEAD or the working copy: no local commit, branch,
 #               detached HEAD, amend or replace ref can switch the gate on. OPS-192 tamper alarm: a working copy that
 #               differs from the local HEAD holds REASON=settings-dirty before check 1. No git checkout or commit, an

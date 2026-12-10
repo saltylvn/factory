@@ -739,8 +739,8 @@ test_scrubbed_env_rules_allow_ordinary_commands() {
       x_allowed "$r" "$c" "$wt"
     done
   done
-  x_allowed breacher 'bash ~/Builder/skills/breach/scripts/breach-pr.sh saltylvn/factory --base main --head b --title "T (OPS-1)" --body-file /tmp/b.md' "$wt"
-  x_allowed breacher 'bash ~/Builder/skills/breach/scripts/breach-push.sh "/w" "saltylvn/factory"' "$wt"
+  x_allowed breacher 'bash ~/Builder/skills/breach/scripts/breach-pr.sh saltylvn/the-factory --base main --head b --title "T (OPS-1)" --body-file /tmp/b.md' "$wt"
+  x_allowed breacher 'bash ~/Builder/skills/breach/scripts/breach-push.sh "/w" "saltylvn/the-factory"' "$wt"
   x_allowed breacher "$(printf 'git commit -m "$(cat <<EOF\nfix: x (OPS-254)\nEOF\n)"')" "$wt"
 }
 # OPS-239: role rules look at the command, not at the data in a quoted heredoc body (a review may say "git commit" or "gh api").
