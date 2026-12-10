@@ -111,7 +111,7 @@ def shape:
                (.result | one_of("checks[\($i)].result"; ["pass","fail","skip"]))
           end
       end),
-    (.holdReason | nullable(select(type != "string" or (test("\\A(confidence:(risk|performance|security|correctness|reversibility)=[1-2]|ci|sentinel|labels|settings|settings-dirty|settings-unreadable|settings-changed-unaudited|risk|merge|state|input|kill-switch|approval:edited|identity)\\z") | not))
+    (.holdReason | nullable(select(type != "string" or (test("\\A(confidence:(risk|performance|security|correctness|reversibility)=[1-2]|ci|sentinel|labels|settings|settings-dirty|settings-unreadable|settings-changed-unaudited|risk|merge|state|input|kill-switch|approval:edited|identity(:[a-z][a-z-]*)?|attest:missing)\\z") | not))
       | "holdReason must be one of the fixed reasons (playbook/patterns/decision-record.md)")),
     (.evidence | if type != "object" then "evidence must be an object"
       else keys_only("evidence."; ["ticketUrl","prUrl","reviewUrl","ciRunUrl","approvalUrl"]; ["ticketUrl","prUrl","reviewUrl","ciRunUrl","approvalUrl"]),
