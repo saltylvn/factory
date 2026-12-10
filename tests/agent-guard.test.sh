@@ -656,19 +656,27 @@ test_factory_test_overrides_blocked() {
 }
 # OPS-254: the scrubbed token-script environment (GH_*, tokens, proxies, CA bundles, XDG_*, HOME) and the shell start-up
 # variables (BASH_ENV, ENV, SHELLOPTS, BASHOPTS) cannot be set by any role, in any form; exported functions are denied.
+# scrub_forms <role> <NAME>: every way the guard knows of to set, export, declare or unset NAME must be blocked.
+scrub_forms() { local r="$1" v="$2"
+  x_blocked "$r" "$v=/tmp/x bash x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; x_blocked "$r" "env $v=1 bash x.sh" "$wt"
+  x_blocked "$r" "declare -x $v=1" "$wt"; x_blocked "$r" "sh -c '$v=1 bash x.sh'" "$wt"; x_blocked "$r" "bash -c \"export $v=/x; ls\"" "$wt"
+  x_blocked "$r" "eval \"$v=1\"" "$wt"; x_blocked "$r" "ls; $v+=x cmd" "$wt"; x_blocked "$r" "readonly $v=1" "$wt"
+  x_blocked "$r" "typeset -x $v=1" "$wt"; x_blocked "$r" "printf -v $v %s x" "$wt"; x_blocked "$r" "read -r $v" "$wt"
+  x_blocked "$r" "unset $v" "$wt"; x_blocked "$r" "echo \${$v:=/tmp/x}" "$wt"; x_blocked "$r" "echo \${$v=/tmp/x}" "$wt"
+  x_blocked "$r" "(( $v=1 ))" "$wt"; x_blocked "$r" "for $v in a; do :; done" "$wt"
+}
 test_scrubbed_env_blocked_every_role() {
   local v r
+  local names="GH_TOKEN GH_HOST GH_CONFIG_DIR GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY \
+    all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME OPENSSL_CONF \
+    XDG_CONFIG_HOME XDG_DATA_HOME HOME BASH_ENV ENV SHELLOPTS BASHOPTS"
+  # The rules share one name list and no rule looks at the role, so the matrix is split (SLTY-270: this file is the CI floor):
+  # every name in every form for one role; every role in every form for five representative names; every role and name in
+  # the two plain forms.
+  for v in $names; do scrub_forms breacher "$v"; done
   for r in sentinel $NS; do
-    for v in GH_TOKEN GH_HOST GH_CONFIG_DIR GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY \
-             all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME OPENSSL_CONF \
-             XDG_CONFIG_HOME XDG_DATA_HOME HOME BASH_ENV ENV SHELLOPTS BASHOPTS; do
-      x_blocked "$r" "$v=/tmp/x bash x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; x_blocked "$r" "env $v=1 bash x.sh" "$wt"
-      x_blocked "$r" "declare -x $v=1" "$wt"; x_blocked "$r" "sh -c '$v=1 bash x.sh'" "$wt"; x_blocked "$r" "bash -c \"export $v=/x; ls\"" "$wt"
-      x_blocked "$r" "eval \"$v=1\"" "$wt"; x_blocked "$r" "ls; $v+=x cmd" "$wt"; x_blocked "$r" "readonly $v=1" "$wt"
-      x_blocked "$r" "typeset -x $v=1" "$wt"; x_blocked "$r" "printf -v $v %s x" "$wt"; x_blocked "$r" "read -r $v" "$wt"
-      x_blocked "$r" "unset $v" "$wt"; x_blocked "$r" "echo \${$v:=/tmp/x}" "$wt"; x_blocked "$r" "echo \${$v=/tmp/x}" "$wt"
-      x_blocked "$r" "(( $v=1 ))" "$wt"; x_blocked "$r" "for $v in a; do :; done" "$wt"
-    done
+    for v in GH_TOKEN HOME BASH_ENV HTTPS_PROXY XDG_CONFIG_HOME; do scrub_forms "$r" "$v"; done
+    for v in $names; do x_blocked "$r" "$v=/tmp/x bash x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; done
     x_blocked "$r" "GH_'TOKEN'=x bash y.sh" "$wt"; x_blocked "$r" "HO\\ME=/tmp/x bash y.sh" "$wt"; x_blocked "$r" "GH_FOO[0]=x bash y.sh" "$wt"
     x_blocked "$r" "$(printf "bash <<'X'\nHOME=/tmp/x bash ship.sh\nX")" "$wt"
   done
