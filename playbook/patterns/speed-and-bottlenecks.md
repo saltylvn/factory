@@ -39,7 +39,7 @@ Commander order: stop the local Breacher builder fleet and build Factory v1 dire
 
 - **Builders paused, Sentinel kept.** A local fleet of builders plus their `check.sh` runs put the load average at 29 on 8 cores (25 guard tests at once). One session builds, so there is nothing to oversubscribe; Sentinel stays as one read-only reviewer per PR because the merge rule needs a verdict on the exact head.
 - **CI is the full check.** Locally run only the tests for the changed files; CI runs everything. Trade-off: lint-only failures (shellcheck is not installed on the Mac) show up in CI as one-line follow-up commits. Cheaper than a 12-minute local suite.
-- **Slots and a parallel runner (SLTY-270, in review as #105; not on main yet).** `scripts/with-check-slot.sh` caps concurrent `check.sh` runs machine-wide (`CHECK_SLOTS`, default 3) and `scripts/run-script-tests.sh` runs the test files with a bounded pool. The slowest single test file (`agent-guard.test.sh`, over 10 minutes under load) is the floor on suite time; splitting that file is the next lever.
+- **Slots and a parallel runner (SLTY-270, merged as #105 on 2026-12-10).** `scripts/with-check-slot.sh` caps concurrent `check.sh` runs machine-wide (`CHECK_SLOTS`, default 3) and `scripts/run-script-tests.sh` runs the test files with a bounded pool. The slowest single test file (`agent-guard.test.sh`, over 10 minutes under load) is the floor on suite time; splitting that file is the next lever.
 - **Prototype, measure, keep or revert.** Each setup improvement is a ticket with a before and after number in its PR body.
 
 ## Keep it simple: declutter

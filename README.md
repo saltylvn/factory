@@ -34,13 +34,13 @@ flowchart LR
   GD["agent-guard.sh<br/>hook on every tool call"]
 
   subgraph GATES["Gates: policy as code"]
-    MG{{"merge-gate.sh<br/>CI · review · labels · settings · risk"}}
-    VA{{"verify-actors.sh · factory-attest<br/>(in progress)"}}
+    MG{{"merge-gate.sh<br/>CI · review · labels · settings · risk · attest"}}
+    VA{{"verify-actors.sh · factory-attest<br/>(built, report-only until cutover)"}}
   end
 
   subgraph IDS["Identities"]
-    GA["GitHub Apps<br/>builder live · sentinel, merger planned"]
-    LA["Linear app per role<br/>(planned, OPS-180)"]
+    GA["GitHub Apps<br/>builder live · sentinel, merger wired, off until cutover"]
+    LA["Linear app per role<br/>(parked: tracker moves to GitHub)"]
   end
 
   OBS["Audit trail<br/>run log · decision records · War Room"]
@@ -57,8 +57,8 @@ flowchart LR
   GD -.->|guards| BR
   GD -.->|guards| SE
   GA -.->|"builder token (live)"| BR
-  GA -.->|"sentinel token (planned, OPS-179)"| SE
-  LA -.->|"own Linear identity (planned, OPS-180)"| SE
+  GA -.->|"sentinel token (planned)"| SE
+  LA -.->|"own Linear identity (parked)"| SE
   BR -->|PR + test evidence| GH
   SE -->|signed verdict| GH
   GH --> MG
@@ -92,9 +92,9 @@ flowchart LR
 | Worktree per ticket | Parallel builds never collide; `main` is never touched | live |
 | Agent guard (PreToolUse hook) | Enforcement at the tool boundary, not in prompts; least privilege per role; fails closed | live; env-tampering rules in progress (OPS-254) |
 | Maker-checker review (≤ 3 rounds) | An independent check of every PR against its acceptance criteria; the loop is bounded | live |
-| Gates as policy as code | Approve and merge are decided by scripts with tests; risky paths never auto-merge | live; merge gate off until identities land |
-| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder App live; others planned (OPS-179, OPS-180) |
-| Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | in progress (OPS-182, OPS-183) |
+| Gates as policy as code | Approve and merge are decided by scripts with tests; risky paths never auto-merge | live; merge gate off until OPS-165, then on at the cutover for low-risk paths |
+| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder App live; Sentinel and Merger ids wired into the gate, off until the cutover (OPS-179); Linear identity per agent parked (OPS-180): the work queue moves from Linear to GitHub after v1 |
+| Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | built (OPS-182, OPS-183); enforcing only after the cutover |
 | Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
 | Audit trail | Human-on-the-loop needs every action and its reason visible | live |
 | Context engineering | Builders start at the test, not the search (baseline: 13 tool calls, 83 s before the first edit) | planned (SLTY-269) |
@@ -194,7 +194,7 @@ Every piece of work runs the **software development life cycle (SDLC)**, one tic
 | 2 | **Approve** | Approval (sign-off) | Commander (me); in Express, `auto-approve.sh` for low-risk tickets | Human approval: ticket moves Backlog → Todo |
 | 3 | **Build** | Implementation | Breacher (+ Team Alpha, Team Bravo) | Branch, tests first, PR with evidence |
 | 4 | **Review** | Testing · Code review | Sentinel (+ Team Alpha, Team Bravo); Breacher fixes | CI green + signed verdict, at most 3 rounds |
-| 5 | **Merge** | Release (deploy) | Commander (me); in Express, the merge gate script | I merge, or the gate merges a low-risk PR (all 5 checks); Vercel deploys from `main` |
+| 5 | **Merge** | Release (deploy) | Commander (me); in Express, the merge gate script | I merge, or the gate merges a low-risk PR (every gate check passes); Vercel deploys from `main` |
 | 6 | **Done** | Maintenance · Monitoring | Overwatch | Ticket closed, status report, next ticket dispatched |
 
 Overwatch dispatches on a schedule (every 20 minutes configured, not yet measured) and watches all stages. No stage is skipped: no build without an approved ticket, no merge without green CI and a Sentinel approval. Lessons from each loop go to `playbook/lessons.md` ([decision](playbook/decisions/2026-12-07-sdlc-core-method.md)).
