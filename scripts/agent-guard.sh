@@ -291,19 +291,39 @@ done
 # OPS-254 (every role): the token scripts scrub these names (GH_*, tokens, proxies, CA bundles, XDG_*, HOME) unless
 # FACTORY_TESTING=1; none may be set, exported, read into, unset or defaulted (${X:=}), in any form, and the shell start-up
 # variables stay out too. Also no exported function (export -f, declare -fx, BASH_FUNC_*), allexport (set -a exports
-# functions), namerefs, or a name/script the guard cannot read ($ or backtick in a name, eval, sh -c "$..."), and no
-# $'..' / $".." quoting in a Sentinel command (the other roles are blocked from it below). Text match only: a script
-# file the agent writes and runs is the token scripts' own job (caller check, OPS-100/236/244).
+# functions), namerefs, or a name/script the guard cannot read: $ or backtick in a name, eval, sh -c "$...", a brace
+# expansion in an assignment word (BASH_{ENV,X}=), a command line fed to a shell (| bash, bash <(...), xargs ... bash),
+# and an unquoted $'..' (ANSI-C quoting spells any name in escapes). Text match only: a script file the agent writes
+# and runs is the token scripts' own job (caller check, OPS-100/236/244). Run on rcmd, so a Sentinel review's quoted
+# heredoc body may discuss these names. Bash's own regex (no fork): this block runs on every guarded call, and 24
+# grep processes made each guard call 60% slower (CI hit its 10-minute job limit).
 SCR='(GH_[A-Za-z0-9_]*|GITHUB_[A-Za-z0-9_]*TOKEN|(HTTPS?|ALL|NO|FTP|SOCKS)_PROXY|(https?|all|no|ftp|socks)_proxy|SSL_[A-Za-z0-9_]*|CURL_CA_BUNDLE|CURL_HOME|REQUESTS_CA_BUNDLE|OPENSSL_[A-Za-z0-9_]*|SSLKEYLOGFILE|XDG_[A-Z_]*|HOME|ENV|BASH_ENV|SHELLOPTS|BASHOPTS)'
-VERBS='export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopts|printf|let|for|select'
-for r in "(^|[^[:alnum:]_\$])${SCR}(\\[[^]]*\\])?[+:]?=" "\\\$\\{${SCR}(\\[[^]]*\\])?:?=" "${B}(${VERBS})${S}+([^;&|]*${S})?${SCR}([^[:alnum:]_]|\$)" \
-         "${B}(export|declare|typeset|readonly|unset|local)${S}+([^;&|]*${S})?[^[:space:]=;&|]*[\$\`]" \
-         "${B}env${S}+(-[^[:space:]]+${S}+)*[^[:space:]=;&|]*[\$\`]" "${B}eval${S}[^;&|]*[\$\`]" "${B}(ba|z|da|k)?sh${S}+-[[:alnum:]]*c${S}+[\$\`]" \
-         "BASH_FUNC_" "${B}export${S}+([^;&|]*${S})?-[[:alnum:]]*f" "${B}(declare|typeset)${S}+([^;&|]*${S})?-[[:alnum:]]*f" \
-         "${B}(declare|typeset|local)${S}+([^;&|]*${S})?-[[:alnum:]]*n" "${B}set${S}+([^;&|]*${S})?(-[[:alnum:]]*a|-o${S}+allexport)"; do
-  if grep -Eq -- "$r" <<<"$cmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a scrubbed or start-up variable, exports a function, or names one the guard cannot read: $(head -c 80 <<<"$cmd")"; fi
+VERBS='export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopts|let|for|select'
+SHELLS='(ba|z|da|k)?sh'
+x254="${rcmd//$'\n'/;}"        # a newline separates commands like ';' (bash's =~ has no line anchors)
+n254="${x254//[\"\'\\]/}"      # quotes and backslashes removed: BASH_E''NV
+rules254=(
+  "(^|[^[:alnum:]_\$])${SCR}(\\[[^]]*\\])?[+:]?="                                   # NAME=, NAME+=, NAME[i]=
+  "\\\$\\{${SCR}(\\[[^]]*\\])?:?="                                                   # ${NAME:=default}
+  "${B}(${VERBS})${S}+([^;&|]*${S})?${SCR}([^[:alnum:]_]|\$)"                         # export|unset|read|for ... NAME
+  "${B}printf${S}+([^;&|]*${S})?-v${S}*${SCR}([^[:alnum:]_]|\$)"                      # printf -v NAME
+  "${B}(export|declare|typeset|readonly|unset|local)${S}+([^;&|]*${S})?[^[:space:]=;&|]*[\$\`]"   # a name from $ or backtick
+  "${B}env${S}+(-[^[:space:]]+${S}+)*[^[:space:]=;&|]*[\$\`]"
+  "${B}eval${S}[^;&|]*[\$\`]" "${B}${SHELLS}${S}+-[[:alnum:]]*c${S}+[\$\`]"
+  "(^|[[:space:];&|(])[A-Za-z0-9_]*\\{[^}[:space:]]*\\}[A-Za-z0-9_]*[+]?="            # brace expansion in an assignment word
+  "\\|${S}*(env${S}+)?(/[^[:space:]|;&]*/)?${SHELLS}(${S}+-[A-Za-z-]+)*${S}*(\$|[;&|)<>])"   # ... | bash  (a script from the pipe)
+  "${B}${SHELLS}${S}+(-[A-Za-z-]+${S}+)*<\\(" "${B}(source|\\.)${S}+<\\("            # bash <(...), source <(...)
+  "${B}xargs${S}+([^;&|]*${S})?(export|declare|typeset|readonly|local|env|eval|set|${SHELLS})([^[:alnum:]_]|\$)"
+  "BASH_FUNC_" "${B}export${S}+([^;&|]*${S})?-[[:alnum:]]*f" "${B}(declare|typeset)${S}+([^;&|]*${S})?-[[:alnum:]]*f"
+  "${B}(declare|typeset|local)${S}+([^;&|]*${S})?-[[:alnum:]]*n" "${B}set${S}+([^;&|]*${S})?(-[[:alnum:]]*a|-o${S}+allexport)"
+)
+for r in "${rules254[@]}"; do
+  if [[ "$x254" =~ $r || "$n254" =~ $r ]]; then block "sets a scrubbed or start-up variable, exports a function, or names one the guard cannot read: $(head -c 80 <<<"$cmd")"; fi
 done
-if grep -q "\\\$['\"]" <<<"$code"; then block "\$'...' or \$\"...\" quoting: $(head -c 80 <<<"$cmd")"; fi
+if [[ "$code" == *\$\'* ]]; then   # $'..' is ANSI-C quoting only outside single quotes: drop the quoted segments, then look for $ still touching one
+  q254="$(sed -E "s/'[^']*'/Q/g" <<<"${code//$'\n'/;}")"
+  [[ "$q254" != *'$Q'* ]] || block "\$'...' quoting: $(head -c 80 <<<"$cmd")"
+fi
 
 # ---- OPS-165 ----
 ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"   # quotes and backslashes removed: g''h, update''PullRequestReview

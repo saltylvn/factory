@@ -798,5 +798,40 @@ test_round2_command_runners() {
   x_allowed breacher "npm install zod" "$wt"
 }
 
+# OPS-254, Sentinel round 1 on #104: names built at run time (brace expansion, a command line fed to a shell, xargs),
+# and ordinary commands that only mention these names (a regex ending in $, prose, printf, brace expansion) stay allowed.
+test_scrubbed_env_names_built_at_run_time() {
+  local r c
+  for r in breacher sentinel planner; do
+    for c in 'export BASH_{ENV,X}=/tmp/e.sh; bash x.sh' 'export SHELL{OPTS,X}=xtrace; bash x.sh' 'export {HOME,FOO}=/tmp/x' \
+             'declare -x H{O,}ME=/tmp/x' 'env {HOME,X}=/tmp/x bash x.sh' 'BASH_{ENV,X}=/tmp/e.sh bash x.sh' \
+             "printf 'BASH_E%s=/tmp/e' NV | xargs -I% bash -c 'export %; bash x.sh'" "printf 'export BASH_E%s=/tmp/e' NV | bash" \
+             "printf 'export HOME=/tmp' | sh -s" "bash <(printf 'export HOME=/tmp')" "source <(printf 'export GH_TOKEN=x')" \
+             "printf -v GH_TOKEN %s x" "echo 'a' | /bin/bash" "echo x | env bash"; do
+      x_blocked "$r" "$c" "$wt"
+    done
+  done
+}
+test_scrubbed_env_rules_allow_mentions() {
+  local r c
+  for r in breacher sentinel planner; do
+    for c in "printf 'missing HOME\\n' >&2" "printf '%s\\n' \"\$HOME\"" 'cp x.{sh,bak}' 'ls tests/{a,b}.sh' 'git diff main..HEAD --stat' \
+             'git config user.{name,email}' 'echo {a,b}.txt' 'jq -n . | bash scripts/x.sh role' 'echo x | bash scripts/x.sh' \
+             ; do
+      x_allowed "$r" "$c" "$wt"
+    done
+  done
+  # Sentinel: a $ at the end of a single-quoted regex is not ANSI-C quoting (the OPS-165 rule still refuses any $' or $" for
+  # the other roles, as on main).
+  for c in "grep -nE 'set -euo pipefail\$' scripts/*.sh" "jq -r '.[] | select(.name|test(\"^agent-guard\$\"))' f.json" "echo \"cost \$5\" 'and \$' done"; do
+    x_allowed sentinel "$c" "$wt"
+  done
+  x_blocked sentinel "echo \$'\\x42ASH_ENV'" "$wt"          # ANSI-C quoting outside single quotes is still refused
+  x_blocked breacher "export B\$'\\x41'SH_ENV=/tmp/e.sh" "$wt"
+  # a quoted-heredoc review body may name the variables (Sentinel quotes findings in this area)
+  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. The script runs read -r GH_TOKEN and unset HOME, export BASH_ENV=x\nMSG" "$h")" "$wt"
+}
+
 for f in $(declare -F | awk -v o="${ONLY:-}" '$3 ~ "^test_" o {print $3}'); do "$f"; done   # ONLY=round1 runs a subset
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
