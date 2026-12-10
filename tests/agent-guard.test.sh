@@ -262,6 +262,73 @@ test_path_qualified_git_gh_blocked() {
   allowed overwatch "/usr/bin/git log --oneline -5"; allowed breacher "ls docs/git"; allowed breacher "cat notes/gh.md"
   allowed breacher "/usr/bin/env bash x.sh"
 }
+# Issue #122: a quoted, spliced or escaped command word is the same command. The role rules read the text as written and
+# with quotes and backslashes removed.
+test_quoted_command_words_blocked() {
+  blocked breacher '"git" push origin HEAD'; blocked breacher "g''it push"; blocked breacher 'g\it push'; blocked breacher "'git' 'push'"
+  blocked breacher 'gi"t" pu"sh" -f'; blocked breacher '"gh" pr merge 8 --squash'; blocked breacher "gh p''r create --fill"
+  blocked breacher 'cd w && "git" reset --hard HEAD~1'; blocked breacher '"printenv"'; blocked breacher "g''h auth token"
+  blocked sentinel '"gh" pr merge 8'; blocked sentinel "g''h api -X PUT repos/a/b/pulls/8/merge"; blocked sentinel '"git" commit -m x'
+  blocked sentinel 'gh pr "review" 8 -a'; blocked sentinel 'g\h pr edit 8 --title x'; blocked sentinel-team '"gh" pr comment 8 --body x'
+  blocked recon '"git" commit -m x'; blocked recon "c''url https://example.com"; blocked overwatch "g''h pr merge 8"; blocked planner '"git" push'
+  # quoting an argument is ordinary and stays allowed
+  allowed breacher 'git commit -m "fix: x"'; allowed breacher "git log --format='%h %s' -5"; allowed breacher 'git status --short "src dir"'
+  allowed sentinel 'gh pr view 8 --json "title,body"'; allowed overwatch "gh pr list --search 'is:open'"; allowed recon "grep -rn 'zod' ~/Builder/toolbox"
+}
+# Issue #122: the logs rule missed a logs/ path that is the FIRST word after the tool (rm logs/x): the one space was used up
+# before the path. The audit trail in logs/ could be deleted or overwritten by any role.
+test_logs_first_operand_blocked_every_role() {
+  for r in breacher sentinel sentinel-team recon overwatch planner; do
+    blocked "$r" "rm logs/dispatch.log"; blocked "$r" "tee logs/x"; blocked "$r" "mv logs/a /tmp/a"; blocked "$r" "cp logs/dispatch.log /tmp/x"
+    blocked "$r" "truncate logs/dispatch.log"; blocked "$r" "echo hi | tee logs/x"; blocked "$r" "ls; rm logs/x; ls"
+    blocked "$r" "rm \"logs/dispatch.log\""; blocked "$r" "cd ~/Builder && rm logs/decisions.log"
+  done
+    # a quoted or spliced tool name is the same tool (the logs and key rules read the quote-stripped text too)
+    blocked "$r" '"rm" logs/dispatch.log'; blocked "$r" "r''m -f logs/x"; blocked "$r" "'tee' logs/x"; blocked "$r" 'cat ~/.config/fac"tory"/app-sentinel.pem'
+  allowed breacher "cat logs/dispatch.log"; allowed overwatch "tail -20 logs/dispatch.log"; allowed breacher "rm -f /tmp/catalogs.txt"
+  allowed breacher "cp src/a.ts src/b.ts"; allowed breacher "rm dialogs/x.txt"
+}
+# Issue #122: a path in front of any tool a role rule names is the same tool (git and gh were fixed with SLTY-179).
+test_path_qualified_tools_blocked() {
+  blocked breacher "/usr/bin/printenv GH_TOKEN"; blocked breacher "/usr/bin/printenv"; blocked breacher "/usr/bin/env"
+  blocked breacher "/usr/bin/env | grep TOKEN"; blocked breacher "/usr/bin/security find-generic-password -s x -w"
+  blocked recon "/usr/bin/curl https://example.com"; blocked recon "/opt/homebrew/bin/wget x"; blocked recon "/opt/homebrew/bin/npm install x"
+  blocked recon "/opt/homebrew/bin/npx cowsay"; blocked overwatch "/opt/homebrew/bin/brew install x"; blocked planner "/usr/bin/pip3 install x"
+  blocked overwatch "./node_modules/.bin/npx x"; blocked planner "/usr/bin/curl -s https://example.com"
+  for r in breacher sentinel recon overwatch; do
+    blocked "$r" "/bin/rm logs/dispatch.log"; blocked "$r" "/bin/cp x logs/y"; blocked "$r" "/usr/bin/tee logs/x"; blocked "$r" "/bin/mv logs/a /tmp/a"
+  done
+  allowed breacher "/usr/bin/env bash x.sh"; allowed breacher "/bin/cat logs/dispatch.log"; allowed breacher "/bin/rm -f /tmp/scratch.txt"
+  allowed recon "/usr/bin/grep -rn zod README.md"; allowed overwatch "/bin/ls logs"
+}
+# A long command must not fail open. Under pipefail, a writer killed by SIGPIPE (grep -q leaves at its first match)
+# makes a piped rule check read as "no match": the rules read here-strings, never a pipe. Seen on a draft of #122:
+# `git push` followed by 70 KB of lines was allowed.
+test_long_command_still_blocked() {
+  local pad; pad="$(printf ': filler line\n%.0s' {1..5000})"   # 5000 short lines (70 KB): more than a pipe holds
+  blocked breacher "$(printf 'git push origin HEAD\n%s' "$pad")"; blocked sentinel "$(printf 'gh pr merge 8\n%s' "$pad")"
+  blocked recon "$(printf 'rm logs/dispatch.log\n%s' "$pad")"; blocked planner "$(printf 'echo x > logs/a\n%s' "$pad")"
+  blocked overwatch "$(printf 'cat ~/.config/factory/app-sentinel.pem\n%s' "$pad")"; blocked breacher "$(printf '"git" push\n%s' "$pad")"
+  # and no line of the guard pipes into grep -q (comments aside)
+  t bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -nE "(^|[^|])\|[[:space:]]*grep[[:space:]]+-[A-Za-z]*q"' _ "$g"
+}
+# Issue #122: git's dashed programs (git-push in git's exec path) are git subcommands under another name.
+test_git_dashed_programs_blocked() {
+  blocked breacher 'git-push origin HEAD'; blocked breacher '"$(git --exec-path)"/git-push origin HEAD'
+  blocked breacher '/opt/homebrew/opt/git/libexec/git-core/git-push origin HEAD'; blocked breacher 'cd w && git-clean -fd'
+  blocked sentinel '"$(git --exec-path)"/git-commit -m x'; blocked sentinel 'git-merge main'; blocked sentinel '/usr/libexec/git-core/git-rebase main'
+  blocked recon 'git-commit -m x'; blocked overwatch 'git-tag v1'; blocked planner '$(git --exec-path)/git-push'
+  # a longer name is another program, and a file named like one is a file
+  allowed sentinel 'git merge-base main HEAD'; allowed breacher 'cat docs/git-push.md'; allowed sentinel 'ls /usr/libexec/git-core/git-merge-base'
+}
+# Issue #122: env with a path prints the environment in more shapes than a bare call (-u NAME, NAME=value, a redirect).
+test_path_qualified_env_shapes() {
+  blocked breacher "/usr/bin/env -u FOO"; blocked breacher "/usr/bin/env A=1"; blocked breacher "/usr/bin/env > /tmp/x"
+  blocked breacher "/bin/env"; blocked breacher "/opt/homebrew/opt/coreutils/libexec/gnubin/env -0"; blocked breacher "/usr/bin/env;ls"
+  blocked breacher "/usr/bin/env bash -c printenv"; blocked breacher "/usr/bin/env sh -c env"
+  allowed breacher "/usr/bin/env bash x.sh"; allowed breacher "/usr/bin/env python3 tools/x.py --flag"
+  allowed breacher "ls src/env"; allowed breacher "cat src/env/server.ts"; allowed breacher "ls src/env | head"
+}
 # SLTY-179: raw `gh pr review` is blocked for every role, Sentinel included: it would post as the Commander's login,
 # which the strict gate does not count. Reading reviews stays allowed.
 test_sentinel_raw_pr_review_blocked() {
@@ -273,7 +340,7 @@ test_sentinel_raw_pr_review_blocked() {
   allowed sentinel "gh pr view 8 --repo a/b --json reviews,headRefOid"; allowed sentinel "gh pr checks 8 --repo a/b"
 }
 # SLTY-179: no other role may name the review script: by name, quote-spliced, in any letter case, or with a glob, brace or
-# variable inside its folder. A text match with known limits (issue #122: a glob in the folder names themselves still spells it).
+# variable inside its folder. A text match with known limits (issue #124: a glob in the folder names themselves still spells it).
 test_sentinel_review_script_other_roles_blocked() {
   for r in $NS; do
     blocked "$r" "$RV a/b 8 $RSHA"; blocked "$r" "$RV a/b 8 $RSHA < /tmp/body.md"
