@@ -136,12 +136,14 @@ test_term_stops_grandchildren() {
   t [ "$(nslots)" -eq 0 ]
   t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
 }
-# Ctrl-C (SIGINT) stops it too. A background job of a non-interactive shell ignores SIGINT, so job control is on for this one.
+# Ctrl-C (SIGINT) stops it too. A signal ignored when a shell starts stays ignored for it and everything it launches, and
+# scripts/check.sh runs the tests as background jobs (which ignore SIGINT), so job control alone is not enough (#111).
+# perl resets SIGINT to the default before it execs the script under test; the script is bash, so the pid stays the same.
 test_int_stops_command_and_releases_slot() {
   rm -rf "$sd"
   local dur="27.$$" p
   set -m
-  CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep "$dur" & p=$!; pids="$pids $p"
+  CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' bash "$slot" sleep "$dur" & p=$!; pids="$pids $p"
   set +m
   t wait_for test -d "$sd/1"
   local s0=$SECONDS
