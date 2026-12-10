@@ -9,6 +9,7 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 rc() { set +e; jq -cn --arg c "$2" '{tool_name:"Bash", tool_input:{command:$c}}' | bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
 blocked() { t [ "$(rc "$1" "$2")" -eq 2 ]; }
 # SLTY-179: Sentinel posts a verdict only through this script (the Sentinel App's token), on the commit it reviewed.
+TL='~'   # a literal tilde for a command that starts with one (ShellCheck SC2088 flags "~/..." in quotes)
 RV="bash ~/Builder/skills/sentinel/scripts/review.sh"; RSHA=0123456789abcdef0123456789abcdef01234567
 allowed() { t [ "$(rc "$1" "$2")" -eq 0 ]; }
 
@@ -248,11 +249,11 @@ test_sentinel_review_path_allowed() {
 # A path in front of git or gh (/usr/bin/git, ./gh, ~/bin/gh) is still git or gh: the role rules apply (found building SLTY-179).
 test_path_qualified_git_gh_blocked() {
   blocked breacher "/usr/bin/git push origin HEAD"; blocked breacher "/opt/homebrew/bin/gh pr merge 8 --squash"
-  blocked breacher "/opt/homebrew/bin/gh pr create --fill"; blocked breacher "./gh pr close 3"; blocked breacher "~/bin/git reset --hard HEAD~1"
+  blocked breacher "/opt/homebrew/bin/gh pr create --fill"; blocked breacher "./gh pr close 3"; blocked breacher "$TL/bin/git reset --hard HEAD~1"
   blocked breacher "cd w && /usr/bin/git -C . push -f"; blocked breacher "/opt/homebrew/bin/gh auth token"
   blocked sentinel "/usr/bin/git push"; blocked sentinel "/usr/bin/git commit -m x"; blocked sentinel "/opt/homebrew/bin/gh pr merge 8"
   blocked sentinel "/opt/homebrew/bin/gh api -X PUT repos/a/b/pulls/8/merge"; blocked sentinel "./gh pr merge 8"
-  blocked sentinel "/opt/homebrew/bin/gh pr review 8 -a"; blocked sentinel "~/bin/gh pr edit 8 --title x"
+  blocked sentinel "/opt/homebrew/bin/gh pr review 8 -a"; blocked sentinel "$TL/bin/gh pr edit 8 --title x"
   blocked sentinel-team "/usr/bin/git checkout main"; blocked sentinel-team "/opt/homebrew/bin/gh issue close 3"
   blocked recon "/usr/bin/git commit -m x"; blocked recon "/opt/homebrew/bin/gh pr list"
   blocked overwatch "/opt/homebrew/bin/gh pr merge 8"; blocked overwatch "/usr/bin/git tag v1"; blocked planner "/usr/bin/git push"

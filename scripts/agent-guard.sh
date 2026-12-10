@@ -283,8 +283,8 @@ if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
        && [ "${#nlt}" -eq 2 ] && [ $(( ${#q1} % 2 )) -eq 0 ] && [ $(( ${#q2} % 2 )) -eq 0 ] \
        && ! grep -q '[#\\;&|<>$`()]' <<<"$h1" \
        && { { grep -Eq "^${S}*gh${S}+pr${S}+(review|comment)${S}" <<<"$h1" && grep -Eq -- "${S}--body-file${S}+-(${S}|\$)" <<<"$h1"; } \
-            || { read -r w1 w2 w3 <<<"$h1"; rvw="Builder/skills/sentinel/scripts/review.sh"
-                 [[ "$w1" == bash && ( "$w2" == "~/$rvw" || "$w2" == "$HOME/$rvw" ) && "$w3" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[[:space:]]+[1-9][0-9]*[[:space:]]+[0-9a-f]+$ ]]; }; }; then rcmd="$l1"; fi
+            || { read -r w1 w2 w3 <<<"$h1"; rvw="Builder/skills/sentinel/scripts/review.sh"; tl='~'   # tl: a literal tilde, as the command spells it
+                 [[ "$w1" == bash && ( "$w2" == "$tl/$rvw" || "$w2" == "$HOME/$rvw" ) && "$w3" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[[:space:]]+[1-9][0-9]*[[:space:]]+[0-9a-f]+$ ]]; }; }; then rcmd="$l1"; fi
   fi
 fi
 for r in "${rules[@]}"; do
