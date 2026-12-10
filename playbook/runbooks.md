@@ -3,12 +3,12 @@
 Short, numbered, safe to follow at 2 a.m. Commands are read-only unless a step says otherwise. Never paste a key or token into a chat, a ticket or a log.
 
 ## R1. Rotate or replace a GitHub App key (every 90 days, or at once if one may be exposed). Target: under 15 minutes
-1. Pause the agents: `bash skills/kill-switch/scripts/kill-switch.sh` (see that skill for the on and off form), so no run is mid-token.
+1. Pause the agents: `bash skills/kill-switch/scripts/kill-switch.sh on "key rotation"`, so no run is mid-token.
 2. GitHub, Settings, Developer settings, the App (`factory-builder-agent`, `factory-sentinel-agent` or `factory-merger-agent`), Private keys: **Generate a private key**. The `.pem` downloads once.
 3. Move it over the old file in `~/.config/factory/` (builder: `agent-app.pem`; sentinel: `app-sentinel.pem`; merger: `app-merger.pem`) and keep mode 600: `chmod 600 ~/.config/factory/<file>`.
 4. Delete the old key on the App's page. The App id and installation id do not change, so `ops/identities.tsv` stays as it is.
 5. Prove it: run the role's real caller once (the drill's first PR for the builder; the strict-mode proof PR for the merger; a Sentinel review for the sentinel). A wrong key fails closed (exit 8) and posts nothing.
-6. Turn the kill switch off. Write one line in the decision log: which App, the date, who.
+6. Turn the kill switch off (`kill-switch.sh off`). Write one line in the decision log: which App, the date, who.
 If a key may be exposed: do steps 1, 2 and 4 first (revoke), then 3 and 5.
 
 ## R2. Revert a bad merge
