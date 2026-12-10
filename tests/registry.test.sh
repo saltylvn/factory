@@ -41,13 +41,13 @@ t [ "$(reg get sentinel model)" = "opus" ]
 t [ "$(bash "$id" get breacher role_id)" = "build" ]
 for r in build review plan research merge report; do t [ "$(code_of bash "$id" get "$r" github_app_id)" -eq 1 ]; done
 t [ "$(code_of bash "$id" get build linear_app_user_id)" -eq 1 ]
-t [ "$(reg get build github_app_id)" = "-" ]                       # registry get accepts both
-t [ "$(reg get breacher github_app_id)" = "-" ]
+t [ "$(reg get build github_app_id)" = "6107122" ]                  # registry get accepts both (build = breacher)
+t [ "$(reg get breacher github_app_id)" = "6107122" ]
 t [ "$(code_of reg resolve Planner 2026-02-30T00:00:00Z)" -eq 2 ]  # not a real date
 t [ "$(code_of reg resolve Planner 2026-13-01T00:00:00Z)" -eq 2 ]
 t [ "$(code_of reg resolve Planner 2026-12-09T24:00:00Z)" -eq 2 ]
 t [ "$(code_of reg resolve Planner 2028-02-29T00:00:00Z)" -eq 0 ]  # leap day is real
-t [ "$(reg get build github_app_id)" = "-" ]                       # ids stay placeholders
+t [ "$(reg get build github_app_id)" = "6107122" ]                  # the role id and the row key read the same row
 t [ "$(reg get review linear_app_user_id)" = "-" ]
 t [ "$(reg get commander kind)" = "human" ]
 t [ "$(reg get merge kind)" = "script" ]

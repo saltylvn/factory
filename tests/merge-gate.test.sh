@@ -428,8 +428,9 @@ test_strict_other_authors_reviews_are_not_claims() { reset; strict_on
   rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]'),$(rest_review 5 saltylvn | jq -c '.body = "looks fine"')]"; gate; t [ "$code" -eq 0 ]; }
 test_strict_pr_by_someone_else_holds() { reset; strict_on; rest_fix 5 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
 test_strict_pr_by_sentinel_holds() { reset; strict_on; rest_fix "$SID" "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
-test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
-test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
+# The shipped registry now holds the real App ids, so these tests blank the row they are about (SLTY-175).
+test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "sentinel=-,-,-,-" "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
+test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "breacher=-,-,-,-" "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
 # Fail closed (Sentinel on #106): strict mode needs the latest Sentinel verdict on the head, by the registry's
 # Sentinel user id, to be APPROVE; the registry and its readers must match main; id 0 is never an issued id.
 test_strict_empty_rest_review_list_holds() { reset; strict_on; rest_fix "$BID" '[]'; gate; hold identity:review; }
