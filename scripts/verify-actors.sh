@@ -79,8 +79,9 @@ actor_key() { # system id -> row key of the registry row that owns the id, or em
   local sys="$1" id="$2" k r=0
   [[ "$id" != "-" ]] || return 0
   if [[ "$sys" == github ]]; then
+    # A GitHub review or merge reports the actor's user id (a bot user id for an App). The App id column is a different
+    # number space and is never matched here: an outside user whose id equals an App id must not pass as that role.
     k="$(bash "$idsh" role-of github "$id" 2>/dev/null)" || r=$?
-    if [[ $r -eq 1 ]]; then r=0; k="$(bash "$idsh" role-of github-app "$id" 2>/dev/null)" || r=$?; fi
   else
     k="$(bash "$idsh" role-of linear "$id" 2>/dev/null)" || r=$?
   fi

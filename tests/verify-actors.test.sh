@@ -66,6 +66,12 @@ run legacy "$(doc github "$(gh merge "" "merge-bot[bot]" 141)")"; t has "IDENTIT
 run strict "$(doc github "$(gh merge "" "tyler" 5)")"; t has "IDENTITY=mismatch CLAIM=merge TICKET=OPS-9"; t [ "$rc" -eq 1 ]
 run legacy "$(doc github "$(gh merge "" "tyler" 5)")"; t has "IDENTITY=warn CLAIM=merge TICKET=OPS-9"; t [ "$rc" -eq 0 ]
 run strict "$(doc github "$(gh merge "" "merge-bot[bot]" 999)")"; t has "IDENTITY=mismatch CLAIM=merge TICKET=OPS-9"
+# Sentinel finding (round 1): an App id is not a user id. An outsider whose GitHub user id equals a role's App id
+# (222 = sentinel App, 142 = merger App in this fixture) must not pass as that role, even with the role's login.
+run strict "$(doc github "$(gh review "[Sentinel] Round 2/3 APPROVE" "outsider" 222)")"; t has "IDENTITY=mismatch CLAIM=sentinel-round TICKET=OPS-9"; t [ "$rc" -eq 1 ]
+run strict "$(doc github "$(gh review "[Sentinel] Round 2/3 APPROVE" "sentinel-bot" 222)")"; t has "IDENTITY=mismatch CLAIM=sentinel-round TICKET=OPS-9"
+run strict "$(doc github "$(gh merge "" "outsider" 142)")"; t has "IDENTITY=mismatch CLAIM=merge TICKET=OPS-9"; t [ "$rc" -eq 1 ]
+run legacy "$(doc github "$(gh merge "" "outsider" 142)")"; t has "IDENTITY=warn CLAIM=merge TICKET=OPS-9"
 run strict "$(doc github "$(gh review "[Sentinel] Round 2/3 APPROVE" "sentinel-bot" 111)")"; t has "IDENTITY=ok CLAIM=sentinel-round TICKET=OPS-9"
 run legacy "$(doc github "$(gh review "[Sentinel] Round 2/3 APPROVE" "sentinel-bot" 111)")"; t has "IDENTITY=ok CLAIM=sentinel-round TICKET=OPS-9"
 run strict "$(doc github "$(gh review "[Sentinel] Round 2/3 APPROVE" "planner-bot" 121)")"; t has "IDENTITY=mismatch CLAIM=sentinel-round TICKET=OPS-9"
