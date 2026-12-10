@@ -340,7 +340,7 @@ test_sentinel_raw_pr_review_blocked() {
   allowed sentinel "gh pr view 8 --repo a/b --json reviews,headRefOid"; allowed sentinel "gh pr checks 8 --repo a/b"
 }
 # SLTY-179: no other role may name the review script: by name, quote-spliced, in any letter case, or with a glob, brace or
-# variable inside its folder. A text match with known limits (issue #122: a glob in the folder names themselves still spells it).
+# variable inside its folder. A text match with known limits (issue #124: a glob in the folder names themselves still spells it).
 test_sentinel_review_script_other_roles_blocked() {
   for r in $NS; do
     blocked "$r" "$RV a/b 8 $RSHA"; blocked "$r" "$RV a/b 8 $RSHA < /tmp/body.md"

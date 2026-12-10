@@ -30,7 +30,7 @@
 # - SLTY-179: Sentinel posts a verdict only through skills/sentinel/scripts/review.sh (the Sentinel App's token, on the
 #   commit it reviewed), so raw `gh pr review` is blocked for Sentinel too, and no other role may name that script.
 #   Like the ship scripts this is a text match: a script file an agent writes and runs is not seen here, and a glob in
-#   the folder names can still spell the script (issues #122 and #124).
+#   the folder names can still spell the script (issue #124).
 # - Issue #122: the same command under another spelling is the same command. The role rules read the text as written
 #   and with quotes and backslashes removed ("git" push, g''it push, g\it push), match a tool after a path
 #   (/usr/bin/curl, /usr/bin/printenv, bin/env printing the environment), match git's dashed programs (git-push), and
@@ -372,7 +372,7 @@ if [ "$role" != "sentinel" ]; then
            "(api|uploads)\\.github\\.com" "${CMDW}gh(${S}[^;&|]*)?${S}auth(${S}|$)" "issues/comments/[0-9]" "--(edit|delete)-last" \
            "(^|[=@\"'({]|--body${S}+|-b${S}+)${SIG}" '\\(x5[bB]|133|u005[bB]|U0000005[bB])' \
            "-[[:alnum:]]*b(=|${S}*)${SIG}" \
-           "review\\.sh" "sentinel/scripts/[^[:space:];&|]*[][*?{\$]"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]. SLTY-179: Sentinel's review script by name (any case, quotes spliced) or by a glob, brace or variable inside its folder. Not covered: a glob in the folder names (skills/sen*/scr*/rev*), issue #122
+           "review\\.sh" "sentinel/scripts/[^[:space:];&|]*[][*?{\$]"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]. SLTY-179: Sentinel's review script by name (any case, quotes spliced) or by a glob, brace or variable inside its folder. Not covered: a glob in the folder names (skills/sen*/scr*/rev*), issue #124
     if both "$r"; then block "only Sentinel reviews or signs [Sentinel]: $(head -c 80 <<<"$cmd")"; fi
   done
   # Round 2: ANSI-C or locale quoting ($'\x72eview', $"...") can spell any word the rules look for; never decoded here.
