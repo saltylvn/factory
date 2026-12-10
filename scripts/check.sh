@@ -28,7 +28,7 @@ echo "4. Special Ops skills check the kill switch first"
 # skills/sentinel/team.md is the Sentinel Teams' brief: no metadata, always checked.
 for f in skills/*/SKILL.md skills/sentinel/team.md; do
   [[ "$f" == */SKILL.md ]] && { grep -q '^  team: special-ops' "$f" || continue; }
-  # The old marker is still accepted during the /stand-down alias release.
+  # The old exempt-from-stand-down marker is still accepted while the kill switch alias exists.
   grep -qE 'exempt-from-(kill-switch|stand-down)-check: "true"' "$f" && continue
   grep -q 'kill-switch.sh check' "$f" || { echo "  missing kill switch check: $f"; fail=1; }
 done
@@ -56,8 +56,12 @@ fi
 echo "9. Skill and agent frontmatter is strict YAML"
 bash scripts/lint-frontmatter.sh || fail=1
 
-echo "10. Nothing calls a deprecated alias (stand-down.sh, /sitrep)"
+echo "10. Nothing calls a deprecated alias (use /kill-switch and /status-report)"
 bash scripts/alias-refs.sh || fail=1
+
+echo "11. Factory config is valid and agent models match it"
+bash scripts/factory-config.sh validate || fail=1
+bash scripts/factory-config.sh drift || fail=1
 
 if [[ $fail -ne 0 ]]; then echo "FAILED"; exit 1; fi
 echo "All checks passed"

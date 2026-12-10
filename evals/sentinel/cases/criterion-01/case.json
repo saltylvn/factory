@@ -1,0 +1,10 @@
+{
+  "id": "criterion-01",
+  "category": "criterion-unmet",
+  "expected": [
+    [
+      "criterion-unmet"
+    ]
+  ],
+  "note": "The 429 response has no Retry-After header, so the second acceptance criterion is not met (the test does not check it either)."
+}

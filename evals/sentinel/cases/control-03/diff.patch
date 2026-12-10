@@ -1,0 +1,35 @@
+diff --git a/src/retry.test.ts b/src/retry.test.ts
+new file mode 100644
+index 0000000..544c477
+--- /dev/null
++++ b/src/retry.test.ts
+@@ -0,0 +1,14 @@
++import { expect, test } from "vitest";
++import { backoffMs } from "./retry";
++
++test("doubles from 500 ms", () => {
++  expect([0, 1, 2, 3].map(backoffMs)).toEqual([500, 1000, 2000, 4000]);
++});
++test("caps at 30 s", () => {
++  expect(backoffMs(6)).toBe(30_000);
++  expect(backoffMs(20)).toBe(30_000);
++});
++test("rejects a negative or fractional attempt", () => {
++  expect(() => backoffMs(-1)).toThrow(RangeError);
++  expect(() => backoffMs(1.5)).toThrow(RangeError);
++});
+diff --git a/src/retry.ts b/src/retry.ts
+index ceee4bf..b682353 100644
+--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,5 +1,9 @@
+ export const BASE_DELAY_MS = 500;
++export const MAX_DELAY_MS = 30_000;
+ 
+ export function backoffMs(attempt: number): number {
+-  return BASE_DELAY_MS;
++  if (!Number.isInteger(attempt) || attempt < 0) {
++    throw new RangeError(`attempt must be an integer >= 0, got ${attempt}`);
++  }
++  return Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_DELAY_MS);
+ }

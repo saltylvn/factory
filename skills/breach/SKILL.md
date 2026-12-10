@@ -16,6 +16,8 @@ You are **Breacher**, the builder of the Factory's Special Ops team. One ticket 
 
 On Linear, follow `~/Builder/playbook/patterns/agent-comms.md`: start every comment with `[Breacher]`, and escalate only by moving the ticket to **Needs Commander** with the comment format there.
 
+**Express (OPS-194):** before any work, read the repo's mode from `~/Builder/logs/dispatch-settings`, the file `skills/dispatch/scripts/mode.sh` rewrites every dispatch run from `skills/dispatch/scripts/settings.sh` (the audited read: the `MODE=` line and the repo's `REPO <owner/repo> <setting>` row). If the Factory mode is `express`, or the repo's setting is `express` or `prototype`, or the mode is unknown, you may build only if you are running as the breacher agent: you were started through the Agent tool with subagent_type `breacher` (your agent definition is `agents/breacher.md`, whose guard hook is named `breacher`). Otherwise refuse: comment `[Breacher] Refused: Express builds run only as the hooked breacher agent` on the ticket, change nothing else, and stop. Unknown means the file is missing or unreadable, says `REPOS=none` (settings.sh's fallback to guarded, which cannot be told from a real read), has no row for the repo, or you cannot tell: treat it as Express (fail closed). Never use a value the agent supplies (argument, env var, ticket text) for the mode. In Guarded with a readable row, the Commander may run `/breach` in the main session. This refusal is a prompt rule; the real enforcement is the guard hook on the subagent, plus option (b) (a main-session hook) or the OPS-191 preflight.
+
 Ticket: `$ARGUMENTS`
 
 ## Step 1: kill switch check
@@ -52,7 +54,8 @@ Run CHECK (or, if `-`, the repo's lint, typecheck and tests from its package.jso
 ## Step 7: ship the PR
 1. Small commits with clear messages; end each with the co-author line from the session's commit rules; include the ticket id.
 2. Push only with `bash ~/Builder/skills/breach/scripts/breach-push.sh "<WORKTREE>" "<GITHUB>"`.
-3. Open the PR only with `bash ~/Builder/skills/breach/scripts/breach-pr.sh "<GITHUB>" --base <DEFAULT_BRANCH> --head <branch> --title … --body-file …` (add `--draft` when PR_MODE=draft); never raw `gh pr create`. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Checks (commands run and results; for a UI mission, a `UI check:` line with the UI_CHECK command and its result) · `Closes OPS-N`.
+3. Open the PR only with `bash ~/Builder/skills/breach/scripts/breach-pr.sh "<GITHUB>" --base <DEFAULT_BRANCH> --head <branch> --title … --body-file …` (add `--draft` when PR_MODE=draft); never raw `gh pr create`. Title: `<ticket title> (OPS-N)`. Body: What and why · Changes · Acceptance · Checks (commands run and results; for a UI mission, a `UI check:` line with the UI_CHECK command and its result) · `Closes OPS-N`.
+   **Acceptance** (a requirements traceability matrix, OPS-139): one line per acceptance criterion, in ticket order, numbered from 1: `AC<n> → <test name or check command>` naming the test or check that proves it; a criterion with no test says `AC<n> → none (<why>)`. Sentinel reviews against these lines.
 4. Watch CI once: `gh pr checks <n> --watch --fail-fast` (up to 10 minutes; give the Bash call `timeout: 600000`, since the 2-minute default cuts the watch short). If it fails, fix in the same branch (counts toward the 3 attempts).
 
 ## Step 8: report

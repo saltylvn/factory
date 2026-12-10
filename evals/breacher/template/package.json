@@ -1,0 +1,7 @@
+{
+  "name": "eval-sandbox",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "check": "node --test" }
+}

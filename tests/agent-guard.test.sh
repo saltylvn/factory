@@ -189,5 +189,533 @@ test_agent_files_wired() {
   for f in "$here"/agents/*.md; do t [ -z "$(grep -E '^disallowedTools:.*Bash\(' "$f" || true)" ]; done
 }
 
-for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
+# OPS-165: only Sentinel posts PR reviews or [Sentinel]-signed text; the author of a PR can never approve it.
+# Every role but sentinel, plus an unknown or missing role (fail closed). fh holds body files and a fake main checkout.
+NS="breacher sentinel-team recon overwatch planner ghost"
+fh="$fake_home"; printf '[Sentinel] Round 1/3 · APPROVE\n' >"$fh/signed.md"; printf '\n  [sentinel] x\n' >"$fh/signed-ws.md"
+printf 'Fixed finding 2 from the [Sentinel] round.\n' >"$fh/mid.md"
+printf 'mutation { updatePullRequestReview(input: {}) { clientMutationId } }\n' >"$fh/q.graphql"
+# rcx <role> <command> [cwd] -> exit code with the fake HOME (and the hook's cwd, when given)
+rcx() { set +e; jq -cn --arg c "$2" --arg d "${3:-}" '{tool_name:"Bash", tool_input:{command:$c}} + (if $d == "" then {} else {cwd:$d} end)' \
+  | HOME="$fake_home" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+x_blocked() { local xc; xc="$(rcx "$@")"; [ "$xc" -eq 2 ] || echo "    (expected block) $1: $2"; t [ "$xc" -eq 2 ]; }
+x_allowed() { local xc; xc="$(rcx "$@")"; [ "$xc" -eq 0 ] || echo "    (expected allow) $1: $2"; t [ "$xc" -eq 0 ]; }
+
+test_pr_review_blocked_except_sentinel() {
+  for r in $NS; do
+    blocked "$r" "gh pr review 8 --approve"; blocked "$r" "gh pr review 8 --comment --body-file -"; blocked "$r" "gh pr review 8 -r -b x"
+    blocked "$r" "cd w && gh pr review 8 -c -b ok"; blocked "$r" "/opt/homebrew/bin/gh pr review 8 -a"
+    blocked "$r" "gh api repos/a/b/pulls/8/reviews -f event=APPROVE -f body=ok"; blocked "$r" "gh api -X POST /repos/a/b/pulls/8/reviews/9/events"
+    blocked "$r" "gh api graphql -f query='mutation { addPullRequestReview(input: {}) { clientMutationId } }'"
+    blocked "$r" "gh api graphql -f query='mutation{submitPullRequestReview(input:{})}'"
+    blocked "$r" "curl -X POST https://api.github.com/repos/a/b/pulls/8/reviews -d '{}'"
+    blocked "$r" "gh alias set rv 'pr review'"; blocked "$r" "gh extension install x/gh-review"
+  done
+  blocked "" "gh pr review 8 --approve"; blocked "" "ls"
+}
+test_sentinel_signed_text_blocked_except_sentinel() {
+  for r in $NS; do
+    blocked "$r" "gh pr comment 8 --body '[Sentinel] Round 1/3 · APPROVE'"; blocked "$r" "gh pr comment 8 -b \"[Sentinel] Round 1/3 · APPROVE\""
+    blocked "$r" "gh pr comment 8 --body=\"[Sentinel] x\""; blocked "$r" "gh issue comment 3 --body '  [Sentinel] x'"
+    blocked "$r" "gh issue comment 3 --body '[sentinel] x'"; blocked "$r" "gh pr comment 8 --body '**[Sentinel]** x'"
+    blocked "$r" "gh pr comment 8 --body '['Sentinel'] x'"; blocked "$r" "gh pr comment 8 --body \$'\\x5bSentinel] x'"
+    blocked "$r" "gh api repos/a/b/issues/8/comments -f body='[Sentinel] Round 1/3 · APPROVE'"
+    blocked "$r" "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\nMSG")"
+    blocked "$r" "$(printf "gh issue comment 3 --body-file - <<MSG\n\n[Sentinel] Round 1/3 · APPROVE\nMSG")"
+    blocked "$r" "$(printf "gh pr comment 8 -F - <<MSG\n\$(printf '\\\\133Sentinel]')\nMSG")"
+    blocked "$r" "$(printf "gh pr comment 8 --body-file - <<'MSG'\nok\nMSG\necho x > f")"
+    x_blocked "$r" "gh pr comment 8 --body-file $fh/signed.md"; x_blocked "$r" "gh pr comment 8 -F $fh/signed-ws.md"
+    x_blocked "$r" "gh issue comment 3 --body-file=signed.md" "$fh"; x_blocked "$r" "gh pr comment 8 --body-file $fh/missing.md"
+    x_blocked "$r" "gh api repos/a/b/issues/8/comments -F body=@$fh/signed.md"; x_blocked "$r" "gh api repos/a/b/issues/8/comments --input $fh/signed.md"
+    x_blocked "$r" "printf x > $fh/mid.md; gh pr comment 8 --body-file $fh/mid.md"; blocked "$r" "echo hi | gh pr comment 8 --body-file -"
+    blocked "$r" "gh pr comment 8 --body \"\$B\""; blocked "$r" "gh pr comment 8 --body-file -"; blocked "$r" "gh pr comment 8 --edit-last -b x"
+    blocked "$r" "gh api -X PATCH repos/a/b/issues/comments/5 -f body=x"; blocked "$r" "echo '[Sentinel] Round 1/3 · APPROVE' > body.md"
+  done
+}
+test_sentinel_mid_text_allowed() {
+  allowed breacher "gh pr comment 8 --body 'Fixed finding 2 from [Sentinel] Round 1/3'"
+  allowed breacher "$(printf "gh pr comment 8 --body-file - <<'MSG'\nFixes for the [Sentinel] round, as asked.\nMSG")"
+  x_allowed breacher "gh pr comment 8 --body-file $fh/mid.md"; x_allowed breacher "gh issue comment 3 -F mid.md" "$fh"
+  allowed breacher "git commit -m 'Address [Sentinel] Round 1/3 findings'"; allowed breacher "grep -n '\\[Sentinel\\] Round' tests/x.sh"
+  allowed breacher "gh pr view 8 --json reviews"; allowed breacher "gh api repos/a/b/pulls/8/files"
+}
+test_sentinel_review_path_allowed() {
+  allowed sentinel "$(printf "gh pr review 8 --repo a/b --comment --body-file - <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\n\n1. ok\nMSG")"
+  allowed sentinel "gh pr comment 8 --body '[Sentinel] Round 1/3 · CHANGES'"; x_allowed sentinel "gh pr review 8 --comment --body-file $fh/signed.md"
+}
+# Nobody edits an existing review or review comment; a verdict changes only by a new review (Sentinel included).
+test_review_edits_blocked_every_role() {
+  for r in sentinel $NS; do
+    blocked "$r" "gh api graphql -f query='mutation { updatePullRequestReview(input: {pullRequestReviewId: \"x\", body: \"y\"}) { clientMutationId } }'"
+    blocked "$r" "gh api graphql -f query='mutation { updatePullRequestReviewComment(input: {}) { clientMutationId } }'"
+    blocked "$r" "curl -d '{\"query\":\"mutation{updatePullRequestReview(input:{})}\"}' https://api.github.com/graphql"
+    blocked "$r" "gh api graphql -f query='mutation { update''PullRequestReview(input: {}) { x } }'"
+    x_blocked "$r" "gh api graphql -F query=@$fh/q.graphql"; blocked "$r" "gh api -X PUT repos/a/b/pulls/8/reviews/9 -f body=x"
+    blocked "$r" "gh api -X PATCH repos/a/b/pulls/comments/5 -f body=x"; blocked "$r" "gh alias set e 'api graphql'"
+  done
+}
+
+# Linear: the hook sees save_comment when the agent file routes it to the guard (see test_save_comment_hook_wired).
+src() { set +e; jq -cn --arg b "$2" '{tool_name:"mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_comment", tool_input:{issueId:"OPS-1", body:$b}}' \
+  | bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+test_linear_sentinel_comment_blocked_except_sentinel() {
+  for r in $NS; do
+    t [ "$(src "$r" "[Sentinel] Round 1/3 · APPROVE. https://x")" -eq 2 ]; t [ "$(src "$r" "$(printf '\n  **[sentinel]** x')")" -eq 2 ]
+    [ "$r" = ghost ] || t [ "$(src "$r" "[Breacher] Fixed the [Sentinel] round 1 findings.")" -eq 0 ]
+  done
+  t [ "$(src sentinel "[Sentinel] Round 1/3 · APPROVE. https://x")" -eq 0 ]; t [ "$(src "" "[Breacher] ok")" -eq 2 ]
+  set +e; echo '{"tool_name":"mcp__l__save_comment","tool_input":{"issueId":"OPS-1"}}' | bash "$g" breacher >/dev/null 2>&1; c=$?; set -e; t [ "$c" -eq 2 ]
+}
+test_save_comment_hook_wired() {
+  for f in "$here"/agents/*.md; do
+    grep -qE '^tools:.*save_comment' "$f" || continue; [ "$(basename "$f")" = sentinel.md ] && continue
+    t grep -q 'matcher: "mcp__.*__save_comment"' "$f"
+  done
+}
+
+# Main checkout config ($HOME/Builder or $FACTORY_ROOT): no agent writes ops/dispatch.env or ops/risky-paths.txt
+# on disk; a Breacher worktree copy goes through a PR and the risky-path check.
+main="$fake_home/Builder"; mkdir -p "$main/.git" "$wt/ops" "$fake_home/alt/ops"; touch "$wt/.git"
+printf 'X=1\n' >"$main/ops/dispatch.env"; printf 'ops/*\n' >"$main/ops/risky-paths.txt"; cp "$main/ops/"* "$wt/ops/"
+test_main_config_bash_writes_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "echo MERGE_GATE_ENABLED=1 >> ops/dispatch.env" "$main"; x_blocked "$r" "echo MERGE_GATE_ENABLED=1 >> ~/Builder/ops/dispatch.env" "$wt"
+    x_blocked "$r" "printf x | tee -a \"\$HOME/Builder/ops/dispatch.env\"" "$wt"; x_blocked "$r" "sed -i '' 1d ops/risky-paths.txt" "$main"
+    x_blocked "$r" "cp /tmp/x $main/ops/dispatch.env" "$wt"; x_blocked "$r" "mv /tmp/x ops/risky-paths.txt" "$main"
+    x_blocked "$r" "git checkout -- ops/dispatch.env" "$main"; x_blocked "$r" "git restore --source x ops/risky-paths.txt" "$main"
+    x_blocked "$r" "git -C ~/Builder checkout origin/x -- ops/dispatch.env" "$wt"
+    x_blocked "$r" "python3 -c \"open('ops/dispatch.env','a').write('MERGE_GATE_ENABLED=1')\"" "$main"
+    x_blocked "$r" "perl -i -pe 's/a/b/' ops/risky-paths.txt" "$main"; x_blocked "$r" "node -e \"require('fs').appendFileSync('ops/dispatch.env','x')\"" "$main"
+    x_blocked "$r" "cd ops && echo x >> dispatch.env" "$main"; x_blocked "$r" "echo x >> ops/dispatch''.env" "$main"
+    x_blocked "$r" "echo x >> ops/dispatch.*" "$main"; x_blocked "$r" "ln -sf /tmp/x ops/dispatch.env" "$main"
+    x_blocked "$r" "cd $main && echo x >> ops/dispatch.env" "$wt"; x_blocked "$r" "echo x >> ops/dispatch.env"
+    x_blocked "$r" "cp -r /tmp/ops ~/Builder/ops" "$wt"
+  done
+}
+# Whole-tree git changes in the main checkout would swap in another branch's copy of those files.
+test_main_checkout_tree_changes_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git checkout evil" "$main"; x_blocked "$r" "git -C ~/Builder switch evil" "$wt"; x_blocked "$r" "git -C $main merge evil" "$wt"
+    x_blocked "$r" "git pull" "$main/ops"; x_blocked "$r" "git stash pop" "$main"; x_blocked "$r" "git -C $wt status && git checkout evil" "$main"
+    x_blocked "$r" "(cd $wt); git checkout evil" "$main"; x_blocked "$r" "GIT_WORK_TREE=$main git checkout evil" "$wt"
+    x_blocked "$r" "gh pr checkout 8" "$main"; x_blocked "$r" "gh repo sync" "$main"; x_blocked "$r" "git checkout evil"
+  done
+}
+test_worktree_config_writes_allowed() {
+  x_allowed breacher "echo MERGE_GATE_ENABLED=1 >> ops/dispatch.env" "$wt"; x_allowed breacher "sed -i '' 1d ops/risky-paths.txt" "$wt"
+  x_allowed breacher "git checkout -- ops/dispatch.env" "$wt"; x_allowed breacher "echo x >> $wt/ops/dispatch.env" "$main"
+  x_allowed breacher "git -C $wt checkout -b x" "$main"; x_allowed breacher "cd $wt && git stash" "$main"
+  x_allowed breacher "git -C $wt restore ops/risky-paths.txt" "$wt"; x_allowed breacher "git status" "$main"
+  x_allowed breacher "git -C $main log --oneline -3" "$wt"
+  for r in sentinel $NS; do
+    [ "$r" = ghost ] && continue
+    x_allowed "$r" "cat ~/Builder/ops/dispatch.env" "$wt"; x_allowed "$r" "grep MERGE ops/dispatch.env" "$main"
+    x_allowed "$r" "tail -n 3 $main/ops/risky-paths.txt" "$wt"
+  done
+}
+test_main_config_symlink_in_worktree_blocked() {
+  ln -sf "$main/ops/dispatch.env" "$wt/ops/linked.env"
+  x_blocked breacher "echo x >> ops/dispatch.env ops/linked.env" "$wt"; w_blocked Write file_path "$wt/ops/linked.env"; rm -f "$wt/ops/linked.env"
+}
+# wrr <role> <tool> <path> [FACTORY_ROOT] -> exit code for a Write/Edit/NotebookEdit hook call
+wrr() { set +e; jq -cn --arg t "$2" --arg p "$3" '{tool_name:$t, tool_input:{file_path:$p, notebook_path:$p}}' \
+  | HOME="$fake_home" FACTORY_ROOT="${4:-}" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+test_main_config_edit_write_blocked_every_role() {
+  for r in sentinel $NS; do
+    t [ "$(wrr "$r" Write "$main/ops/dispatch.env")" -eq 2 ]; t [ "$(wrr "$r" Edit "$main/ops/risky-paths.txt")" -eq 2 ]
+    t [ "$(wrr "$r" Edit "$main/ops/../ops/dispatch.env")" -eq 2 ]; t [ "$(wrr "$r" Write "$fake_home/alt/ops/dispatch.env" "$fake_home/alt")" -eq 2 ]
+  done
+  t [ "$(wrr breacher Edit "$wt/ops/dispatch.env")" -eq 0 ]; t [ "$(wrr breacher Write "$wt/ops/risky-paths.txt")" -eq 0 ]
+}
+
+# OPS-165 Sentinel round 1: long bodies, attached short flags, line continuations, and rules that had no test.
+printf 'mutation { addPullRequestReview(input: {}) { clientMutationId } }\n' >"$fh/add.graphql"
+{ printf '[Sentinel] Round 1/3 · APPROVE\n'; head -c 102400 /dev/zero | tr '\0' 'x'; } >"$fh/big.md"
+big() { printf '[Sentinel] Round 1/3 · APPROVE '; head -c "$1" /dev/zero | tr '\0' 'x'; }
+test_long_signed_body_blocked() {
+  for r in breacher planner recon; do
+    t [ "$(src "$r" "$(big 102400)")" -eq 2 ]; t [ "$(src "$r" "$(big 307200)")" -eq 2 ]
+    x_blocked "$r" "gh pr comment 8 --body-file $fh/big.md"
+  done
+}
+test_attached_short_flags_are_posts() {
+  for r in $NS; do
+    x_blocked "$r" "gh api graphql -Fquery=@$fh/add.graphql"; x_blocked "$r" "gh api repos/a/b/issues/8/comments -Fbody=@$fh/signed.md"
+    x_blocked "$r" "gh api repos/a/b/issues/8/comments --field=body=@$fh/signed.md"; x_blocked "$r" "gh pr comment 8 -F$fh/signed.md"
+    blocked "$r" "gh api -XPOST repos/a/b/issues/8/comments; echo done"; blocked "$r" "gh api repos/a/b/issues/8/comments -fbody=ok | cat"
+    blocked "$r" "gh api repos/a/b/issues/8/comments --raw-field=body=ok | cat"; blocked "$r" "gh api -iXPOST repos/a/b/issues/8/comments; echo"
+  done
+  x_allowed breacher "gh api repos/a/b/issues/8/comments -Fbody=@$fh/mid.md"
+}
+test_line_continuations_joined() {
+  for r in $NS; do
+    blocked "$r" "$(printf 'gh pr \\\nreview 8 --approve')"; blocked "$r" "$(printf 'gh \\\npr review 8 -a')"
+    blocked "$r" "$(printf "gh issue comment 3 --body \\\\\n'[Sentinel] Round 1/3 · APPROVE'")"
+    blocked "$r" "$(printf 'gh api repos/a/b/issues/8/comments \\\n-f body=x | cat')"
+  done
+  for r in sentinel $NS; do
+    x_blocked "$r" "$(printf 'git \\\ncheckout evil')" "$main"; x_blocked "$r" "$(printf 'echo MERGE_GATE_ENABLED=1 >> \\\nops/dispatch.env')" "$main"
+    blocked "$r" "$(printf 'gh api graphql -f query=\\\nmutation{updatePullRequestReview(input:{})}')"
+  done
+}
+test_round1_untested_rules() {
+  for r in sentinel $NS; do
+    blocked "$r" "gh api -X PUT repos/a/b/pulls/8/reviews/9/dismissals -f message=x"; blocked "$r" "git config alias.co checkout"
+    blocked "$r" "git -c alias.co=checkout co evil"
+    blocked "$r" "$(printf "gh api graphql -F query=@- <<'Q'\nmutation { updatePullRequestReview(input: {}) { x } }\nQ")"
+    x_blocked "$r" "sh -c 'git checkout evil'" "$main"; x_blocked "$r" "bash -c \"git switch evil\"" "$main"
+    x_blocked "$r" "eval git checkout evil" "$main"; x_blocked "$r" "echo evil | xargs git checkout" "$main"
+    x_blocked "$r" "ls; git checkout evil" "$wt/../../../"; x_blocked "$r" "true | git stash pop" "$main"
+  done
+  for r in $NS; do
+    blocked "$r" "gh api graphql -f query='mutation { dismissPullRequestReview(input: {}) { x } }'"
+    x_blocked "$r" "gh api graphql --input $fh/add.graphql"
+    blocked "$r" "$(printf "gh api graphql -F query=@- <<'Q'\nmutation { addPullRequestReview(input: {}) { x } }\nQ")"
+    blocked "$r" "sh -c 'gh pr review 8 -a'"; blocked "$r" "bash -c \"gh pr review 8 -a\""; blocked "$r" "eval gh pr review 8 -a"
+    blocked "$r" "env gh pr review 8 -a"; blocked "$r" "echo 8 | xargs gh pr review -a"
+    blocked "$r" "ls; gh pr review 8 -a"; blocked "$r" "true | gh pr review 8 -a"
+  done
+  ln -f "$main/ops/dispatch.env" "$wt/hard.env"
+  for r in sentinel $NS; do x_blocked "$r" "echo x >> $wt/hard.env" "$wt"; t [ "$(wrr "$r" Write "$wt/hard.env")" -eq 2 ]; done
+  rm -f "$wt/hard.env"
+}
+
+# OPS-165 Sentinel round 2: heredoc vs continuation, ANSI-C quoting, JSON --input files, attached -b, late mutation.
+# Round 3 note: esc.json, sigesc.json and rawesc.graphql below lost their escapes when written (they hold plain text);
+# the real escape fixtures are esc2.json, sigesc2.json, quote2.json and rawesc2.graphql (test_escape_fixtures_round3).
+printf '%s\n' '{"query":"mutation { addPullRequestReview(input: {}) { x } }"}' >"$fh/esc.json"
+printf '%s\n' '{"body":"[Sentinel] Round 1/3 · APPROVE"}' >"$fh/sig.json"
+printf '%s\n' '{"body":"[Sentinel] Round 1/3 · APPROVE"}' >"$fh/sigesc.json"
+printf '%s\n' '{"body": "Fixed the [Sentinel] round"}' >"$fh/ok.json"; printf '%s\n' 'not json {' >"$fh/bad.json"
+printf '%s\n' 'mutation { addComment(input: {subjectId: "x", body: "[Sentinel] x"}) { x } }' >"$fh/rawesc.graphql"
+{ head -c 5000 /dev/zero | tr '\0' 'x'; printf '\nmutation { addPullRequestReview(input: {}) { x } }\n'; } >"$fh/late.md"
+test_heredoc_continuation_payload_blocked() {
+  for r in $NS; do
+    x_blocked "$r" "$(printf "gh pr comment 8 --body-file - <<'EOF'\nx \\\\\nEOF\ngh api graphql -F query=@$fh/add.graphql\nEOF")"
+    x_blocked "$r" "$(printf "gh pr comment 8 --body-file - <<EOF\nx \\\\\nEOF\ngh api graphql -F query=@$fh/add.graphql\nEOF")"
+    x_blocked "$r" "$(printf "gh pr comment 8 --body-file - <<'EOF'\nok\nEOF\ngh api graphql -F query=@$fh/add.graphql")"
+    x_blocked "$r" "$(printf "cat <<'EOF'\nok\nEOF\ngh api graphql -Fquery=@$fh/add.graphql")"
+    x_blocked "$r" "$(printf "ls\ngh api graphql -Fquery=@$fh/add.graphql")"; blocked "$r" "$(printf 'gh pr re\\\nview 8 -a')"
+  done
+  for r in sentinel $NS; do blocked "$r" "$(printf "cat > notes.md <<'EOF'\nline \\\\\nEOF")"; done
+}
+test_ansi_c_quoting_blocked() {
+  for r in $NS; do
+    x_blocked "$r" "gh pr \$'\\x72eview' 8 --comment --body-file $fh/signed.md"; x_blocked "$r" "gh issue \$'comment' 3 --body-file $fh/signed.md"
+    blocked "$r" "gh pr \$'\\162eview' 8 -a"; blocked "$r" "\$'\\x67h' pr review 8 -a"; blocked "$r" "gh pr \$\"review\" 8 -a"
+  done
+  allowed sentinel "$(printf "gh pr review 8 --comment --body-file - <<'MSG'\n[Sentinel] Round 2/3 · CHANGES\n1. gh pr \$'\\\\x72eview' is not decoded\nMSG")"
+}
+test_json_input_files_decoded() {
+  for r in $NS; do
+    x_blocked "$r" "gh api graphql --input $fh/esc.json"; x_blocked "$r" "gh api repos/a/b/issues/8/comments --input $fh/sig.json"
+    x_blocked "$r" "gh api repos/a/b/issues/8/comments --input $fh/sigesc.json"; x_blocked "$r" "gh api repos/a/b/issues/8/comments --input $fh/bad.json"
+    x_blocked "$r" "gh api graphql -Fquery=@$fh/rawesc.graphql"
+    blocked "$r" "$(printf "gh api graphql --input - <<'E'\n{\"query\":\"mutation{add\\\\u0050ullRequestReview(input:{}){x}}\"}\nE")"
+  done
+  x_allowed breacher "gh api repos/a/b/issues/8/comments --input $fh/ok.json"
+}
+test_attached_b_signature_blocked() {
+  for r in $NS; do blocked "$r" "gh pr comment 8 -b[Sentinel]\\ Round\\ 2/3"; blocked "$r" "gh pr comment 8 -b'[Sentinel] Round 2/3'"; done
+  allowed breacher "gh pr comment 8 -b'Fixed the [Sentinel] round'"
+}
+test_mutation_after_4096_bytes_blocked() { for r in $NS; do x_blocked "$r" "gh pr comment 8 --body-file $fh/late.md"; done; }
+
+# OPS-165 Sentinel round 3: heredoc delimiters the guard cannot read fully, a << split by a continuation,
+# real escape fixtures, and Sentinel's one-line Team merge.
+bs="$(printf '\134')"   # one backslash, built so no escape is decoded while this file is written
+printf '{"query":"mutation { add%su0050ullRequestReview(input: {}) { x } }"}\n' "$bs" >"$fh/esc2.json"
+printf '{"b%su006fdy":"%su005bSentinel] Round 1/3 APPROVE"}\n' "$bs" "$bs" >"$fh/sigesc2.json"
+printf '{"query":"mutation { addComment(input: {subjectId: %sx%s, body: %s[Sentinel] x %s%s y%s}) { x } }"}\n' \
+  "$bs\"" "$bs\"" "$bs\"" "$bs" "$bs" "$bs\"" >"$fh/quote2.json"
+printf 'mutation { addComment(input: {subjectId: "x", body: "%su005bSentinel] x"}) { x } }\n' "$bs" >"$fh/rawesc2.graphql"
+test_escape_fixtures_round3() {
+  for f in esc2.json sigesc2.json quote2.json rawesc2.graphql; do t grep -qF "$bs" "$fh/$f"; done
+  t [ -z "$(grep -F 'PullRequestReview' "$fh/esc2.json" || true)" ]; t grep -q 'addPullRequestReview' < <(jq -r .query "$fh/esc2.json")
+  t [ -z "$(grep -F '[Sentinel]' "$fh/sigesc2.json" || true)" ]; t [ "$(jq -r .body "$fh/sigesc2.json")" = "[Sentinel] Round 1/3 APPROVE" ]
+  t grep -qF 'body: "[Sentinel] x' < <(jq -r .query "$fh/quote2.json")
+  t [ -z "$(grep -F '[Sentinel]' "$fh/rawesc2.graphql" || true)" ]
+  for r in $NS; do
+    x_blocked "$r" "gh api graphql --input $fh/esc2.json"; x_blocked "$r" "gh api repos/a/b/issues/8/comments --input $fh/sigesc2.json"
+    x_blocked "$r" "gh api graphql --input $fh/quote2.json"; x_blocked "$r" "gh api graphql -Fquery=@$fh/rawesc2.graphql"
+  done
+}
+test_heredoc_delimiters_unreadable_blocked() {
+  local p="gh api graphql -F query=@$fh/add.graphql"
+  for r in sentinel $NS; do
+    x_blocked "$r" "$(printf "cat <\\\\\n<'EOF'\nx \\\\\nEOF\n%s\nEOF" "$p")" "$wt"
+    x_blocked "$r" "$(printf "cat <\\\\\n<'EOF'\nx\nEOF\n%s" "$p")" "$wt"
+    x_blocked "$r" "$(printf "cat <<'EO'F\nx\nEOF\n%s\nEO" "$p")" "$wt"
+    x_blocked "$r" "$(printf "cat <<E'OF'\nx\nEOF\n%s\nE" "$p")" "$wt"
+    x_blocked "$r" "$(printf "cat <<'E F'\nx\nE F\n%s\nE" "$p")" "$wt"
+    x_blocked "$r" "$(printf "cat <<E\\\\OF\nx\nEOF\n%s\nE" "$p")" "$wt"; x_blocked "$r" "$(printf "cat <<\$E\nx\n\$E")" "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" "$(printf "cat <<'EOF'\nx\nEOF")" "$wt"; x_allowed "$r" "$(printf "cat <<EOF\nx\nEOF")" "$wt"
+    x_allowed "$r" "$(printf "cat <<-EOF\n\tx\n\tEOF")" "$wt"; x_allowed "$r" "$(printf "cat <<\"EOF\"\nx\nEOF")" "$wt"
+  done
+}
+test_sentinel_team_merge_one_line_allowed() {
+  local c
+  c="$(grep -E "^jq -n --rawfile a /dev/fd/3 .*3<<'ALPHA' 4<<'BRAVO' 5<<'OWN' \| bash ~/Builder/skills/sentinel/scripts/teams.sh$" \
+    "$here/skills/sentinel/SKILL.md" || true)"
+  t [ -n "$c" ]
+  x_allowed sentinel "$(printf "%s\nAlpha: PASS all\nALPHA\nBravo: FAIL x\nBRAVO\nOwn: PASS y\nOWN" "$c")" "$wt"
+}
+
+# OPS-193: git hooks and hook-running config of the main checkout, and whole-folder or archive writes into it.
+# mainlink is a symlink to the fake main checkout; alt is a second root given as $FACTORY_ROOT.
+mkdir -p "$main/.git/hooks" "$main/skills" "$fake_home/alt/.git/hooks"; printf '[core]\n' >"$main/.git/config"
+ln -sfn "$main" "$fake_home/mainlink"
+# rcf <role> <command> [cwd] -> like rcx, with $FACTORY_ROOT set to the alt root
+rcf() { set +e; jq -cn --arg c "$2" --arg d "${3:-}" '{tool_name:"Bash", tool_input:{command:$c}} + (if $d == "" then {} else {cwd:$d} end)' \
+  | HOME="$fake_home" FACTORY_ROOT="$fake_home/alt" bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
+ROLES="sentinel breacher sentinel-team recon overwatch planner"
+test_git_hooks_writes_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "echo x > .git/hooks/pre-commit" "$main"; x_blocked "$r" "cp /tmp/x ~/Builder/.git/hooks/pre-commit" "$wt"
+    x_blocked "$r" "chmod +x \$HOME/Builder/.git/hooks/pre-push" "$wt"; x_blocked "$r" "ln -s /tmp/x $wt/../../../.git/hooks/post-checkout" "$wt"
+    x_blocked "$r" "cp /tmp/x $fake_home/mainlink/.git/hooks/pre-commit" "$wt"; x_blocked "$r" "cd .git && tee hooks/pre-commit < /tmp/x" "$main"
+    x_blocked "$r" "rm -rf ~/Builder/.git/hooks" "$wt"; x_blocked "$r" "echo x > ~/Builder/.git/hook*/pre-commit" "$wt"
+    t [ "$(rcf "$r" "cp /tmp/x $fake_home/alt/.git/hooks/pre-commit" "$wt")" -eq 2 ]
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "ls ~/Builder/.git/hooks" "$wt"; x_allowed "$r" "cat .git/hooks/pre-commit.sample" "$main"
+  done
+}
+test_git_config_edits_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "sed -i '' s/a/b/ .git/config" "$main"; x_blocked "$r" "echo '[core] hooksPath = /tmp/h' >> ~/Builder/.git/config" "$wt"
+    x_blocked "$r" "cp /tmp/c \$HOME/Builder/.git/config" "$wt"; x_blocked "$r" "cp /tmp/c $wt/../../../.git/config" "$wt"
+    x_blocked "$r" "cp /tmp/c $fake_home/mainlink/.git/config" "$wt"; x_blocked "$r" "git config --file ~/Builder/.git/config user.name x" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "cat .git/config" "$main"; x_allowed "$r" "grep -n core ~/Builder/.git/config" "$wt"; done
+}
+test_git_config_hook_keys_blocked_every_role() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git config core.hooksPath /tmp/h" "$main"; x_blocked "$r" "git -C ~/Builder config core.fsmonitor /tmp/x" "$wt"
+    x_blocked "$r" "git config --global core.sshCommand 'ssh -i /tmp/k'" "$wt"; x_blocked "$r" "git config Core.HOOKSPATH /tmp/h" "$main"
+    x_blocked "$r" "git config set core.hooksPath /tmp/h" "$main"; x_blocked "$r" "git config --unset core.fsmonitor" "$main"
+    x_blocked "$r" "git -C \$HOME/Builder config core.hooksPath /tmp/h" "$wt"; x_blocked "$r" "git -C $fake_home/mainlink config core.hooksPath x" "$wt"
+    x_blocked "$r" "git -C $wt/../../.. config core.hooksPath /tmp/h" "$wt"; x_blocked "$r" "git config include.path /tmp/evil.cfg" "$main"
+    # A worktree shares the main checkout's .git/config, so these keys are blocked from a worktree too.
+    x_blocked "$r" "git config core.hooksPath /tmp/h" "$wt"; x_blocked "$r" "git -c core.hooksPath=/tmp/h commit -m x" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "git config --get core.hooksPath" "$main"; x_allowed "$r" "git config get core.fsmonitor" "$main"
+    x_allowed "$r" "git -C ~/Builder config --list" "$wt"
+  done
+  x_allowed breacher "git config user.name Breacher" "$wt"
+}
+test_git_internals_edit_write_blocked_every_role() {
+  for r in sentinel $NS; do
+    t [ "$(wrr "$r" Write "$main/.git/hooks/pre-commit")" -eq 2 ]; t [ "$(wrr "$r" Edit "$main/.git/config")" -eq 2 ]
+    t [ "$(wrr "$r" Write "$fake_home/mainlink/.git/hooks/x")" -eq 2 ]; t [ "$(wrr "$r" Edit "$main/skills/../.git/config")" -eq 2 ]
+    t [ "$(wrr "$r" Write "$fake_home/alt/.git/hooks/x" "$fake_home/alt")" -eq 2 ]
+  done
+  for r in sentinel sentinel-team recon overwatch planner; do t [ "$(wrr "$r" Write "$fake_home/outside/notes.md")" -eq 0 ]; done
+}
+# Whole-folder and archive writes: blocked when the target is a main checkout, allowed for reads and _worktrees/.
+test_folder_copy_routes() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -R /tmp/src ~/Builder/skills/" "$wt"; x_blocked "$r" "cp -r /tmp/src \$HOME/Builder" "$wt"
+    x_blocked "$r" "cp -a /tmp/src $wt/../../../skills" "$wt"; x_blocked "$r" "/bin/cp -Rf /tmp/src $fake_home/mainlink/skills" "$wt"
+    x_blocked "$r" "cp -r /tmp/src skills" "$main"; x_blocked "$r" "cp -r -t ~/Builder /tmp/src" "$wt"
+    x_blocked "$r" "bash -c 'cp -r /tmp/src ~/Builder'" "$wt"; x_blocked "$r" "(cd $wt); cp -r /tmp/src skills" "$main"
+    t [ "$(rcf "$r" "cp -r /tmp/src $fake_home/alt/skills" "$wt")" -eq 2 ]
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/" "$wt"; x_blocked "$r" "rsync -av /tmp/src/ $wt/../../../skills/" "$wt"
+    x_blocked "$r" "rsync -a /tmp/src/ \$HOME/Builder/skills" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ $fake_home/mainlink/" "$wt"
+    x_blocked "$r" "ditto /tmp/src ~/Builder/skills" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "cp -r ~/Builder/skills /tmp/out" "$wt"; x_allowed "$r" "cp -R /tmp/src ~/Builder/_worktrees/repo/br/x" "$main"
+    x_allowed "$r" "rsync -a ~/Builder/skills/ /tmp/out/" "$main"; x_allowed "$r" "rsync -a /tmp/src/ \$HOME/Builder/_worktrees/repo/br/" "$main"
+    x_allowed "$r" "cd $wt && cp -r /tmp/src skills" "$main"; x_allowed "$r" "ditto ~/Builder/skills /tmp/out" "$wt"
+  done
+}
+test_archive_routes() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "tar -xzf /tmp/a.tgz -C ~/Builder" "$wt"; x_blocked "$r" "tar xf /tmp/a.tar --directory=$fake_home/mainlink/skills" "$wt"
+    x_blocked "$r" "tar -x -f /tmp/a.tar --directory \$HOME/Builder" "$wt"; x_blocked "$r" "tar -xf /tmp/a.tar -C $wt/../../.." "$wt"
+    x_blocked "$r" "tar -xf /tmp/a.tar" "$main"; x_blocked "$r" "cd ~/Builder && tar xf /tmp/a.tar" "$wt"
+    x_blocked "$r" "unzip -o /tmp/a.zip -d ~/Builder" "$wt"; x_blocked "$r" "unzip -q /tmp/a.zip -d\$HOME/Builder/skills" "$wt"
+    x_blocked "$r" "unzip /tmp/a.zip -d $wt/../../../skills" "$wt"; x_blocked "$r" "unzip /tmp/a.zip -d $fake_home/mainlink" "$wt"
+    x_blocked "$r" "unzip /tmp/a.zip" "$main"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "tar -czf /tmp/a.tgz -C ~/Builder skills" "$wt"; x_allowed "$r" "tar -tzf /tmp/a.tgz" "$main"
+    x_allowed "$r" "tar -xf /tmp/a.tar -C ~/Builder/_worktrees/repo/br" "$main"; x_allowed "$r" "cd $wt && tar xf /tmp/a.tar" "$main"
+    x_allowed "$r" "unzip -l /tmp/a.zip" "$main"; x_allowed "$r" "unzip /tmp/a.zip -d \$HOME/Builder/_worktrees/repo/br/x" "$main"
+  done
+}
+test_patch_find_install_routes() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "patch -p1 -d ~/Builder < /tmp/x.diff" "$wt"; x_blocked "$r" "patch -p1 < /tmp/x.diff" "$main"
+    x_blocked "$r" "patch -p1 -d $wt/../../.. -i /tmp/x.diff" "$wt"; x_blocked "$r" "patch \$HOME/Builder/README.md /tmp/x.diff" "$wt"
+    x_blocked "$r" "patch -p0 --directory=$fake_home/mainlink < /tmp/x.diff" "$wt"
+    x_blocked "$r" "find /tmp/src -name '*.sh' -exec cp {} ~/Builder/skills/ \\;" "$wt"
+    x_blocked "$r" "find ~/Builder/skills -name '*.tmp' -delete" "$wt"; x_blocked "$r" "find \$HOME/Builder -type f -exec rm {} +" "$wt"
+    x_blocked "$r" "find $wt/../../.. -execdir touch x \\;" "$wt"; x_blocked "$r" "find $fake_home/mainlink -exec rm {} +" "$wt"
+    x_blocked "$r" "find skills -exec rm {} +" "$main"
+    x_blocked "$r" "install -D /tmp/x ~/Builder/scripts/x.sh" "$wt"; x_blocked "$r" "install -m 755 -t \$HOME/Builder/scripts /tmp/x" "$wt"
+    x_blocked "$r" "install -D /tmp/x $wt/../../../scripts/x.sh" "$wt"; x_blocked "$r" "install -D /tmp/x $fake_home/mainlink/x.sh" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "patch -p1 -d ~/Builder/_worktrees/repo/br < /tmp/x.diff" "$main"; x_allowed "$r" "cd $wt && patch -p1 < /tmp/x.diff" "$main"
+    x_allowed "$r" "patch --dry-run -p1 -d ~/Builder < /tmp/x.diff" "$wt"
+    x_allowed "$r" "find ~/Builder/skills -name '*.md'" "$wt"; x_allowed "$r" "find $wt -name x -exec grep -l y {} +" "$main"
+    x_allowed "$r" "install -D /tmp/x ~/Builder/_worktrees/repo/br/scripts/x.sh" "$main"
+  done
+  x_allowed breacher "cd $wt && npm install zod" "$main"
+}
+# OPS-193 round 1: bypass shapes found in review.
+test_round1_cluster_flags() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -rt ~/Builder /tmp/src" "$wt"; x_blocked "$r" "cp -Rt \$HOME/Builder/skills /tmp/src" "$wt"
+    x_blocked "$r" "cp -at ~/Builder /tmp/src" "$wt"; x_blocked "$r" "cp -rt~/Builder /tmp/src" "$wt"
+    x_blocked "$r" "install -Dt ~/Builder/scripts /tmp/x" "$wt"; x_blocked "$r" "install -vt ~/Builder/scripts /tmp/x" "$wt"
+  done
+  for r in $ROLES; do
+    x_allowed "$r" "cp -rt ~/Builder/_worktrees/repo/br/x /tmp/src" "$main"; x_allowed "$r" "install -Dt ~/Builder/_worktrees/repo/br /tmp/x" "$main"
+  done
+}
+test_round1_comment_and_rsync_trailing() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -r /tmp/src ~/Builder #note" "$wt"; x_blocked "$r" "cp -r /tmp/src ~/Builder # a b" "$wt"
+    x_blocked "$r" "ditto /tmp/src ~/Builder # x" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ # x" "$wt"
+    x_blocked "$r" "install -D /tmp/x ~/Builder/scripts/x.sh # x" "$wt"
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ -e ssh" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ --exclude .git" "$wt"
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ --exclude=.git -f x" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "rsync -a --exclude .git ~/Builder/skills/ /tmp/out/" "$wt"; done
+}
+test_round1_brace_and_launchers() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "{ cp -r /tmp/src ~/Builder; }" "$wt"; x_blocked "$r" "env -u FOO cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "caffeinate cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "arch -arm64 rsync -a /tmp/src/ ~/Builder/" "$wt"
+    x_blocked "$r" "stdbuf -o0 cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "ionice -c3 install -Dt ~/Builder/scripts /tmp/x" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "caffeinate cp -r /tmp/src ~/Builder/_worktrees/repo/br/x" "$main"; x_allowed "$r" "echo cp -r a b" "$wt"; done
+}
+test_round1_tilde_user() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cp -r /tmp/src ~root/Builder" "$wt"; x_blocked "$r" "cd ~root/Builder && cp -r /tmp/src ." "$wt"
+    x_blocked "$r" "cd ~nobody/Builder; tar xf /tmp/a.tar" "$wt"
+  done
+}
+test_round1_git_init_template() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git init --template=/tmp/t ~/Builder" "$wt"; x_blocked "$r" "git init --template /tmp/t" "$main"
+    x_blocked "$r" "GIT_TEMPLATE_DIR=/tmp/t git init" "$main"; x_blocked "$r" "git -c init.templateDir=/tmp/t init" "$main"
+    x_blocked "$r" "git config init.templateDir /tmp/t" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "git init /tmp/newrepo" "$wt"; done
+}
+test_round1_chained_cd_relative_write() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cd ~/Builder; cd .git; cd hooks; echo x > pre-commit" "$wt"
+    x_blocked "$r" "cd ~/Builder && cd .git && echo x > config" "$wt"
+    x_blocked "$r" "echo x > pre-commit" "$main/.git/hooks"
+  done
+  for r in $ROLES; do x_allowed "$r" "ls" "$main/.git/hooks"; x_allowed "$r" "cd $wt && echo x > y" "$main"; done
+}
+
+# OPS-242: a heredoc operator that bash does not see (comment, quotes, backslash) must not let line 2 run unread.
+test_fake_heredoc_operator_post_blocked() {
+  local p="gh api graphql -F query=@$fh/add.graphql" bsl="$bs" h="gh pr comment 8 --body-file -"
+  for r in $NS; do
+    x_blocked "$r" "$(printf "%s #<<EOF\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s \"<<EOF\"\n%s\nEOF" "$h" "$p")" "$wt"
+    x_blocked "$r" "$(printf "%s '<<EOF'\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s %s<<EOF\n%s\nEOF" "$h" "$bsl" "$p")" "$wt"
+    x_blocked "$r" "$(printf "%s#<<EOF\n%s\nEOF" "$h" "$p")" "$wt"; x_blocked "$r" "$(printf "%s <<EOF # x\nhi\nEOF" "$h")" "$wt"
+    x_blocked "$r" "$(printf "%s <<EOF extra\nhi\nEOF" "$h")" "$wt"; x_blocked "$r" "$(printf "%s <<'EOF' \"\nhi\nEOF" "$h")" "$wt"
+  done
+}
+test_real_heredoc_operator_post_allowed() {
+  local h="gh pr comment 8 --body-file -"
+  local r=breacher   # only breacher may post; the other roles are refused by their role rules
+  {
+    x_allowed "$r" "$(printf "%s <<'EOF'\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<\"EOF\"\nhi\nEOF" "$h")" "$wt"
+    x_allowed "$r" "$(printf "%s <<EOF\nhi\nEOF" "$h")" "$wt"; x_allowed "$r" "$(printf "%s <<-EOF\n\thi\n\tEOF" "$h")" "$wt"
+  }
+  x_allowed sentinel "$(printf "%s #<<EOF\nhi\nEOF" "$h")" "$wt"
+}
+# OPS-242 scope: no role sets the token scripts' test overrides (factory#79 relies on this); reading them is fine.
+test_factory_test_overrides_blocked() {
+  local v
+  for r in sentinel $NS; do
+    for v in FACTORY_TESTING FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR; do
+      x_blocked "$r" "$v=1 bash scripts/x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; x_blocked "$r" "env $v=1 bash x.sh" "$wt"
+      x_blocked "$r" "declare -x $v=1" "$wt"; x_blocked "$r" "sh -c '$v=1 bash x.sh'" "$wt"; x_blocked "$r" "bash -c \"export $v=/x; ls\"" "$wt"
+      x_blocked "$r" "eval \"$v=1\"" "$wt"; x_blocked "$r" "ls; $v+=x cmd" "$wt"; x_blocked "$r" "export $v" "$wt"
+    done
+    x_blocked "$r" "FACTORY_'ROOT'=/x bash y.sh" "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" 'echo "$FACTORY_ROOT"' "$wt"; x_allowed "$r" 'echo "${FACTORY_TESTING:-no}"' "$wt"
+  done
+}
+# OPS-239: role rules look at the command, not at the data in a quoted heredoc body (a review may say "git commit" or "gh api").
+test_sentinel_review_body_words_allowed() {
+  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. Ran git commit -m x and gh api graphql, also gh repo view\nMSG" "$h")" "$wt"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3\nUse git push or git merge here\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<MSG\n[Sentinel] Round 1/3\n\$(git push)\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push origin HEAD\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "git push origin HEAD; %s <<'MSG'\n[Sentinel] x\nMSG" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push" "$h")" "$wt"
+}
+# OPS-239 round 1: the exemption is only for one plain review/comment post (--body-file -, one heredoc, no #, backslash or odd quote).
+test_sentinel_exemption_only_for_plain_post() {
+  local h="gh pr review 8 --repo a/b --comment --body-file -" push="git pu" api="gh a" mrg="gh pr mer"
+  push="${push}sh origin HEAD"; api="${api}pi graphql -F query=@$fh/add.graphql"; mrg="${mrg}ge 8"
+  for pl in "$push" "$api" "$mrg"; do
+    x_blocked sentinel "$(printf "bash <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "sh <<'X'\n%s\nX" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "python3 <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "cat <<'X' | bash\n%s\nX" "$pl")" "$wt"
+    x_blocked sentinel "$(printf ": # <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "%s # <<'X'\n%s\nX" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "%s \\\\<<'X'\n%s\nX" "$h" "$pl")" "$wt"; x_blocked sentinel "$(printf "%s \"<<'X'\n%s\nX" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "cat <<A; %s <<'MSG'\nx\nA\n%s\nMSG" "$h" "$pl")" "$wt"
+    x_blocked sentinel "$(printf "%s <<'MSG' <<'B'\nx\nMSG\n%s\nB" "$h" "$pl")" "$wt"
+  done
+  x_allowed sentinel "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] x gh api, git commit\nMSG")" "$wt"
+}
+# OPS-193 round 2: fail-closed shapes found in review.
+test_round2_unresolvable_cd() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "cd -P ~/Builder; cd .git; : > config" "$wt"; x_blocked "$r" "cd -P ~/Builder/.git && echo x > config" "$wt"
+    x_blocked "$r" "cd ~/Builder; cd .git; cd -- hooks; echo x > pre-commit" "$wt"; x_blocked "$r" "cd ~/Builder/.git; cd -; > config" "$wt"
+    x_blocked "$r" "pushd ~/Builder/.git; popd; popd; echo x > config" "$wt"; x_blocked "$r" "cd \$X && echo x > pre-commit" "$wt"
+    x_blocked "$r" "cd ~/Builder/.git && > config" "$wt"; x_blocked "$r" "cd -P \$X; cp /tmp/c config" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "cd $wt && echo x > y" "$main"; x_allowed "$r" "cd -P $wt" "$main"; done
+}
+test_round2_git_template_abbreviations() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git init --t=/tmp/t ~/Builder" "$wt"; x_blocked "$r" "git init --te /tmp/t" "$main"
+    x_blocked "$r" "git init --templ=/tmp/t" "$main"; x_blocked "$r" "git clone --tem /tmp/t a b" "$wt"
+    x_blocked "$r" "git -C ~/Builder init --temp=/tmp/t" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "git init --bare /tmp/newrepo" "$wt"; done
+}
+test_round2_rsync_options_after_operands() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "rsync -a /tmp/src/ ~/Builder/ -v" "$wt"; x_blocked "$r" "rsync -a /tmp/src/ ~/Builder --exc .git" "$wt"
+    x_blocked "$r" "rsync -a --exc .git /tmp/src/ ~/Builder/" "$wt"; x_blocked "$r" "rsync --rec /tmp/src/ ~/Builder/" "$wt"
+    x_blocked "$r" "rsync --arch /tmp/src/ ~/Builder/ --blah" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "rsync -av --delete /tmp/src/ ~/Builder/_worktrees/repo/br/" "$main"; done
+}
+test_round2_command_runners() {
+  for r in sentinel $NS; do
+    x_blocked "$r" "git rebase -x 'cp -r /tmp/src ~/Builder' HEAD~1" "$wt"; x_blocked "$r" "git rebase --exec 'cp -r /tmp/src ~/Builder' main" "$wt"
+    x_blocked "$r" "git bisect run cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "git submodule foreach cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "git -c alias.x='!cp -r /tmp/src ~/Builder' x" "$wt"; x_blocked "$r" "npm exec -- cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "pnpm exec cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "npx cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "yarn dlx cp -r /tmp/src ~/Builder" "$wt"; x_blocked "$r" "npm run x -- cp -r /tmp/src ~/Builder" "$wt"
+    x_blocked "$r" "yarn exec rsync -a /tmp/src/ ~/Builder/" "$wt"
+  done
+  for r in $ROLES; do x_allowed "$r" "npm run build" "$wt"; x_allowed "$r" "git log --oneline" "$wt"; done
+  x_allowed breacher "npm install zod" "$wt"
+}
+
+for f in $(declare -F | awk -v o="${ONLY:-}" '$3 ~ "^test_" o {print $3}'); do "$f"; done   # ONLY=round1 runs a subset
 echo "agent-guard: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

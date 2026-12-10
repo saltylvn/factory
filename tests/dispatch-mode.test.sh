@@ -12,7 +12,16 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 
 mkdir -p "$tmp/bin" "$tmp/ops"
 for c in gh linear; do printf '#!/bin/sh\necho called >> "%s/external-calls"\nexit 1\n' "$tmp" > "$tmp/bin/$c"; chmod +x "$tmp/bin/$c"; done
-export PATH="$tmp/bin:$PATH"
+# OPS-238: the one gh call allowed is the read of ops/dispatch.env on the remote main branch, served from
+# $REMOTE_ENV by tests/fixtures/gh-contents.sh; every other gh call still counts as an external call.
+cat > "$tmp/bin/gh" <<STUB
+#!/bin/sh
+[ "\$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \\
+  && exec bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_ENV"
+echo called >> "$tmp/external-calls"; exit 1
+STUB
+mkdir -p "$tmp/remote"
+export PATH="$tmp/bin:$PATH" REMOTE_ENV="$tmp/remote/dispatch.env" FACTORY_TEST=1
 printf '%s\n' '# header' \
   "$(printf 'Factory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-')" \
   "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\tnpm run check\tready\t-')" \
@@ -47,7 +56,8 @@ approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
 # HEAD has the file as it is on disk, so the older tests run clean; auto syncs first, the OPS-192 tests use auto_base.
 g_() { git -C "$tmp" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 headsync() { [ -e "$tmp/ops/dispatch.env" ] || printf 'MERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/ops/dispatch.env"
-  [ -d "$tmp/.git" ] || g_ init -q; g_ add -A -- ops/dispatch.env; g_ commit -q --allow-empty -m sync; }
+  [ -d "$tmp/.git" ] || g_ init -q; g_ add -A -- ops/dispatch.env; g_ commit -q --allow-empty -m sync
+  cp "$tmp/ops/dispatch.env" "$REMOTE_ENV"; }   # OPS-238: the remote main copy matches too
 eval "$(declare -f auto | sed '1s/^auto /auto_base /')"; auto() { headsync; auto_base "$@"; }
 
 # 1. mode.sh logs MODE=<mode> at the start of every run.
@@ -154,6 +164,15 @@ test_auto_comment_has_scope() { fresh
   t [ "$(jq -r '.comments | keys | join(",")' <<<"$out")" = "OPS-1,OPS-2,OPS-3" ]; }
 test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
   t [ "$(auto "$EXPRESS" < "$tmp/in" | jq -c .comments)" = '{}' ]; }
+# OPS-178: one decision record per approved ticket (scope none has none), once per key.
+export DECISION_LOG="$tmp/logs/decisions.jsonl"; dl() { echo "$DECISION_LOG"; }
+test_auto_decision_record() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
+  auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(wc -l < "$(dl)")" -eq 1 ]; t bash "$S/decision.sh" validate "$(dl)"
+  t [ "$(jq -r '[.kind,.decision,.by,.tier,.subject.ticket,.subject.repo] | join(" ")' "$(dl)")" = "approve approved auto-approve autonomous OPS-1 saltylvn/factory" ]
+  auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(wc -l < "$(dl)")" -eq 1 ]; }
+test_auto_decision_none_scope_no_record() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  t [ "$(approved "$EXPRESS")" = OPS-1 ]; t [ ! -s "$(dl)" ]; }
+
 # Two Acceptance criteria headings (scope-hash.sh exit 5) stop the run: nothing is auto-approved (exit 2).
 test_auto_ambiguous_scope_stops() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a\n## Acceptance criteria\n- b' > "$tmp/in"
   local out; out="$(auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 2 ]; t [ -z "$out" ]; }
@@ -167,8 +186,8 @@ test_auto_bad_description() { fresh; tk OPS-1 Backlog agent-ok Factory | jq -c '
 # mi <id> <state> <labels csv> <project> [pr json] -> one route.sh mission with its project.
 mi() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson pr "${5:-null}" \
   '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), comments:[], blockedBy:[], pr:$pr, project:$p}'; }
-offboard() { mi OPS-1 Todo agent-ok "War Room"; mi OPS-2 "In Review" agent-ok "War Room" '{"ci":"red","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
-  mi OPS-3 "In Review" agent-ok "War Room" '{"ci":"green","headAt":"2026-12-08T10:00:00Z","reviews":[]}'
+offboard() { mi OPS-1 Todo agent-ok "War Room"; mi OPS-2 "In Review" agent-ok "War Room" '{"ci":"red","headAt":"2026-12-08T10:00:00Z","number":2,"headSha":"0123456789abcdef0123456789abcdef01234567","reviews":[]}'
+  mi OPS-3 "In Review" agent-ok "War Room" '{"ci":"green","headAt":"2026-12-08T10:00:00Z","number":3,"headSha":"0123456789abcdef0123456789abcdef01234568","reviews":[]}'
   mi OPS-4 "In Progress" needs-intel "War Room"; mi OPS-5 Todo agent-ok Factory; }
 test_off_repo_no_actions() { for d in "$GUARDED" "$EXPRESS"; do fresh; mode "$d" >/dev/null
   t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[], .blocked[]] | unique')" = '["OPS-5"]' ]; done; }
@@ -194,7 +213,7 @@ test_ops192_auto_deleted_copy_holds() { headsync; rm -f "$ENVF"; local o; o="$(a
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
 test_ops192_auto_no_head_copy_holds() { headsync; g_ rm -q --cached ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
-test_ops192_auto_no_copy_anywhere_holds() { headsync; g_ rm -q ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
+test_ops192_auto_no_copy_anywhere_holds() { headsync; g_ rm -q ops/dispatch.env; g_ commit -q -m rm; rm -f "$REMOTE_ENV"; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-unreadable"]' ]; headsync; }
 # Round 1/3: a replace ref (or core.replaceRefBase, in git config or the environment) cannot forge the HEAD copy.
 forge192() { headsync; printf 'MERGE_GATE_ENABLED=1\n' >> "$ENVF"; g_ show HEAD:./ops/dispatch.env > /dev/null
@@ -217,6 +236,22 @@ test_ops192_auto_git_dir_env_ignored() { headsync; mkdir -p "$tmp/other"; git -C
 # Guarded mode approves nothing and is unchanged by the check (no held key).
 test_ops192_auto_guarded_unchanged() { fresh; headsync; printf 'x\n' >> "$ENVF"; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(auto_base "$GUARDED" < "$tmp/in" 2>/dev/null | jq -c '[.mode, .approve, .held]')" = '["guarded",[],null]' ]; headsync; }
+
+# OPS-238: the settings are the copy merged on the remote main branch. Unreachable, missing, or content that does not
+# match its sha or size: nothing is approved (settings-unreadable). Local moves cannot stand in for the remote copy.
+held238() { t [ "$(jq -c '[.approve, .held]' <<<"$1")" = '[[],"settings-unreadable"]' ]; t [ "$(jq -c .comments <<<"$1")" = '{}' ]; }
+test_ops238_auto_reads_remote() { headsync; local o; o="$(auto192 2>/dev/null)"; t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; }
+test_ops238_auto_remote_unreachable_holds() { headsync; held238 "$(REMOTE_MODE=fail auto192 2>/dev/null)"; }
+test_ops238_auto_remote_missing_holds() { headsync; rm -f "$REMOTE_ENV"; held238 "$(auto192 2>/dev/null)"
+  g_ commit -q --allow-empty -m local; held238 "$(auto192 2>/dev/null)"; headsync; }
+test_ops238_auto_remote_malformed_holds() { local m; for m in dir badjson nocontent badsha badsize; do headsync; held238 "$(REMOTE_MODE=$m auto192 2>/dev/null)"; done; }
+# Root (OPS-238): the checkout the script lives in; FACTORY_ROOT counts only under FACTORY_TEST=1. $tmp/derived has the
+# kill switch on, the decoy FACTORY_ROOT ($tmp) does not.
+test_ops238_auto_root_from_script_path() { fresh; headsync; local d="$tmp/derived" rc
+  rm -rf "$d"; mkdir -p "$d/skills"; cp -R "$here/skills/dispatch" "$here/skills/approve" "$d/skills/"; touch "$d/.kill-switch"
+  tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; audited "$EXPRESS"
+  run238() { rc=0; jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | "$@" bash "$d/skills/dispatch/scripts/auto-approve.sh" >/dev/null 2>&1 || rc=$?; }
+  run238 env FACTORY_TEST=0; t [ "$rc" = 3 ]; run238 env -u FACTORY_TEST; t [ "$rc" = 3 ]; run238 env; t [ "$rc" = 0 ]; rm -rf "$d"; }
 
 test_no_external_calls() { t [ ! -e "$tmp/external-calls" ]; }
 

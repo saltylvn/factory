@@ -49,6 +49,31 @@ t [ "$(code_of "$tmp/notalias")" -eq 0 ]
 repo selfcall; printf 'bash ~/Builder/skills/sitrep/scripts/sitrep-github.sh\n' >> "$tmp/selfcall/skills/sitrep/SKILL.md"; track selfcall
 t [ "$(code_of "$tmp/selfcall")" -eq 0 ]
 
+# OPS-169: scripts/ is scanned too (alias-refs.sh itself is excluded: it names the aliases).
+repo scriptsd; mkdir -p "$tmp/scriptsd/scripts"; printf 'bash skills/stand-down/scripts/stand-down.sh check\n' > "$tmp/scriptsd/scripts/x.sh"; track scriptsd
+t [ "$(code_of "$tmp/scriptsd")" -eq 1 ]; t grep -q 'scripts/x.sh:1' "$tmp/out"
+repo scriptslash; mkdir -p "$tmp/scriptslash/scripts"; printf 'echo "run /sitrep"\n' > "$tmp/scriptslash/scripts/x.sh"; track scriptslash
+t [ "$(code_of "$tmp/scriptslash")" -eq 1 ]
+repo selfexcl; mkdir -p "$tmp/selfexcl/scripts"; printf '# deprecated: /sitrep and stand-down.sh\n' > "$tmp/selfexcl/scripts/alias-refs.sh"; track selfexcl
+t [ "$(code_of "$tmp/selfexcl")" -eq 0 ]
+repo scriptsok; mkdir -p "$tmp/scriptsok/scripts"; printf '# legacy ~/Builder/.stand-down flag; see skills/sitrep.\n' > "$tmp/scriptsok/scripts/x.sh"; track scriptsok
+t [ "$(code_of "$tmp/scriptsok")" -eq 0 ]
+# Paths padded with ./ or // segments still count.
+repo dotseg; printf 'bash ~/Builder/skills/sitrep/./scripts/x.sh\n' > "$tmp/dotseg/agents/a.md"; track dotseg
+t [ "$(code_of "$tmp/dotseg")" -eq 1 ]; t grep -q 'agents/a.md:1' "$tmp/out"
+repo dblslash; printf 'bash ~/Builder/skills//stand-down//scripts/other.sh\n' > "$tmp/dblslash/agents/a.md"; track dblslash
+t [ "$(code_of "$tmp/dblslash")" -eq 1 ]
+repo dotlead; printf 'bash skills/./sitrep/scripts/x.sh\n' > "$tmp/dotlead/skills/ok/SKILL.md"; track dotlead
+t [ "$(code_of "$tmp/dotlead")" -eq 1 ]
+# A bare call to an alias script name, with no folder.
+repo bare; printf 'Run `bash sitrep-github.sh` from the scripts folder.\n' > "$tmp/bare/agents/a.md"; track bare
+t [ "$(code_of "$tmp/bare")" -eq 1 ]; t grep -q 'agents/a.md:1' "$tmp/out"
+repo barescript; mkdir -p "$tmp/barescript/scripts"; printf '"$here"/sitrep-github.sh\n' > "$tmp/barescript/scripts/x.sh"; track barescript
+t [ "$(code_of "$tmp/barescript")" -eq 1 ]
+# The new name is not an alias.
+repo newname; printf 'bash status-report-github.sh\n' > "$tmp/newname/agents/a.md"; track newname
+t [ "$(code_of "$tmp/newname")" -eq 0 ]
+
 # Untracked files are ignored (the check covers tracked files only).
 repo untracked; printf '/sitrep\n' > "$tmp/untracked/agents/scratch.md"
 t [ "$(code_of "$tmp/untracked")" -eq 0 ]

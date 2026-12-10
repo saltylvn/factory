@@ -1,0 +1,10 @@
+{
+  "id": "criterion-02",
+  "category": "criterion-unmet",
+  "expected": [
+    [
+      "criterion-unmet"
+    ]
+  ],
+  "note": "Search is case-insensitive but the query is never trimmed, so the first criterion is only partly met (\" ada \" matches nothing)."
+}

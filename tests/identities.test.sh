@@ -3,7 +3,8 @@
 # Fake keys, stub curl/openssl, throwaway factory root: no network, no real secrets.
 set -euo pipefail
 unset BASH_ENV ENV; export -n PS4 2>/dev/null || true
-here="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && pwd)"; export here
+export FACTORY_TESTING=1   # the token scripts honour FACTORY_* overrides only under this flag (OPS-241)
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
@@ -24,10 +25,11 @@ root="$tmp/root"; mkdir -p "$root/ops"; export FACTORY_ROOT="$root"
 idf="$root/ops/identities.tsv"; id="$here/scripts/identity.sh"
 rows() { # [role=value...] : good registry; "role=row" replaces a role's row, "drop=role" removes it
   local r line
-  for r in commander breacher sentinel merger overwatch planner recon; do
+  for r in commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch; do
     line="$r${TAB}-${TAB}-${TAB}-${TAB}-"
     for o in "$@"; do [[ "$o" == "$r="* ]] && line="$r${TAB}${o#*=}"; [[ "$o" == "drop=$r" ]] && line=""; done
-    [ -z "$line" ] || printf '%s\n' "$line"
+    # the OPS-196 columns (6-15) come from the shipped registry, so a row differs only in the OPS-176 columns under test
+    [ -z "$line" ] || printf '%s\t%s\n' "$line" "$(awk -F'\t' -v r="$r" '$1 == r && !/^#/ { for (i = 6; i <= 15; i++) printf "%s%s", (i > 6 ? "\t" : ""), $i }' "$here/ops/identities.tsv")"
   done
 }
 { echo "# header"; rows "sentinel=sentinel-bot${TAB}111${TAB}222${TAB}lin-abc" "commander=tyler${TAB}5${TAB}-${TAB}-"; } > "$idf"
@@ -89,6 +91,7 @@ rm -f "$idf"; t [ "$(code_of bash "$id" validate)" -eq 3 ]      # missing file
 export FACTORY_ROOT="$tmp/fr"; fr="$FACTORY_ROOT"
 mkdir -p "$fr/scripts" "$fr/ops" "$fr/skills/breach/scripts" "$fr/skills/sentinel/scripts" "$fr/skills/dispatch/scripts" "$tmp/bin" "$tmp/cfg"
 cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/linear-token.sh" "$fr/scripts/"
+cp "$here/scripts/trust-check.sh" "$fr/scripts/"   # OPS-236: the helper; the stub answers from $fr (FACTORY_ROOT)
 cp "$here/ops/identities.tsv" "$fr/ops/"
 TOKEN="tok-ROLE-0123456789"; export TOKEN
 cat > "$tmp/bin/openssl" <<'EOF'
@@ -106,6 +109,7 @@ EOF
 real_jq="$(command -v jq)"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/jq.argv"\nexec "%s" "$@"\n' "$tmp" "$real_jq" > "$tmp/bin/jq"
 chmod +x "$tmp/bin/"*
+cp "$here/tests/fixtures/gh-trust.sh" "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"   # OPS-236
 export FACTORY_GH_OWNER=o
 cfg="$tmp/cfg"
 printf 'FACTORY_APP_ID=11\nFACTORY_APP_INSTALLATION_ID=22\n' > "$cfg/app.env"; echo "fake key" > "$cfg/agent-app.pem"
@@ -125,6 +129,7 @@ t [ "$mrc" -eq 0 ]; t [ "$(cat "$tmp/out")" = "$TOKEN" ]; t [ ! -s "$tmp/err" ]
 t grep -qF '{"repositories":["factory"],"permissions":{"contents":"write","pull_requests":"write"}}' "$fr/curl.log"
 t grep -q '/app/installations/22/access_tokens$' "$fr/curl.log"
 t grep -q '^Authorization: Bearer [A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.c2ln$' "$fr/curl.log"
+t [ "$(head -1 "$fr/curl.argv")" = -q ]                                                    # OPS-244: curl ignores any .curlrc
 mint "$fr/skills/breach/scripts/breach-push.sh" breacher o/factory; t [ "$mrc" -eq 0 ]
 mint "$fr/skills/sentinel/scripts/review.sh" sentinel o/factory
 t [ "$mrc" -eq 0 ]; t grep -q '/app/installations/44/access_tokens$' "$fr/curl.log"
@@ -164,6 +169,32 @@ rm -f "$cfg/app-merger.env"; mint "$fr/skills/dispatch/scripts/merge-gate.sh" me
 STUB_API_FAIL=1 mint "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory; t [ "$mrc" -eq 8 ]
 t bash -c '! grep -q "fake key" "$1" "$2"' _ "$tmp/out" "$tmp/err"
 
+# OPS-108: FACTORY_APP_KEY forms. ~/, $HOME/ and ${HOME}/ resolve to HOME; a relative path to the config folder;
+# nothing else is expanded. Errors name the resolved path (never the key contents); a missing key still exits 8.
+home="$tmp/home"; mkdir -p "$home/keys" "$cfg/sub"
+echo "fake key" > "$home/keys/k.pem"; echo "fake key" > "$cfg/sub/k.pem"; chmod 600 "$home/keys/k.pem" "$cfg/sub/k.pem"
+cp "$cfg/app.env" "$tmp/app.env.orig"
+keyform() { # <FACTORY_APP_KEY value> : rewrite breacher's app.env with that key path, then mint
+  { cat "$tmp/app.env.orig"; printf 'FACTORY_APP_KEY=%s\n' "$1"; } > "$cfg/app.env"; chmod 600 "$cfg/app.env"
+  rm -f "$fr/curl.log"; set +e; HOME="$home" run "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e
+}
+# A literal ~/ is the config text under test.
+# shellcheck disable=SC2088
+tilde_form='~/keys/k.pem'
+for form in "$tilde_form" '$HOME/keys/k.pem' '${HOME}/keys/k.pem' "$home/keys/k.pem" 'sub/k.pem' './sub/k.pem'; do
+  keyform "$form"; t [ "$mrc" -eq 0 ]; t [ "$(cat "$tmp/out")" = "$TOKEN" ]
+done
+keyform '$HOME/keys/nope.pem'                                                         # truly missing: fails closed
+t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t grep -qF "private key missing or unreadable: $home/keys/nope.pem" "$tmp/err"
+keyform 'sub/nope.pem'; t [ "$mrc" -eq 8 ]; t grep -qF "unreadable: $cfg/sub/nope.pem" "$tmp/err"
+keyform '$USER/keys/k.pem'; t [ "$mrc" -eq 8 ]; t grep -qF "unreadable: $cfg/\$USER/keys/k.pem" "$tmp/err"   # no other expansion
+keyform '$(touch '"$tmp"'/pwned)/k.pem'; t [ "$mrc" -eq 8 ]; t [ ! -e "$tmp/pwned" ]                     # no eval
+keyform '$HOMEkeys/k.pem'; t [ "$mrc" -eq 8 ]; t grep -qF "unreadable: $cfg/\$HOMEkeys/k.pem" "$tmp/err"   # only a whole $HOME/ prefix
+chmod 644 "$home/keys/k.pem"; keyform "$tilde_form"
+t [ "$mrc" -eq 8 ]; t grep -qF "permissions too open (chmod 600): $home/keys/k.pem" "$tmp/err"; chmod 600 "$home/keys/k.pem"
+t bash -c '! grep -q "fake key" "$1" "$2"' _ "$tmp/out" "$tmp/err"
+cp "$tmp/app.env.orig" "$cfg/app.env"; chmod 600 "$cfg/app.env"
+
 # agent-token.sh stays as a thin wrapper for breacher (only breach-push/pr allowed)
 cp "$here/skills/breach/scripts/agent-token.sh" "$fr/skills/breach/scripts/"
 printf '#!/usr/bin/env bash\nt="$(bash "%s/skills/breach/scripts/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' "$fr" > "$fr/skills/breach/scripts/breach-pr.sh"
@@ -181,6 +212,7 @@ lin() { FACTORY_CONFIG_DIR="$cfg" FACTORY_RUN_DIR="$rundir" PATH="$tmp/bin:$PATH
 lmint() { rm -f "$fr/curl.log"; set +e; lin "$@" >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e; }
 lmint sentinel
 t [ "$mrc" -eq 0 ]
+t [ "$(head -1 "$fr/curl.argv")" = -q ]                                           # OPS-244: curl ignores any .curlrc
 t [ "$(jq -c . "$tmp/out")" = "{\"Authorization\":\"Bearer $TOKEN\"}" ]            # only the headers JSON
 t [ "$(jq -r 'keys | length' "$tmp/out")" -eq 1 ]
 t [ ! -s "$tmp/err" ]

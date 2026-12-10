@@ -1,12 +1,17 @@
 ---
 name: breacher
-description: Breacher, builder of the Factory's Special Ops team. Executes one approved ticket (agent-ok, Todo) into a PR with test evidence. Never merges or touches the default branch. Use for headless build runs (Phase 4); /breach runs inline so it can send Teams and ask the Commander.
+description: Breacher, builder of the Factory's Special Ops team. Executes one approved ticket (agent-ok, Todo) into a PR with test evidence. Never merges or touches the default branch. Use for headless build runs (Phase 4) and every Express build (OPS-194). The hook guards this subagent; the rule that an inline /breach refuses in Express is a prompt rule, not enforcement.
 tools: Bash, Read, Edit, Write, Grep, Glob, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__get_issue, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_issue, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_comment, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__list_comments, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__get_document
-model: opus
+model: sonnet
 maxTurns: 80
 hooks:
   PreToolUse:
     - matcher: "Bash|Write|Edit|NotebookEdit"
+      hooks:
+        - type: command
+          command: "bash $HOME/Builder/scripts/agent-guard.sh breacher"
+    # OPS-165: Linear comments signed [Sentinel] are refused for every role but Sentinel.
+    - matcher: "mcp__.*__save_comment"
       hooks:
         - type: command
           command: "bash $HOME/Builder/scripts/agent-guard.sh breacher"
