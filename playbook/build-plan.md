@@ -196,8 +196,8 @@ Live PR and ticket status: the Linear milestone and the GitHub pull request list
 | Phase | Delivers | Tickets | Done when | Status |
 | --- | --- | --- | --- | --- |
 | 0. Foundation | Pipeline, dispatch with caps and modes, kill switch, decision records, agent roster, builder App, five Linear apps | about 90 | Shipped | Done |
-| 1. Trust layer | Guard against env tampering, actor verifier, attest job, gate wiring, builder commits as its App | 254, 182, 183, 179, 167 | All merged | 182, 183, 179, 254 done; 167 in review |
-| 2. Prove the identities | First live token per GitHub App role, real App ids in the registry | 175 (GitHub side only), registry ids PR | Each role's token works and its id matches the registry | Unblocked (#104 merged 2026-12-10); needs the Apps' keys from me |
+| 1. Trust layer | Guard against env tampering, actor verifier, attest job, gate wiring, builder commits as its App | 254, 182, 183, 179, 167 | All merged | 182, 183, 179, 254 done, plus the guard follow-up (#114: nested braces, interpreters, `read`/`let`/arithmetic, comment continuations) and gate hardening (#115); 167 (#75) is merged with main and in CI, last |
+| 2. Prove the identities | First live token per GitHub App role, real App ids in the registry | 175 (GitHub side only), registry ids PR | Each role's token works and its id matches the registry | Registry ids merged (#112: logins, user ids, App ids). The guard is hardened (#114), so token minting is unblocked. No bespoke minter: each role's first live token is minted by its real caller (builder in the drill's first PR, merger in the strict-mode proof PR, sentinel once `review.sh` exists), and a wrong App id fails closed |
 | 3. Harden and rename | Close the gaps reviews found. A one-page threat model (a compromised agent, a prompt-injected ticket, a stolen key, a forged review), each threat mapped to its control and test. Runbooks: key rotation every 90 days and replacement in under 15 minutes; reverting a bad merge; rebuilding after losing the Mac. Alerts for four events only: main CI red, a hold that needs me, a free-tier limit near, the kill switch on. The repo name is `the-factory` everywhere | gate fail-closed fix, registry from remote main, threat model, runbooks, alerts, 277 | The strict gate holds on an empty review list; every threat has a control and a test; the rename has a test | Gate fix merged (#109); rename built, in review |
 | 4. The drill | One throwaway ticket from plan to merge with every boundary tripped on purpose, plus a prompt-injected ticket and one end-to-end revert | 77 | Every item checked off with evidence on the ticket | Not started |
 | 5. Cutover | Identity strict and attest enforcing, together; then one PR through in strict mode | cutover PR | The strict-mode PR merges and its decision record shows verified actors | After the drill |
@@ -212,7 +212,7 @@ Live PR and ticket status: the Linear milestone and the GitHub pull request list
 2. #104 with the trimmed guard test matrix, reviewed and merged (done 2026-12-10). No live token was minted before this.
 3. Prove the identities (phase 2).
 4. The gate hardening PR (done, #109).
-5. The rename PR, after the others so it is done once.
+5. The rename PR, after the others so it is done once (done, #113).
 6. #75 last, because it changes commit authorship.
 7. The drill, then the cutover and the strict-mode proof.
 8. Move the work queue to GitHub (phase 6).
@@ -302,4 +302,5 @@ Consider before approving: GitHub API rate limits (5,000 requests an hour per Ap
 ## Changelog
 
 - 2026-12-09: First full plan, checked against Linear and GitHub, then design-reviewed. Decisions written as D1 to D14 (alternatives, why it was built this way, trade-off, when to revisit). Ten gaps from the review folded into the phases: threat model, prompt injection, key lifecycle, rollback, machine loss, alerting (phase 3); the injected ticket and a revert (phase 4); model upgrades, repo onboarding and Claude usage (after v1). Then: Linear dropped; GitHub becomes the single system of record (D12), the move planned as phase 6 (Appendix A), SLTY-180 and #108 parked. the-war-room added as the last phase (7). 36 frozen tickets cancelled; removing the Linear-only code approved for phase 6 step 6; retiring Overwatch and `/status-report` approved for phase 7.
+- 2026-12-10 (later): Merged #112 (registry ids), #113 (rename), #114 (guard follow-up after two Sentinel rounds), #115 (gate hardening), #116 (macOS SIGINT test, closes #111). #75 merged with main (identity exit code 7, bot `factory-builder-agent[bot]`) and waiting on CI. Live token proof is folded into the drill and strict-mode proof instead of a new allowlisted minter.
 - 2026-12-10: Copied into the repo. Status refreshed (#105, #104, #107 and the gate fix #109 merged; rename in review). Max plan noted as temporary. Added the "run a check the way CI runs it" habit.
