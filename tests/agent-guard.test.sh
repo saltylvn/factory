@@ -654,6 +654,95 @@ test_factory_test_overrides_blocked() {
     x_allowed "$r" 'echo "$FACTORY_ROOT"' "$wt"; x_allowed "$r" 'echo "${FACTORY_TESTING:-no}"' "$wt"
   done
 }
+# OPS-254: the scrubbed token-script environment (GH_*, tokens, proxies, CA bundles, XDG_*, HOME) and the shell start-up
+# variables (BASH_ENV, ENV, SHELLOPTS, BASHOPTS) cannot be set by any role, in any form; exported functions are denied.
+# scrub_forms <role> <NAME>: every way the guard knows of to set, export, declare or unset NAME must be blocked.
+scrub_forms() { local r="$1" v="$2"
+  x_blocked "$r" "$v=/tmp/x bash x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; x_blocked "$r" "env $v=1 bash x.sh" "$wt"
+  x_blocked "$r" "declare -x $v=1" "$wt"; x_blocked "$r" "sh -c '$v=1 bash x.sh'" "$wt"; x_blocked "$r" "bash -c \"export $v=/x; ls\"" "$wt"
+  x_blocked "$r" "eval \"$v=1\"" "$wt"; x_blocked "$r" "ls; $v+=x cmd" "$wt"; x_blocked "$r" "readonly $v=1" "$wt"
+  x_blocked "$r" "typeset -x $v=1" "$wt"; x_blocked "$r" "printf -v $v %s x" "$wt"; x_blocked "$r" "read -r $v" "$wt"
+  x_blocked "$r" "unset $v" "$wt"; x_blocked "$r" "echo \${$v:=/tmp/x}" "$wt"; x_blocked "$r" "echo \${$v=/tmp/x}" "$wt"
+  x_blocked "$r" "(( $v=1 ))" "$wt"; x_blocked "$r" "for $v in a; do :; done" "$wt"
+}
+test_scrubbed_env_blocked_every_role() {
+  local v r
+  local names="GH_TOKEN GH_HOST GH_CONFIG_DIR GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY \
+    all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME OPENSSL_CONF \
+    XDG_CONFIG_HOME XDG_DATA_HOME HOME BASH_ENV ENV SHELLOPTS BASHOPTS"
+  # The rules share one name list and no rule looks at the role, so the matrix is split (SLTY-270: this file is the CI floor):
+  # every name in every form for one role; every role in every form for five representative names; every role and name in
+  # the two plain forms.
+  for v in $names; do scrub_forms breacher "$v"; done
+  for r in sentinel $NS; do
+    for v in GH_TOKEN HOME BASH_ENV HTTPS_PROXY XDG_CONFIG_HOME; do scrub_forms "$r" "$v"; done
+    for v in $names; do x_blocked "$r" "$v=/tmp/x bash x.sh" "$wt"; x_blocked "$r" "export $v=/tmp/x" "$wt"; done
+    x_blocked "$r" "GH_'TOKEN'=x bash y.sh" "$wt"; x_blocked "$r" "HO\\ME=/tmp/x bash y.sh" "$wt"; x_blocked "$r" "GH_FOO[0]=x bash y.sh" "$wt"
+    x_blocked "$r" "$(printf "bash <<'X'\nHOME=/tmp/x bash ship.sh\nX")" "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" 'echo "$HOME" "${XDG_CONFIG_HOME:-x}" "$HTTPS_PROXY"' "$wt"; x_allowed "$r" 'cd "$HOME/Builder" && ls' "$wt"
+    x_allowed "$r" 'NODE_ENV=test npm test' "$wt"; x_allowed "$r" 'export PATH="$HOME/bin:$PATH"' "$wt"
+    x_allowed "$r" 'printf "%s\n" "$HOME"' "$wt"; x_allowed "$r" 'ls -a; grep -a x f' "$wt"; x_allowed "$r" 'set -euo pipefail' "$wt"
+  done
+}
+# OPS-254: a variable name the guard cannot read (built from $, a backtick or eval) counts as a scrubbed name (fail closed).
+test_unreadable_env_names_blocked() {
+  local r
+  for r in sentinel $NS; do
+    x_blocked "$r" 'n=HO; export ${n}ME=/tmp/x' "$wt"; x_blocked "$r" 'export "$n=/tmp/x"' "$wt"; x_blocked "$r" 'declare -x $n=1' "$wt"
+    x_blocked "$r" 'env $n=1 bash x.sh' "$wt"; x_blocked "$r" 'env -i "$n=1" bash x.sh' "$wt"; x_blocked "$r" 'unset $n' "$wt"
+    x_blocked "$r" 'eval "$(cat /tmp/e)"' "$wt"; x_blocked "$r" 'eval $x' "$wt"; x_blocked "$r" 'bash -c "$(cat /tmp/e)"' "$wt"
+    x_blocked "$r" 'sh -c $x' "$wt"; x_blocked "$r" 'export `echo HOME`=/x' "$wt"
+    x_blocked "$r" "export \$'\\x48OME=/x'" "$wt"; x_blocked "$r" "H\$'OME'=/x bash y.sh" "$wt"
+    x_blocked "$r" 'declare -n r=HOME; r=/tmp/x' "$wt"; x_blocked "$r" 'local -n r=HOME' "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" 'export FOO="$HOME/x"' "$wt"; x_allowed "$r" 'x=$(pwd); echo "$x"' "$wt"; x_allowed "$r" 'bash -c "echo hi"' "$wt"
+  done
+}
+# OPS-254 (Sentinel round 2 on #94): no exported shell functions (BASH_FUNC_ env names), no allexport, for every role.
+test_exported_functions_blocked() {
+  local r
+  for r in sentinel $NS; do
+    x_blocked "$r" 'f() { :; }; export -f f; bash x.sh' "$wt"; x_blocked "$r" 'f() { :; }; declare -fx f' "$wt"
+    x_blocked "$r" 'typeset -xf f' "$wt"; x_blocked "$r" 'declare -x -f f' "$wt"; x_blocked "$r" 'export -nf f' "$wt"
+    x_blocked "$r" "env 'BASH_FUNC_git%%=() { :; }' bash x.sh" "$wt"; x_blocked "$r" 'BASH_FUNC_gh%%=x bash y.sh' "$wt"
+    x_blocked "$r" 'set -a; f() { :; }; bash x.sh' "$wt"; x_blocked "$r" 'set -o allexport; bash x.sh' "$wt"
+    x_blocked "$r" 'set -ea; bash x.sh' "$wt"
+  done
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    x_allowed "$r" 'f() { :; }; f' "$wt"; x_allowed "$r" 'export FOO=1' "$wt"; x_allowed "$r" 'set -e; set +x' "$wt"
+  done
+}
+# OPS-254: the shell start-up spoofs (OPS-100) now bind breacher too; every ship-script call is shielded from them.
+test_startup_spoofs_blocked_for_breacher() {
+  local c
+  for c in 'BASH_ENV=/tmp/e.sh bash x.sh' 'export BASH_ENV=/tmp/e' 'ENV=/tmp/e sh x.sh' 'SHELLOPTS=xtrace bash x.sh' 'BASHOPTS=extglob bash x.sh' \
+           'PS4=x bash y.sh' 'BASH_XTRACEFD=9 bash y.sh' 'LD_PRELOAD=/tmp/x.so bash y.sh' 'DYLD_INSERT_LIBRARIES=/tmp/x bash y.sh' \
+           'exec -a x bash y.sh'; do
+    x_blocked breacher "bash ~/Builder/skills/breach/scripts/breach-push.sh /w; $c" "$wt"; x_blocked breacher "$c" "$wt"
+  done
+  x_allowed breacher "bash ~/Builder/skills/breach/scripts/breach-push.sh /w" "$wt"
+  x_allowed breacher 'NODE_ENV=test npm test' "$wt"
+}
+# OPS-254: ordinary agent commands that touch HOME, ENV-like words or loops stay allowed (no false positives).
+test_scrubbed_env_rules_allow_ordinary_commands() {
+  local r c
+  for r in sentinel breacher sentinel-team recon overwatch planner; do
+    for c in 'for f in scripts/*.sh; do bash -n "$f"; done' 'for d in "$HOME"/Builder/*; do ls "$d"; done' 'ls $HOME/Builder' \
+             'while read -r line; do echo "$line"; done < file.txt' 'read -r name <<< "$(whoami)"; echo "$name"' \
+             'cd "$HOME/Builder" && export PATH="$HOME/bin:$PATH" && ls' 'echo ${HOME}/x; echo ${HOME:-/tmp}' 'export NODE_ENV=production; npm run build' \
+             'grep -rn "GH_TOKEN" scripts/ | head' 'npm test -- --grep HOME' 'MYHOME=1 npm test' 'HOMEBREW_NO_AUTO_UPDATE=1 brew list' \
+             'git log --oneline -5 && git diff --stat origin/main...HEAD' \
+             'sed -i.bak "s/a/b/" f && diff -a f f.bak'; do
+      x_allowed "$r" "$c" "$wt"
+    done
+  done
+  x_allowed breacher 'bash ~/Builder/skills/breach/scripts/breach-pr.sh saltylvn/the-factory --base main --head b --title "T (OPS-1)" --body-file /tmp/b.md' "$wt"
+  x_allowed breacher 'bash ~/Builder/skills/breach/scripts/breach-push.sh "/w" "saltylvn/the-factory"' "$wt"
+  x_allowed breacher "$(printf 'git commit -m "$(cat <<EOF\nfix: x (OPS-254)\nEOF\n)"')" "$wt"
+}
 # OPS-239: role rules look at the command, not at the data in a quoted heredoc body (a review may say "git commit" or "gh api").
 test_sentinel_review_body_words_allowed() {
   local h="gh pr review 8 --repo a/b --comment --body-file -"
@@ -715,6 +804,41 @@ test_round2_command_runners() {
   done
   for r in $ROLES; do x_allowed "$r" "npm run build" "$wt"; x_allowed "$r" "git log --oneline" "$wt"; done
   x_allowed breacher "npm install zod" "$wt"
+}
+
+# OPS-254, Sentinel round 1 on #104: names built at run time (brace expansion, a command line fed to a shell, xargs),
+# and ordinary commands that only mention these names (a regex ending in $, prose, printf, brace expansion) stay allowed.
+test_scrubbed_env_names_built_at_run_time() {
+  local r c
+  for r in breacher sentinel planner; do
+    for c in 'export BASH_{ENV,X}=/tmp/e.sh; bash x.sh' 'export SHELL{OPTS,X}=xtrace; bash x.sh' 'export {HOME,FOO}=/tmp/x' \
+             'declare -x H{O,}ME=/tmp/x' 'env {HOME,X}=/tmp/x bash x.sh' 'BASH_{ENV,X}=/tmp/e.sh bash x.sh' \
+             "printf 'BASH_E%s=/tmp/e' NV | xargs -I% bash -c 'export %; bash x.sh'" "printf 'export BASH_E%s=/tmp/e' NV | bash" \
+             "printf 'export HOME=/tmp' | sh -s" "bash <(printf 'export HOME=/tmp')" "source <(printf 'export GH_TOKEN=x')" \
+             "printf -v GH_TOKEN %s x" "echo 'a' | /bin/bash" "echo x | env bash"; do
+      x_blocked "$r" "$c" "$wt"
+    done
+  done
+}
+test_scrubbed_env_rules_allow_mentions() {
+  local r c
+  for r in breacher sentinel planner; do
+    for c in "printf 'missing HOME\\n' >&2" "printf '%s\\n' \"\$HOME\"" 'cp x.{sh,bak}' 'ls tests/{a,b}.sh' 'git diff main..HEAD --stat' \
+             'git config user.{name,email}' 'echo {a,b}.txt' 'jq -n . | bash scripts/x.sh role' 'echo x | bash scripts/x.sh' \
+             ; do
+      x_allowed "$r" "$c" "$wt"
+    done
+  done
+  # Sentinel: a $ at the end of a single-quoted regex is not ANSI-C quoting (the OPS-165 rule still refuses any $' or $" for
+  # the other roles, as on main).
+  for c in "grep -nE 'set -euo pipefail\$' scripts/*.sh" "jq -r '.[] | select(.name|test(\"^agent-guard\$\"))' f.json" "echo \"cost \$5\" 'and \$' done"; do
+    x_allowed sentinel "$c" "$wt"
+  done
+  x_blocked sentinel "echo \$'\\x42ASH_ENV'" "$wt"          # ANSI-C quoting outside single quotes is still refused
+  x_blocked breacher "export B\$'\\x41'SH_ENV=/tmp/e.sh" "$wt"
+  # a quoted-heredoc review body may name the variables (Sentinel quotes findings in this area)
+  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. The script runs read -r GH_TOKEN and unset HOME, export BASH_ENV=x\nMSG" "$h")" "$wt"
 }
 
 for f in $(declare -F | awk -v o="${ONLY:-}" '$3 ~ "^test_" o {print $3}'); do "$f"; done   # ONLY=round1 runs a subset

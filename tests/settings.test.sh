@@ -12,7 +12,7 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 mkdir -p "$tmp/ops"
 printf '%s\n' '# header' \
   "$(printf 'Factory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready')" \
-  "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\t-\tready')" \
+  "$(printf 'War Room\tsaltylvn/the-war-room\tprojects/war-room\t-\tready')" \
   "$(printf 'frisco\tsaltylvn/frisco\tprojects/frisco\t-\tready')" \
   "$(printf 'pilot\tsaltylvn/pilot\tprojects/_sandbox/pilot\t-\tready')" > "$tmp/ops/projects.tsv"
 
@@ -23,12 +23,12 @@ run() { local rc=0; env FACTORY_ROOT="$tmp" "$@" bash "$ss" >"$tmp/out" 2>"$tmp/
 out() { cat "$tmp/out"; }
 guarded_fallback() { [ "$(cat "$tmp/rc")" = 0 ] && [ "$(out)" = "$(printf 'MODE=guarded\nREPOS=none')" ] && [ "$(wc -l <"$tmp/err" | tr -d ' ')" = 1 ]; }
 J() { printf '{"version":1,"mode":"%s","repos":{%s},"updatedAt":"2026-12-08T09:00:00Z"}' "$1" "$2"; }
-valid="$(J express '"saltylvn/the-factory":"express","saltylvn/war-room":"guarded","saltylvn/pilot":"prototype"')"
+valid="$(J express '"saltylvn/the-factory":"express","saltylvn/the-war-room":"guarded","saltylvn/pilot":"prototype"')"
 
 test_valid() {
   doc "$valid" >"$tmp/in"; run
   t [ "$(cat "$tmp/rc")" = 0 ]
-  t [ "$(out)" = "$(printf 'MODE=express\nREPO saltylvn/pilot prototype\nREPO saltylvn/the-factory express\nREPO saltylvn/war-room guarded')" ]
+  t [ "$(out)" = "$(printf 'MODE=express\nREPO saltylvn/pilot prototype\nREPO saltylvn/the-factory express\nREPO saltylvn/the-war-room guarded')" ]
   t [ ! -s "$tmp/err" ]
 }
 test_valid_from_file_arg() {
@@ -88,7 +88,7 @@ test_text_is_data() {
 test_modes_doc_seed_is_valid() {
   # The seed block in playbook/patterns/modes.md must itself parse (it is what the Linear doc holds).
   cp "$here/playbook/patterns/modes.md" "$tmp/in"; run
-  t [ "$(out)" = "$(printf 'MODE=guarded\nREPO saltylvn/the-factory guarded\nREPO saltylvn/war-room guarded')" ]
+  t [ "$(out)" = "$(printf 'MODE=guarded\nREPO saltylvn/the-factory guarded\nREPO saltylvn/the-war-room guarded')" ]
 }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done

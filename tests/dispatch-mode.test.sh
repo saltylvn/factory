@@ -24,7 +24,7 @@ mkdir -p "$tmp/remote"
 export PATH="$tmp/bin:$PATH" REMOTE_ENV="$tmp/remote/dispatch.env" FACTORY_TEST=1
 printf '%s\n' '# header' \
   "$(printf 'Factory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready\t-')" \
-  "$(printf 'War Room\tsaltylvn/war-room\tprojects/war-room\tnpm run check\tready\t-')" \
+  "$(printf 'War Room\tsaltylvn/the-war-room\tprojects/war-room\tnpm run check\tready\t-')" \
   "$(printf 'frisco\tsaltylvn/frisco\tprojects/frisco\t-\tready\t-')" \
   "$(printf 'pilot\tsaltylvn/pilot\tprojects/_sandbox/pilot\t-\tready\t-')" > "$tmp/ops/projects.tsv"
 
@@ -33,7 +33,7 @@ export FACTORY_ROOT="$tmp" DISPATCH_LOG="$tmp/logs/dispatch.log"
 fresh() { rm -rf "$tmp/logs" "$tmp/.kill-switch" "$tmp/ops/sprint.env"; }
 # doc <mode> <repos json body>: a Factory settings doc with one json block.
 doc() { printf '# Factory settings\n\n```json\n{"version":1,"mode":"%s","repos":{%s},"updatedAt":"2026-12-08T09:00:00Z"}\n```\n' "$1" "${2:-}"; }
-REPOS='"saltylvn/the-factory":"express","saltylvn/war-room":"off","saltylvn/pilot":"prototype"'
+REPOS='"saltylvn/the-factory":"express","saltylvn/the-war-room":"off","saltylvn/pilot":"prototype"'
 EXPRESS="$(doc express "$REPOS")"; GUARDED="$(doc guarded "$REPOS")"
 # mode <doc> [now] -> mode.sh output; exit code in $tmp/rc.
 mode() { local rc=0; DISPATCH_NOW="${2:-$NOW}" bash "$S/mode.sh" <<<"$1" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
