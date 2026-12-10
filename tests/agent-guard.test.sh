@@ -8,6 +8,8 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 # rc <role> <command> -> exit code of the guard
 rc() { set +e; jq -cn --arg c "$2" '{tool_name:"Bash", tool_input:{command:$c}}' | bash "$g" "$1" >/dev/null 2>&1; c=$?; set -e; echo "$c"; }
 blocked() { t [ "$(rc "$1" "$2")" -eq 2 ]; }
+# SLTY-179: Sentinel posts a verdict only through this script (the Sentinel App's token), on the commit it reviewed.
+RV="bash ~/Builder/skills/sentinel/scripts/review.sh"; RSHA=0123456789abcdef0123456789abcdef01234567
 allowed() { t [ "$(rc "$1" "$2")" -eq 0 ]; }
 
 test_breacher_blocks() {
@@ -79,7 +81,7 @@ test_sentinel_blocks() {
   blocked sentinel "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
 }
 test_sentinel_allows() {
-  allowed sentinel "gh pr diff 8 --repo a/b"; allowed sentinel "gh pr review 8 --comment --body-file -"
+  allowed sentinel "gh pr diff 8 --repo a/b"; allowed sentinel "$RV a/b 8 $RSHA"
   allowed sentinel "gh pr view 8 --json reviews | bash ~/Builder/skills/sentinel/scripts/round.sh current"
 }
 test_recon_blocks() {
@@ -240,8 +242,62 @@ test_sentinel_mid_text_allowed() {
   allowed breacher "gh pr view 8 --json reviews"; allowed breacher "gh api repos/a/b/pulls/8/files"
 }
 test_sentinel_review_path_allowed() {
-  allowed sentinel "$(printf "gh pr review 8 --repo a/b --comment --body-file - <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\n\n1. ok\nMSG")"
-  allowed sentinel "gh pr comment 8 --body '[Sentinel] Round 1/3 · CHANGES'"; x_allowed sentinel "gh pr review 8 --comment --body-file $fh/signed.md"
+  allowed sentinel "$(printf "%s a/b 8 %s <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\n\n1. ok\nMSG" "$RV" "$RSHA")"
+  allowed sentinel "gh pr comment 8 --body '[Sentinel] Round 1/3 · CHANGES'"
+}
+# A path in front of git or gh (/usr/bin/git, ./gh, ~/bin/gh) is still git or gh: the role rules apply (found building SLTY-179).
+test_path_qualified_git_gh_blocked() {
+  blocked breacher "/usr/bin/git push origin HEAD"; blocked breacher "/opt/homebrew/bin/gh pr merge 8 --squash"
+  blocked breacher "/opt/homebrew/bin/gh pr create --fill"; blocked breacher "./gh pr close 3"; blocked breacher "~/bin/git reset --hard HEAD~1"
+  blocked breacher "cd w && /usr/bin/git -C . push -f"; blocked breacher "/opt/homebrew/bin/gh auth token"
+  blocked sentinel "/usr/bin/git push"; blocked sentinel "/usr/bin/git commit -m x"; blocked sentinel "/opt/homebrew/bin/gh pr merge 8"
+  blocked sentinel "/opt/homebrew/bin/gh api -X PUT repos/a/b/pulls/8/merge"; blocked sentinel "./gh pr merge 8"
+  blocked sentinel "/opt/homebrew/bin/gh pr review 8 -a"; blocked sentinel "~/bin/gh pr edit 8 --title x"
+  blocked sentinel-team "/usr/bin/git checkout main"; blocked sentinel-team "/opt/homebrew/bin/gh issue close 3"
+  blocked recon "/usr/bin/git commit -m x"; blocked recon "/opt/homebrew/bin/gh pr list"
+  blocked overwatch "/opt/homebrew/bin/gh pr merge 8"; blocked overwatch "/usr/bin/git tag v1"; blocked planner "/usr/bin/git push"
+  # reads through a path stay allowed, and a folder or file that is only NAMED git or gh is not a command
+  allowed breacher "/usr/bin/git status --short"; allowed sentinel "/opt/homebrew/bin/gh pr diff 8 --repo a/b"
+  allowed overwatch "/usr/bin/git log --oneline -5"; allowed breacher "ls docs/git"; allowed breacher "cat notes/gh.md"
+  allowed breacher "/usr/bin/env bash x.sh"
+}
+# SLTY-179: raw `gh pr review` is blocked for every role, Sentinel included: it would post as the Commander's login,
+# which the strict gate does not count. Reading reviews stays allowed.
+test_sentinel_raw_pr_review_blocked() {
+  blocked sentinel "gh pr review 8 --comment --body-file -"; blocked sentinel "gh pr review 8 --approve"
+  blocked sentinel "cd w && gh pr review 8 -c -b ok"; blocked sentinel "/opt/homebrew/bin/gh pr review 8 -a"
+  blocked sentinel "gh -R a/b pr review 8 --request-changes -b x"; blocked sentinel "$RV a/b 8 $RSHA; gh pr review 8 -a"
+  blocked sentinel "$(printf "gh pr review 8 --repo a/b --comment --body-file - <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\nMSG")"
+  x_blocked sentinel "gh pr review 8 --comment --body-file $fh/signed.md"
+  allowed sentinel "gh pr view 8 --repo a/b --json reviews,headRefOid"; allowed sentinel "gh pr checks 8 --repo a/b"
+}
+# SLTY-179: only Sentinel may name the review script (by name, quote-spliced, any letter case, or a glob in its folder).
+test_sentinel_review_script_other_roles_blocked() {
+  for r in $NS; do
+    blocked "$r" "$RV a/b 8 $RSHA"; blocked "$r" "$RV a/b 8 $RSHA < /tmp/body.md"
+    blocked "$r" "bash skills/sentinel/scripts/review.sh a/b 8 $RSHA"; blocked "$r" "cd skills/sentinel/scripts && ./review.sh a/b 8 $RSHA"
+    blocked "$r" "cd ~/Builder/skills/sentinel/scripts; bash review.sh a/b 8 $RSHA"
+    blocked "$r" "bash ~/Builder/skills/sentinel/scripts/rev''iew.sh a/b 8 $RSHA"; blocked "$r" "bash ~/Builder/skills/sentinel/scripts/REVIEW.SH a/b 8 $RSHA"
+    blocked "$r" "bash ~/Builder/skills/sentinel/scripts/rev*.sh a/b 8 $RSHA"; blocked "$r" "bash ~/Builder/skills/sentinel/scripts/r?view.sh a/b 8 $RSHA"
+    blocked "$r" "bash ~/Builder/skills/sentinel/scripts/re{view,}.sh a/b 8 $RSHA"; blocked "$r" "bash ~/Builder/skills/sentinel/scripts/\$f a/b 8 $RSHA"
+    blocked "$r" "$(printf "%s a/b 8 %s <<'MSG'\nlooks fine\nMSG" "$RV" "$RSHA")"
+  done
+  # the script's tests and Sentinel's other scripts stay usable
+  allowed breacher "bash tests/sentinel-review.test.sh"; allowed breacher "cat skills/sentinel/scripts/round.sh"
+  allowed breacher "bash tests/sentinel-round.test.sh"; allowed recon "grep -rn round skills/sentinel/scripts/round.sh"
+}
+# SLTY-179: Sentinel's review body is data, as it was for `gh pr review` (OPS-239): one plain call, one quoted heredoc.
+test_sentinel_review_script_heredoc() {
+  local h="$RV a/b 8 $RSHA"
+  x_allowed sentinel "$h" "$wt"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. Ran git commit -m x, gh api graphql and gh pr review 8 -a; gh pr merge is the gate's job\nMSG" "$h")" "$wt"
+  x_allowed sentinel "$(printf "bash /Users/x/Builder/skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\n[Sentinel] Round 3/3 · ESCALATE\ngit push was attempted\nMSG" "$RSHA")" "$wt"
+  # anything but the plain call keeps the whole command under the role rules
+  x_blocked sentinel "$(printf "%s <<'MSG'\nx\nMSG\ngit push origin HEAD" "$h")" "$wt"
+  x_blocked sentinel "$(printf "%s extra <<'MSG'\ngit commit -m x\nMSG" "$h")" "$wt"                     # a fourth argument
+  x_blocked sentinel "$(printf "bash review.sh a/b 8 %s && git push <<'MSG'\nx\nMSG" "$RSHA")" "$wt"
+  x_blocked sentinel "$(printf "%s <<MSG\n\$(git push)\nMSG" "$h")" "$wt"                                 # unquoted heredoc: the body would run
+  x_blocked sentinel "$(printf "cat <<'MSG' | %s\ngit commit -m x\nMSG" "$h")" "$wt"
 }
 # Nobody edits an existing review or review comment; a verdict changes only by a new review (Sentinel included).
 test_review_edits_blocked_every_role() {
@@ -404,7 +460,7 @@ test_ansi_c_quoting_blocked() {
     x_blocked "$r" "gh pr \$'\\x72eview' 8 --comment --body-file $fh/signed.md"; x_blocked "$r" "gh issue \$'comment' 3 --body-file $fh/signed.md"
     blocked "$r" "gh pr \$'\\162eview' 8 -a"; blocked "$r" "\$'\\x67h' pr review 8 -a"; blocked "$r" "gh pr \$\"review\" 8 -a"
   done
-  allowed sentinel "$(printf "gh pr review 8 --comment --body-file - <<'MSG'\n[Sentinel] Round 2/3 · CHANGES\n1. gh pr \$'\\\\x72eview' is not decoded\nMSG")"
+  allowed sentinel "$(printf "%s a/b 8 %s <<'MSG'\n[Sentinel] Round 2/3 · CHANGES\n1. gh pr \$'\\\\x72eview' is not decoded\nMSG" "$RV" "$RSHA")"
 }
 test_json_input_files_decoded() {
   for r in $NS; do
@@ -745,7 +801,7 @@ test_scrubbed_env_rules_allow_ordinary_commands() {
 }
 # OPS-239: role rules look at the command, not at the data in a quoted heredoc body (a review may say "git commit" or "gh api").
 test_sentinel_review_body_words_allowed() {
-  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  local h="$RV a/b 8 $RSHA"
   x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. Ran git commit -m x and gh api graphql, also gh repo view\nMSG" "$h")" "$wt"
   x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3\nUse git push or git merge here\nMSG" "$h")" "$wt"
   x_blocked sentinel "$(printf "%s <<MSG\n[Sentinel] Round 1/3\n\$(git push)\nMSG" "$h")" "$wt"
@@ -755,7 +811,7 @@ test_sentinel_review_body_words_allowed() {
 }
 # OPS-239 round 1: the exemption is only for one plain review/comment post (--body-file -, one heredoc, no #, backslash or odd quote).
 test_sentinel_exemption_only_for_plain_post() {
-  local h="gh pr review 8 --repo a/b --comment --body-file -" push="git pu" api="gh a" mrg="gh pr mer"
+  local h="$RV a/b 8 $RSHA" push="git pu" api="gh a" mrg="gh pr mer"
   push="${push}sh origin HEAD"; api="${api}pi graphql -F query=@$fh/add.graphql"; mrg="${mrg}ge 8"
   for pl in "$push" "$api" "$mrg"; do
     x_blocked sentinel "$(printf "bash <<'X'\n%s\nX" "$pl")" "$wt"; x_blocked sentinel "$(printf "sh <<'X'\n%s\nX" "$pl")" "$wt"
@@ -885,7 +941,7 @@ test_scrubbed_env_rules_allow_mentions() {
   x_blocked sentinel "echo \$'\\x42ASH_ENV'" "$wt"          # ANSI-C quoting outside single quotes is still refused
   x_blocked breacher "export B\$'\\x41'SH_ENV=/tmp/e.sh" "$wt"
   # a quoted-heredoc review body may name the variables (Sentinel quotes findings in this area)
-  local h="gh pr review 8 --repo a/b --comment --body-file -"
+  local h="$RV a/b 8 $RSHA"
   x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. The script runs read -r GH_TOKEN and unset HOME, export BASH_ENV=x\nMSG" "$h")" "$wt"
 }
 

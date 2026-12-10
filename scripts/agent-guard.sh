@@ -27,6 +27,9 @@
 #   *PullRequestReview mutation, no api.github.com, gh auth, --edit-last/--delete-last, and no text that starts a
 #   body with [Sentinel] (inline, heredoc, --body-file/-F/--input/=@ file, Linear save_comment). A post (gh pr/issue
 #   comment, gh api with fields) must be one plain command: body inline, from a heredoc, or from a readable file.
+# - SLTY-179: Sentinel posts a verdict only through skills/sentinel/scripts/review.sh (the Sentinel App's token, on the
+#   commit it reviewed), so raw `gh pr review` is blocked for Sentinel too, and no other role may name that script.
+#   Like the ship scripts this is a text match: a script file an agent writes and runs is not seen here.
 # - Every role, Sentinel included: no edit of an existing review or review comment (updatePullRequestReview*,
 #   REST reviews/<id> or pulls/comments/<id>), no gh alias/extension and no git alias (they hide a command).
 # - Every role: never write ops/dispatch.env or ops/risky-paths.txt in the main checkout ($HOME/Builder and
@@ -219,9 +222,11 @@ while IFS= read -r l || [ -n "$l" ]; do
 done <<<"$cmd"
 
 S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a path or name)
+CMDW='(^|[^[:alnum:]_.-])'                  # a command word, also after a path (/usr/bin/git, ./gh)
 # OPS-239: the subcommand also ends at ) ; & | quotes etc., so "$(git push)" is not missed.
-git_sub() { echo "${B}git(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
-gh_sub()  { echo "${B}gh(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
+# git and gh start at CMDW, not B: a path in front (/usr/bin/git push) is the same command and must not dodge a role rule.
+git_sub() { echo "${CMDW}git(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
+gh_sub()  { echo "${CMDW}gh(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
 word()    { echo "${B}($1)(${S}|$)"; }
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
@@ -242,8 +247,9 @@ case "$role" in
                    "$(git_sub 'reset')${S}*--hard" "$(git_sub 'clean')" "$(gh_sub 'pr'"$S"'+create')" "$(gh_sub 'auth')"
                    "$(word 'printenv|env')" "${B}(export|declare|typeset)${S}+-p" "\\\$\\{?(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|FACTORY_AGENT_TOKEN)"
                    "${B}security${S}[^;&|]*find-(generic|internet)-password") ;;
+  # SLTY-179: no raw `gh pr review` for Sentinel either: a verdict goes through skills/sentinel/scripts/review.sh only.
   sentinel) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
-                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create)')" "$(gh_sub 'api|repo')" "$BREACH_SHIP") ;;
+                   "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review)')" "$(gh_sub 'api|repo')" "$BREACH_SHIP") ;;
   # Sentinel Teams report to Sentinel only: no PR review or comment, no issue writes.
   sentinel-team) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue')" "$BREACH_SHIP") ;;
@@ -269,11 +275,13 @@ if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
   if [[ "$l1" =~ $qhd && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[3]}" ]]; then
     d="${BASH_REMATCH[2]}"; lastl="${rs##*$'\n'}"; bd=""; [[ "$rs" == *$'\n'* ]] && bd="${rs%$'\n'*}"
     # Round 1: line 1 must be one plain `gh pr review|comment ... --body-file -` with exactly one `<<`; same head1 checks as the post rule.
+    # SLTY-179: or one plain `bash <path>/skills/sentinel/scripts/review.sh <repo> <pr> <sha>` (the body on stdin is data).
     h1="${l1/"${BASH_REMATCH[0]}"/ }"; nlt="${l1//[^<]/}"; q1="${h1//[^\']/}"; q2="${h1//[^\"]/}"
     if [ "$(sed $'s/^\t*//' <<<"$lastl")" = "$d" ] && ! grep -qx $'\t*'"$d" <<<"$bd" && ! grep -q '\\$' <<<"$l1" \
        && [ "${#nlt}" -eq 2 ] && [ $(( ${#q1} % 2 )) -eq 0 ] && [ $(( ${#q2} % 2 )) -eq 0 ] \
        && ! grep -q '[#\\;&|<>$`()]' <<<"$h1" \
-       && grep -Eq "^${S}*gh${S}+pr${S}+(review|comment)${S}" <<<"$h1" && grep -Eq -- "${S}--body-file${S}+-(${S}|\$)" <<<"$h1"; then rcmd="$l1"; fi
+       && { { grep -Eq "^${S}*gh${S}+pr${S}+(review|comment)${S}" <<<"$h1" && grep -Eq -- "${S}--body-file${S}+-(${S}|\$)" <<<"$h1"; } \
+            || grep -Eq "^${S}*bash${S}+[^[:space:]]*skills/sentinel/scripts/review\\.sh(${S}+[A-Za-z0-9_./-]+){3}${S}*\$" <<<"$h1"; }; then rcmd="$l1"; fi
   fi
 fi
 for r in "${rules[@]}"; do
@@ -337,7 +345,6 @@ fi
 
 # ---- OPS-165 ----
 ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"   # quotes and backslashes removed: g''h, update''PullRequestReview
-CMDW='(^|[^[:alnum:]_.-])'           # a command word, also after a path (/usr/bin/git)
 both() { grep -Eiq -- "$1" <<<"$cmd" || grep -Eiq -- "$1" <<<"$ncmd"; }
 
 # Every role, Sentinel included: no edit of an existing review or review comment; no alias that hides a command.
@@ -350,7 +357,8 @@ if [ "$role" != "sentinel" ]; then
   for r in "${CMDW}gh(${S}[^;&|]*)?${S}pr(${S}[^;&|]*)?${S}review(${S}|$)" "pulls/[^[:space:]/]+/reviews" "PullRequestReview" \
            "(api|uploads)\\.github\\.com" "${CMDW}gh(${S}[^;&|]*)?${S}auth(${S}|$)" "issues/comments/[0-9]" "--(edit|delete)-last" \
            "(^|[=@\"'({]|--body${S}+|-b${S}+)${SIG}" '\\(x5[bB]|133|u005[bB]|U0000005[bB])' \
-           "-[[:alnum:]]*b(=|${S}*)${SIG}"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]
+           "-[[:alnum:]]*b(=|${S}*)${SIG}" \
+           "review\\.sh" "sentinel/scripts/[^[:space:];&|]*[][*?{\$]"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]. SLTY-179: Sentinel's review script, by name (any case, quotes spliced) or a glob, brace or variable in its folder
     if both "$r"; then block "only Sentinel reviews or signs [Sentinel]: $(head -c 80 <<<"$cmd")"; fi
   done
   # Round 2: ANSI-C or locale quoting ($'\x72eview', $"...") can spell any word the rules look for; never decoded here.
