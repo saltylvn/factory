@@ -9,6 +9,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$here/playbook/patterns/separation-of-duties.md"
 pass=0; fail=0
+_not() { ! "$@"; }
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 
 # matrix <doc> -> the json block
@@ -50,8 +51,11 @@ agent_doc_violations() {
   done
   true
 }
-# OPS-240: the Linear connector id. A Linear-named tool (short name in LINEAR_TOOLS) must come from this server.
-LINEAR_MCP='8f1ebf74-6986-4ce7-9cf3-55e8686081db'
+# OPS-240 / SLTY-180: an agent's Linear tools come only from its OWN inline server `linear-<role>` (an app user whose id the
+# registry issued), never from the shared connector (the Commander's own login) or another role's server. A Linear-named tool
+# (short name in LINEAR_TOOLS) from any other server fails. sentinel-team reads through Sentinel's server (read tools only).
+LINEAR_MCP='8f1ebf74-6986-4ce7-9cf3-55e8686081db'   # the shared connector: denied for every agent
+own_linear_server() { case "$1" in sentinel-team) echo linear-sentinel ;; *) echo "linear-$1" ;; esac; }
 LINEAR_TOOLS='get_issue save_issue save_comment list_comments get_document save_document list_issues list_projects list_issue_labels list_documents'
 # matches <name> <glob>...  (true when name matches any glob)
 # shellcheck disable=SC2053  # the unquoted right side is the glob match
@@ -75,8 +79,8 @@ violations() {
   while IFS= read -r t1; do
     [[ "$t1" == mcp__* ]] || continue
     server="${t1#mcp__}"; server="${server%%__*}"; short="${t1#mcp__*__}"
-    if matches "$short" $LINEAR_TOOLS && [[ "$server" != "$LINEAR_MCP" ]]; then
-      echo "$role: holds $short from foreign server $server, not the Linear connector"; bad=1
+    if matches "$short" $LINEAR_TOOLS && [[ "$server" != "$(own_linear_server "$role")" ]]; then
+      echo "$role: holds $short from foreign server $server, not its own $(own_linear_server "$role")"; bad=1
     fi
   done <<<"$raw"
   while IFS= read -r tool; do
@@ -249,10 +253,31 @@ test_foreign_server_linear_tool_fails() {
   # Another MCP server exposing a Linear-named tool must not pass the allow list by its short name.
   fixture "$d" sentinel "Bash, Read, mcp__deadbeef-0000-4000-8000-000000000000__save_issue" sentinel
   out="$(violations sentinel "$d/sentinel.md" "$DOC" 2>&1)" && t false || t grep -q 'foreign server' <<<"$out"
-  # Control: the same tool from the pinned Linear connector id passes.
+  # The shared connector (the Commander's login) and another role's server both fail; the role's own server passes.
   fixture "$d" sentinel "Bash, Read, mcp__${LINEAR_MCP}__save_issue" sentinel
+  out="$(violations sentinel "$d/sentinel.md" "$DOC" 2>&1)" && t false || t grep -q 'foreign server' <<<"$out"
+  fixture "$d" recon "Bash, Read, mcp__linear-sentinel__get_issue" recon
+  out="$(violations recon "$d/recon.md" "$DOC" 2>&1)" && t false || t grep -q 'not its own linear-recon' <<<"$out"
+  fixture "$d" sentinel "Bash, Read, mcp__linear-sentinel__save_issue" sentinel
   t violations sentinel "$d/sentinel.md" "$DOC"
   rm -rf "$d"
+}
+
+# SLTY-180: each agent file defines its own inline Linear server (HTTP, headersHelper = linear-token.sh <role>), names only that
+# server's tools, and denies the shared connector. Frontmatter only; the identity itself is checked live (agents/README.md).
+test_agents_define_their_own_linear_server() {
+  local f a tr fm
+  for f in "$here"/agents/*.md; do
+    a="$(basename "$f" .md)"; [ "$a" = README ] && continue
+    tr="$(own_linear_server "$a")"; tr="${tr#linear-}"; fm="$(frontmatter "$f")"
+    t grep -q "^  - linear-$tr:\$" <<<"$fm"
+    t grep -q '^      type: http$' <<<"$fm"
+    t grep -q '^      url: https://mcp.linear.app/mcp$' <<<"$fm"
+    t grep -qF "headersHelper: \"bash \$HOME/Builder/scripts/linear-token.sh $tr\"" <<<"$fm"
+    t grep -qE "^disallowedTools:.*mcp__$LINEAR_MCP" <<<"$fm"
+    t _not grep -qF "mcp__${LINEAR_MCP}__" "$f"            # no allowlist entry from the shared connector
+    t [ "$(grep -c '^  - linear-' <<<"$fm")" -eq 1 ]       # exactly one Linear server per agent
+  done
 }
 
 test_enforced_by_ticket_refs_are_valid() {
