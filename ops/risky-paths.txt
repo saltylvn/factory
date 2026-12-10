@@ -45,6 +45,7 @@ ops/projects.tsv
 # Identity registry and the scripts that mint role credentials (OPS-176).
 ops/identities.tsv
 scripts/identity.sh
+scripts/verify-actors.sh
 scripts/app-token.sh
 scripts/linear-token.sh
 scripts/trust-check.sh
