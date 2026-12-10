@@ -196,9 +196,9 @@ Live PR and ticket status: the Linear milestone and the GitHub pull request list
 | Phase | Delivers | Tickets | Done when | Status |
 | --- | --- | --- | --- | --- |
 | 0. Foundation | Pipeline, dispatch with caps and modes, kill switch, decision records, agent roster, builder App, five Linear apps | about 90 | Shipped | Done |
-| 1. Trust layer | Guard against env tampering, actor verifier, attest job, gate wiring, builder commits as its App | 254, 182, 183, 179, 167 | All merged | 182, 183, 179 done; 254, 167 in review |
-| 2. Prove the identities | First live token per GitHub App role, real App ids in the registry | 175 (GitHub side only), registry ids PR | Each role's token works and its id matches the registry | After #104 merges |
-| 3. Harden and rename | Close the gaps reviews found. A one-page threat model (a compromised agent, a prompt-injected ticket, a stolen key, a forged review), each threat mapped to its control and test. Runbooks: key rotation every 90 days and replacement in under 15 minutes; reverting a bad merge; rebuilding after losing the Mac. Alerts for four events only: main CI red, a hold that needs me, a free-tier limit near, the kill switch on. The repo name is `the-factory` everywhere | gate fail-closed fix, registry from remote main, threat model, runbooks, alerts, 277 | The strict gate holds on an empty review list; every threat has a control and a test; the rename has a test | Gate fix and rename built; in review |
+| 1. Trust layer | Guard against env tampering, actor verifier, attest job, gate wiring, builder commits as its App | 254, 182, 183, 179, 167 | All merged | 182, 183, 179, 254 done; 167 in review |
+| 2. Prove the identities | First live token per GitHub App role, real App ids in the registry | 175 (GitHub side only), registry ids PR | Each role's token works and its id matches the registry | Unblocked (#104 merged 2026-12-10); needs the Apps' keys from me |
+| 3. Harden and rename | Close the gaps reviews found. A one-page threat model (a compromised agent, a prompt-injected ticket, a stolen key, a forged review), each threat mapped to its control and test. Runbooks: key rotation every 90 days and replacement in under 15 minutes; reverting a bad merge; rebuilding after losing the Mac. Alerts for four events only: main CI red, a hold that needs me, a free-tier limit near, the kill switch on. The repo name is `the-factory` everywhere | gate fail-closed fix, registry from remote main, threat model, runbooks, alerts, 277 | The strict gate holds on an empty review list; every threat has a control and a test; the rename has a test | Gate fix merged (#109); rename built, in review |
 | 4. The drill | One throwaway ticket from plan to merge with every boundary tripped on purpose, plus a prompt-injected ticket and one end-to-end revert | 77 | Every item checked off with evidence on the ticket | Not started |
 | 5. Cutover | Identity strict and attest enforcing, together; then one PR through in strict mode | cutover PR | The strict-mode PR merges and its decision record shows verified actors | After the drill |
 | 6. Move the work queue to GitHub | Tickets, states, labels, milestones, settings and the decision log move from Linear to GitHub Issues, Projects and the repo; dispatch and the skills read and write GitHub; Linear is switched off (Appendix A) | to be filed in GitHub | One ticket runs from plan to merge with no Linear call, and the Projects board shows every stage | First after v1; design needs my approval first |
@@ -209,9 +209,9 @@ Live PR and ticket status: the Linear milestone and the GitHub pull request list
 ## 8. Critical path
 
 1. #105 green and approved, then merged (done). It gives CI the headroom the guard tests need.
-2. #104 with the trimmed guard test matrix, reviewed and merged. No live token is minted before this.
+2. #104 with the trimmed guard test matrix, reviewed and merged (done 2026-12-10). No live token was minted before this.
 3. Prove the identities (phase 2).
-4. The gate hardening PR.
+4. The gate hardening PR (done, #109).
 5. The rename PR, after the others so it is done once.
 6. #75 last, because it changes commit authorship.
 7. The drill, then the cutover and the strict-mode proof.
@@ -227,7 +227,7 @@ Owner: **Me** means a decision or action only I can take; **Factory** means it i
 | # | Risk | Likelihood | Impact | Mitigation | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 1 | The trust layer is built but not switched on, and the drill can only run in legacy mode, so "ready" would be a claim | Certain until the cutover | High | v1 is not called ready until the cutover and a strict-mode proof PR. A test blocks strict mode while attest is report-only | Factory |
-| 2 | The strict gate passes when GitHub returns no reviews (fail open; found in the review of #106). Separately, the gate reads the identity registry from the local checkout | Low | High | Phase 3: require at least one id-verified Sentinel review, and read the registry from remote main. Both merge before the cutover (the gate fix is in review) | Factory |
+| 2 | The strict gate passes when GitHub returns no reviews (fail open; found in the review of #106). Separately, the gate reads the identity registry from the local checkout | Low | High | Phase 3: require at least one id-verified Sentinel review, and read the registry from remote main. The gate fix merged (#109); reading the registry from remote main is part of it | Factory |
 | 3 | GitHub Actions minutes run out. 467 minutes in 3 days is about 155 a day; at that pace a 2,000-minute monthly allowance (**unverified**) lasts about 13 days | High | High: CI stops, nothing merges | Check billing now. Pull SLTY-274 (track minutes, hold builds near the limit) into v1. Cancel-in-progress is already on; run checks locally before pushing; batch fix commits | Me (check billing), then Factory |
 | 4 | CI hits its 10-minute limit | Medium | High: a timed-out run blocks the merge | Parallel tests (#105) and a smaller guard test matrix (#104). Next levers: split the guard tests (261), run only affected tests (267) | Factory |
 | 5 | Linear's free issue limit is reached: follow-ups cannot be filed | Certain | Medium | Solved by phase 6 (GitHub has no issue limit). Until then, follow-ups are written as comments on their parent tickets | Factory |
@@ -267,7 +267,7 @@ Also mine to do: confirm and close SLTY-175 once the live identity check passes,
 - **Prove a test catches the bug:** run new tests against the old code (a negative control) before trusting them.
 - **Green CI first, then review:** reviews started on red CI wasted rounds.
 - **Treat test cost and free-tier limits like production cost:** a doubled test matrix pushed CI past its limit, and Linear's issue limit and Actions minutes surfaced late.
-- **Run a check the way CI runs it:** a test that stops a child with SIGINT passes in a normal shell and fails when the check is launched from a background shell without job control, because async children ignore SIGINT. Reproduce a failure in both before calling it a bug or a flake.
+- **Reproduce a failure in the full check, not only alone:** the SIGINT test passes alone and in CI on Linux but fails whenever `scripts/check.sh` runs it on the Mac, because async jobs ignore SIGINT there. Three failures with the same numbers meant environment, not load. Follow-up: make the test pass under the full check on macOS (bash 3.2), as D11 requires.
 
 Next rung: from building controls to measuring outcomes. Service levels for CI time and cycle time, capacity planning for free-tier limits, and fewer, larger tickets. The question for every next ticket: does this make a product ticket ship faster or safer? Full lessons: [lessons.md](lessons.md).
 
@@ -302,4 +302,4 @@ Consider before approving: GitHub API rate limits (5,000 requests an hour per Ap
 ## Changelog
 
 - 2026-12-09: First full plan, checked against Linear and GitHub, then design-reviewed. Decisions written as D1 to D14 (alternatives, why it was built this way, trade-off, when to revisit). Ten gaps from the review folded into the phases: threat model, prompt injection, key lifecycle, rollback, machine loss, alerting (phase 3); the injected ticket and a revert (phase 4); model upgrades, repo onboarding and Claude usage (after v1). Then: Linear dropped; GitHub becomes the single system of record (D12), the move planned as phase 6 (Appendix A), SLTY-180 and #108 parked. the-war-room added as the last phase (7). 36 frozen tickets cancelled; removing the Linear-only code approved for phase 6 step 6; retiring Overwatch and `/status-report` approved for phase 7.
-- 2026-12-10: Copied into the repo. Status refreshed (#105 merged; gate fix and rename in review). Max plan noted as temporary. Added the "run a check the way CI runs it" habit.
+- 2026-12-10: Copied into the repo. Status refreshed (#105, #104, #107 and the gate fix #109 merged; rename in review). Max plan noted as temporary. Added the "run a check the way CI runs it" habit.
