@@ -21,7 +21,7 @@ flowchart LR
     AA{{"auto-approve.sh<br/>Express, low risk only"}}
   end
 
-  subgraph ORCH["Orchestrator: /dispatch every 20 min"]
+  subgraph ORCH["Orchestrator: /dispatch (every 20 min configured, not yet measured)"]
     RT{{"route.sh · caps.sh · budget.sh<br/>decides every action"}}
     KS{{"kill switch"}}
   end
@@ -39,8 +39,8 @@ flowchart LR
   end
 
   subgraph IDS["Identities"]
-    GA["GitHub Apps<br/>builder · sentinel · merger"]
-    LA["Linear app per role"]
+    GA["GitHub Apps<br/>builder live · sentinel, merger planned"]
+    LA["Linear app per role<br/>(planned, OPS-180)"]
   end
 
   OBS["Audit trail<br/>run log · decision records · War Room"]
@@ -56,14 +56,14 @@ flowchart LR
   RT -->|review| SE
   GD -.->|guards| BR
   GD -.->|guards| SE
-  GA -.->|short-lived tokens| BR
-  GA -.->|short-lived tokens| SE
-  LA -.->|signed comments| SE
+  GA -.->|"builder token (live)"| BR
+  GA -.->|"sentinel token (planned, OPS-179)"| SE
+  LA -.->|"own Linear identity (planned, OPS-180)"| SE
   BR -->|PR + test evidence| GH
   SE -->|signed verdict| GH
   GH --> MG
   VA --> MG
-  MG -->|merge low risk| GH
+  MG -->|"merge low risk (gate off until identities land)"| GH
   CMD -->|merge risky| GH
   RT --> OBS
   MG --> OBS
@@ -86,7 +86,7 @@ flowchart LR
 | Component | Why it is there | Status |
 |---|---|---|
 | Linear tickets as the work queue | One board for people and agents; statuses are the SDLC stages | live |
-| Orchestrator (`/dispatch` + `route.sh`) | Routing is tested code, not model judgment: same snapshot, same actions | live; parallel actions in review (OPS-61) |
+| Orchestrator (`/dispatch` + `route.sh`) | Routing is tested code, not model judgment: same snapshot, same actions | live; parallel actions (OPS-61) |
 | Hooked worker subagents | Parallel work, a fresh focused context per ticket, the guard on every call | live |
 | Model per stage | Opus for judgment (plan, review), Sonnet for builds, Haiku for reports; up one model only after two failures | live |
 | Worktree per ticket | Parallel builds never collide; `main` is never touched | live |
@@ -197,7 +197,7 @@ Every piece of work runs the **software development life cycle (SDLC)**, one tic
 | 5 | **Merge** | Release (deploy) | Commander (me); in Express, the merge gate script | I merge, or the gate merges a low-risk PR (all 5 checks); Vercel deploys from `main` |
 | 6 | **Done** | Maintenance · Monitoring | Overwatch | Ticket closed, status report, next ticket dispatched |
 
-Overwatch dispatches every 20 minutes and watches all stages. No stage is skipped: no build without an approved ticket, no merge without green CI and a Sentinel approval. Lessons from each loop go to `playbook/lessons.md` ([decision](playbook/decisions/2026-12-07-sdlc-core-method.md)).
+Overwatch dispatches on a schedule (every 20 minutes configured, not yet measured) and watches all stages. No stage is skipped: no build without an approved ticket, no merge without green CI and a Sentinel approval. Lessons from each loop go to `playbook/lessons.md` ([decision](playbook/decisions/2026-12-07-sdlc-core-method.md)).
 
 ## Modes: Guarded and Express
 Each repo runs in a mode set in the Linear "Factory settings" doc (changed from War Room Setup).
