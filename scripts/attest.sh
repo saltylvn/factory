@@ -17,7 +17,7 @@ FALLBACK_BREACHER_ID=366234702   # factory-builder-agent (Breacher App bot)
 FALLBACK_SENTINEL_ID=367144694   # factory-sentinel-agent (Sentinel App bot)
 FALLBACK_MERGER_ID=367145658     # factory-merger-agent (Merger App bot)
 COMMANDER_LOGIN=saltylvn         # merged_by.login of a Commander merge
-# Commits committed at or after this UTC time must be authored by the Breacher App (OPS-167). 9999 = not cut over
+# A PR created or updated at or after this UTC time must have only Breacher App commits (OPS-167; server dates, never commit dates). 9999 = not cut over
 # yet (same convention as the Overwatch cutover in identities.tsv); the cutover PR sets the real time.
 AGENT_AUTHOR_SINCE="${AGENT_AUTHOR_SINCE:-9999-12-31T00:00:00Z}"
 # Sentinel's review contract: first line "[Sentinel] Round <r>/3 · APPROVE", plus one confidence line with the five
@@ -69,7 +69,8 @@ attest_pr() { # <repo> <n>
   forged="$(jq -r --argjson s "$SENTINEL_ID" '[.[] | select((.body // "") | test("\\A\\s*\\[Sentinel\\]")) | select((.user.id // 0) != $s) | .user.login // "unknown"] | unique | join(", ")' <<<"$reviews")"
   [[ -z "$forged" ]] || fail "forged: [Sentinel] review by $forged, not the Sentinel App (id $SENTINEL_ID)"
 
-  latest="$(jq -c --arg h "$head" '[.[] | select(.commit_id == $h and ((.body // "") | test("\\A\\[Sentinel\\] Round")))] | last // empty' <<<"$reviews")"
+  # A dismissed (or never submitted) review is not a verdict: only live reviews count as the latest one.
+  latest="$(jq -c --arg h "$head" '[.[] | select(.commit_id == $h and (.state // "") != "DISMISSED" and (.state // "") != "PENDING" and ((.body // "") | test("\\A\\[Sentinel\\] Round")))] | last // empty' <<<"$reviews")"
   if [[ -z "$latest" ]]; then
     fail "pending: no [Sentinel] Round review on head ${head:0:12} yet; the job runs again when Sentinel reviews"
   else
@@ -81,9 +82,18 @@ attest_pr() { # <repo> <n>
       || fail "confidence: latest [Sentinel] review has no valid 'Confidence: risk=N performance=N security=N correctness=N reversibility=N' line (N 1-3)"
   fi
 
-  bad="$(jq -r --arg since "$AGENT_AUTHOR_SINCE" --argjson b "$BREACHER_ID" \
-    '[.[] | select((.commit.committer.date // "") >= $since) | select((.author.id // 0) != $b) | "\(.sha[0:12]) by \(.author.login // .commit.author.name // "unknown")"] | join(", ")' <<<"$commits")"
-  [[ -z "$bad" ]] || fail "commits: committed after $AGENT_AUTHOR_SINCE but not authored by the Breacher App: $bad"
+  # Cutover (OPS-167): once AGENT_AUTHOR_SINCE has passed, every commit on the PR must be authored by the Breacher App.
+  # Only server-set facts may exempt a PR: a commit's own dates are set by whoever commits (backdating), so they never do.
+  # A PR is legacy only if GitHub says it was created AND last updated (any push, comment or review) before the cutover;
+  # a missing date counts as after it (fail closed).
+  legacy="$(jq -r --arg s "$AGENT_AUTHOR_SINCE" '(.created_at // "") as $c | (.updated_at // "") as $u
+    | if $c != "" and $u != "" and $c < $s and $u < $s then "yes" else "no" end' <<<"$pr")"
+  [[ "$AGENT_AUTHOR_SINCE" != 9999-* ]] || legacy=yes   # not cut over yet: nothing to enforce
+  if [[ "$legacy" != yes ]]; then
+    bad="$(jq -r --argjson b "$BREACHER_ID" \
+      '[.[] | select((.author.id // 0) != $b) | "\(.sha[0:12]) by \(.author.login // .commit.author.name // "unknown")"] | join(", ")' <<<"$commits")"
+    [[ -z "$bad" ]] || fail "commits: PR created or updated at or after $AGENT_AUTHOR_SINCE has commits not authored by the Breacher App: $bad"
+  fi
   finish "PR #$n head ${head:0:12}"
 }
 

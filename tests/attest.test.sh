@@ -32,7 +32,7 @@ bad() { echo "  FAIL: $1"; failed=$((failed + 1)); }
 rev() { jq -n --arg b "$2" --arg c "$3" --argjson u "$1" '{user: {id: $u, login: "u\($u)"}, body: $b, commit_id: $c}'; }
 base_pr() {
   rm -rf "$FIX"; mkdir -p "$FIX"
-  jq -n --argjson u "$BR" --arg h "$H" '{number: 7, user: {id: $u, login: "factory-builder-agent[bot]"}, head: {sha: $h}}' > "$FIX/repos_$(tr / _ <<<$R)_pulls_7"
+  jq -n --argjson u "$BR" --arg h "$H" '{number: 7, user: {id: $u, login: "factory-builder-agent[bot]"}, head: {sha: $h}, created_at: "2026-12-08T00:00:00Z", updated_at: "2026-12-08T01:00:00Z"}' > "$FIX/repos_$(tr / _ <<<$R)_pulls_7"
   jq -n --argjson r "$(rev $SE "$APPROVE" $H)" '[$r]' > "$FIX/repos_$(tr / _ <<<$R)_pulls_7_reviews"
   jq -n --argjson b "$BR" '[{sha: "aaaaaaaaaaaaaaaa", author: {id: $b, login: "factory-builder-agent[bot]"}, commit: {committer: {date: "2026-12-10T00:00:00Z"}}}]' > "$FIX/repos_$(tr / _ <<<$R)_pulls_7_commits"
 }
@@ -70,12 +70,24 @@ base_pr; edit pulls_7_reviews ". + [$(rev 1 "[Sentinel] Round 1/3 · APPROVE" $O
 base_pr; edit pulls_7_reviews ". + [$(rev 1 "looks good" $H)]";                pr "an ordinary review by someone else is fine" 0 "attest: PASS"
 base_pr; edit pulls_7_reviews ". = [$(rev $SE $'[Sentinel] Round 1/3 · CHANGES\n1. fix' $H), (.[0] | .body |= sub(\"Round 1\"; \"Round 2\"))]"; pr "CHANGES then APPROVE on the head passes" 0 "attest: PASS"
 base_pr; edit pulls_7_reviews ". += [$(rev $SE $'[Sentinel] Round 2/3 · CHANGES\n1. fix' $H)]"; pr "APPROVE then a later CHANGES fails" 1 "FAIL verdict:"
-base_pr; edit pulls_7_commits '.[0].author.id = 1';                            pr "commit by another author before the cutoff passes" 0 "attest: PASS"
+base_pr; edit pulls_7_commits '.[0].author.id = 1';                            pr "not cut over yet: another author's commit passes" 0 "attest: PASS"
 base_pr; edit pulls_7_commits '.[0].author.id = 1'
-AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "commit by another author after the cutoff" 1 "FAIL commits:"
-base_pr; edit pulls_7_commits '.[0].author = null'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "legacy PR (created and updated before the cutoff) keeps another author's commit" 0 "attest: PASS"
+base_pr; edit pulls_7_commits '.[0].author.id = 1'; edit pulls_7 '.created_at = "2026-12-10T00:00:00Z" | .updated_at = "2026-12-10T00:00:00Z"'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "PR created after the cutoff: another author's commit fails" 1 "FAIL commits:"
+base_pr; edit pulls_7_commits '.[0].author.id = 1 | .[0].commit.committer.date = "2020-01-01T00:00:00Z"'; edit pulls_7 '.created_at = "2026-12-10T00:00:00Z" | .updated_at = "2026-12-10T00:00:00Z"'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "backdated commit date does not exempt a post-cutoff PR" 1 "FAIL commits:"
+base_pr; edit pulls_7_commits '.[0].author.id = 1'; edit pulls_7 '.updated_at = "2026-12-10T00:00:00Z"'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "PR created before but updated after the cutoff is not legacy" 1 "FAIL commits:"
+base_pr; edit pulls_7_commits '.[0].author.id = 1'; edit pulls_7 'del(.created_at)'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "missing PR date counts as after the cutoff (fail closed)" 1 "FAIL commits:"
+base_pr; edit pulls_7_commits '.[0].author = null'; edit pulls_7 '.created_at = "2026-12-10T00:00:00Z" | .updated_at = "2026-12-10T00:00:00Z"'
 AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "commit with no GitHub user after the cutoff" 1 "FAIL commits:"
-base_pr; AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "Breacher App commits after the cutoff pass" 0 "attest: PASS"
+base_pr; edit pulls_7 '.created_at = "2026-12-10T00:00:00Z" | .updated_at = "2026-12-10T00:00:00Z"'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "Breacher App commits after the cutoff pass" 0 "attest: PASS"
+base_pr; edit pulls_7_reviews '.[0].state = "DISMISSED"';                      pr "a dismissed APPROVE is not a verdict" 1 "FAIL pending:"
+base_pr; edit pulls_7_reviews ". += [$(rev $SE $'[Sentinel] Round 2/3 · CHANGES\n1. fix' $H | jq '.state = "DISMISSED"')]"; pr "a dismissed later CHANGES does not void the live APPROVE" 0 "attest: PASS"
+base_pr; edit pulls_7_reviews '.[0].state = "COMMENTED"';                      pr "a COMMENTED APPROVE review counts" 0 "attest: PASS"
 base_pr; edit pulls_7 '.user.id = 1'; edit pulls_7_reviews '.[0].user.id = 1'
 out="$(bash "$tmp/scripts/attest.sh" pr "$R" 7 2>&1 || true)"
 [[ "$(grep -c 'attest: FAIL' <<<"$out")" -ge 2 ]] && ok || bad "every failure reason is listed: $out"
