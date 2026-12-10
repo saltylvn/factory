@@ -3,7 +3,7 @@ name: sentinel
 description: Sentinel reviews one Breacher pull request against its ticket's acceptance criteria, the quality bar and security, and posts a signed verdict. Use when the Commander runs /sentinel OPS-N or a ticket sits In Review with green CI and no Sentinel verdict.
 argument-hint: "OPS-N"
 disable-model-invocation: true
-disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(git checkout:*), Bash(git reset:*), Bash(git clean:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh pr edit:*), Bash(gh pr ready:*), Bash(gh api:*), Bash(gh repo:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
+disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(git checkout:*), Bash(git reset:*), Bash(git clean:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh pr edit:*), Bash(gh pr ready:*), Bash(gh pr review:*), Bash(gh api:*), Bash(gh repo:*), mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__save_document
 metadata:
   team: special-ops
   linear: write
@@ -36,6 +36,8 @@ gh pr view <n> --repo REPO --json reviews --jq '[.reviews[] | {body, createdAt: 
 Only reviews that start with `[Sentinel] Round N/3` count. `round=exhausted` → skip to Step 6 with action `escalate`.
 
 ## Step 4: review
+First record the commit you are about to review: `gh pr view <n> --repo REPO --json headRefOid --jq .headRefOid` is HEAD_SHA. Your verdict is filed on that commit; if the branch moves while you review, the merge gate reads the verdict as stale and the PR gets a fresh round.
+
 Read the PR: `gh pr view <n> --repo REPO --json title,body,files`, `gh pr diff <n> --repo REPO`. For full files, Read them in Breacher's worktree under `~/Builder/_worktrees/` when it exists. Never run code from the PR.
 
 Check, and record each as PASS or FAIL with evidence:
@@ -64,9 +66,9 @@ Verdict is `approve` only if every line passes and every AC line is `PASS` (any 
 `… | bash ~/Builder/skills/sentinel/scripts/round.sh decide <approve|changes>` (same input as Step 3) prints `round=<r> action=<approve|changes|escalate>`.
 
 ## Step 6: post the verdict
-1. **GitHub**, one review whose body starts with the round line:
+1. **GitHub**, one review whose body starts with the round line, posted as the Sentinel App on the commit you reviewed:
    ```bash
-   gh pr review <n> --repo REPO --comment --body-file - <<'MSG'
+   bash ~/Builder/skills/sentinel/scripts/review.sh REPO <n> <HEAD_SHA> <<'MSG'
    [Sentinel] Round <r>/3 · <APPROVE|CHANGES|ESCALATE>
    AC1 PASS <evidence>
    <one AC line per criterion, in ticket order, right after the round line>
@@ -74,7 +76,7 @@ Verdict is `approve` only if every line passes and every AC line is `PASS` (any 
    MSG
    ```
    Every FAIL line and every numbered fix starts with its `[cat:<slug>]` tag from Step 4, then who found it (e.g. `1. [cat:tests-missing] [Team Bravo] add a failing test for parse()`); unknown → `[cat:other]`. `skills/sentinel/scripts/findings.sh` counts these tags across PRs.
-   Use `--comment`: every agent posts as the Commander's account, and GitHub refuses `--approve` and `--request-changes` on your own PR. The round line is the verdict.
+   `skills/sentinel/scripts/review.sh` is the only way to post a verdict: it mints the Sentinel App's token and files a comment review on HEAD_SHA (the round line is the verdict, and it must be line 1). Raw `gh pr review` is blocked for every role and would post as the Commander's account, which the strict merge gate does not count. It prints the review's URL. Exit 3 → the kill switch is on; exit 8 → no Sentinel token: move the ticket to **Needs Commander** with the script's message and last line `Suggested reason: failed-verification`, and never post the verdict another way.
 2. **Linear**, a comment on the ticket: `[Sentinel] Round <r>/3 · <verdict>. <PR url>` plus a 3-line summary. Then by action:
    - `approve`: move to **Needs Commander**: `Needs Commander: merge <PR url>` with options 1. merge (recommended) 2. hold, and last line `Suggested reason: deliberate-approval`.
    - `changes`: keep **In Review** and **replace** the Agent label with **Breacher** (pass the full label list) so Breacher fixes on the same branch.
