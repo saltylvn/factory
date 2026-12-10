@@ -27,11 +27,10 @@ How it is held, one habit per stage and the reason for each:
 | 5 | **Fix rounds.** Each costs a build, a CI run and a review. | Of the last 12 merged PRs, 7 were approved in round 1 and 5 needed round 2; none needed round 3. | Builder self-review against the acceptance criteria before the PR opens; all findings in round 1. | SLTY-264, 265 |
 | 6 | **Builder cold start.** Each builder searches the repo for its scripts and re-reads the design doc. | Median 13 tool calls and 83 seconds before the first edit (30 runs); 32 calls per run. | Preloaded procedure, generated code map, compiled mission brief, one-call start. | SLTY-269 |
 | 7 | **One hot file serializes work.** | 13 open tickets titled `Guard:` target `scripts/agent-guard.sh`, one file, so they queue instead of running in parallel. | Split the guard into modules; dispatch never runs two builders on overlapping files. | SLTY-261, 266 |
-| 8 | **Serial test suite.** | CI takes 326 to 358 seconds; step 6 runs 52 test files one after another. | Run them in parallel with a bounded job count. | SLTY-270 |
+| 8 | **Serial test suite.** | CI takes 326 to 358 seconds; step 6 runs 52 test files one after another (55 on main on Dec 9 evening). | Run them in parallel with a bounded job count. | SLTY-270 |
 | 9 | **The orchestrator session's own overhead.** | Before any work, tool definitions and server instructions took about 68k tokens (17% of the window) in this session, and it has already compacted once. | Scope connectors per project (only Linear, GitHub, Notion for Factory sessions); keep state in a file, not in the conversation. | SLTY-200 (STATUS.md) |
 | 10 | **Interrupted builds restart from zero.** | The OPS-254 and OPS-256 builders were interrupted on Dec 9 and resumed by re-briefing them by hand. | Builder lease and automatic resume. | SLTY-271 |
 | 11 | **Stale worktrees.** | 47 finished worktrees removed by hand on Dec 9; 27 entries remain in `git worktree list` (including the main checkout). | `worktree-gc.sh`. | SLTY-272 |
-
 | 12 | **The v1 exit criteria gate on everything in the milestone.** | The "Factory v1 ready" milestone says every ticket in it must be Done. It holds 7 speed and docs tickets added after the cut line, plus SLTY-247, a log issue its own config says to never close. Linear shows 51.7% (counts 20 already-finished tickets); of the 14 cut-line tickets (13 plus the drill) only 2 are Done. | Keep the milestone to the cut line plus the drill, and put the speed work in its own milestone that runs in parallel; take the never-closed log issue out. Commander's call. | none yet |
 
 ## Build setup change, 2026-12-09: build directly in Claude Code
@@ -40,7 +39,7 @@ Commander order: stop the local Breacher builder fleet and build Factory v1 dire
 
 - **Builders paused, Sentinel kept.** A local fleet of builders plus their `check.sh` runs put the load average at 29 on 8 cores (25 guard tests at once). One session builds, so there is nothing to oversubscribe; Sentinel stays as one read-only reviewer per PR because the merge rule needs a verdict on the exact head.
 - **CI is the full check.** Locally run only the tests for the changed files; CI runs everything. Trade-off: lint-only failures (shellcheck is not installed on the Mac) show up in CI as one-line follow-up commits. Cheaper than a 12-minute local suite.
-- **Slots and a parallel runner (SLTY-270).** `scripts/with-check-slot.sh` caps concurrent `check.sh` runs machine-wide (`CHECK_SLOTS`, default 3) and `scripts/run-script-tests.sh` runs the test files with a bounded pool. The slowest single test file (`agent-guard.test.sh`, over 10 minutes under load) is now the floor on suite time; splitting that file is the next lever.
+- **Slots and a parallel runner (SLTY-270, in review as #105; not on main yet).** `scripts/with-check-slot.sh` caps concurrent `check.sh` runs machine-wide (`CHECK_SLOTS`, default 3) and `scripts/run-script-tests.sh` runs the test files with a bounded pool. The slowest single test file (`agent-guard.test.sh`, over 10 minutes under load) is the floor on suite time; splitting that file is the next lever.
 - **Prototype, measure, keep or revert.** Each setup improvement is a ticket with a before and after number in its PR body.
 
 ## Keep it simple: declutter
@@ -52,7 +51,7 @@ First read-only audit, 2026-12-09:
 - **Scripts:** none of the root, skill and hook scripts is unreferenced outside itself and its tests, so there is no orphan code to cut.
 - **Deprecated alias skills** `skills/sitrep` and `skills/stand-down`: removal is SLTY-75, already in the milestone.
 - **Biggest always-read pages:** `skills/dispatch/SKILL.md` (about 2,900 words) and `playbook/patterns/modes.md` (about 2,200). Trim by progressive disclosure (SLTY-155, SLTY-269 part c), not by deleting rules.
-- **Tests:** 53 files make up most of CI. Make them cheaper first (SLTY-270, SLTY-267); cut a test only when it protects no behavior.
+- **Tests:** 55 files (Dec 9 evening) make up most of CI. Make them cheaper first (SLTY-270, SLTY-267); cut a test only when it protects no behavior.
 - **Backlog:** roughly 75 open tickets sit outside the milestone, frozen. One full listing costs about 40k tokens. The Commander decides which to cancel (SLTY-276). **Removals happen at the end, once Factory v1 is done** (Commander order 2026-12-09); the read-only audit above is already done.
 
 ## Not measured yet (verify before relying on it)
