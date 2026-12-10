@@ -36,9 +36,9 @@ base_pr() {
   jq -n --argjson r "$(rev $SE "$APPROVE" $H)" '[$r]' > "$FIX/repos_$(tr / _ <<<$R)_pulls_7_reviews"
   jq -n --argjson b "$BR" '[{sha: "aaaaaaaaaaaaaaaa", author: {id: $b, login: "factory-builder-agent[bot]"}, commit: {committer: {date: "2026-12-10T00:00:00Z"}}}]' > "$FIX/repos_$(tr / _ <<<$R)_pulls_7_commits"
 }
-edit() { local f="$FIX/repos_$(tr / _ <<<$R)_$1"; jq "${@:2}" "$f" > "$f.x" && mv "$f.x" "$f"; }
+edit() { local f; f="$FIX/repos_$(tr / _ <<<"$R")_$1"; jq "${@:2}" "$f" > "$f.x" && mv "$f.x" "$f"; }
 base_push() {
-  rm -rf "$FIX"; mkdir -p "$FIX"; local p="repos_$(tr / _ <<<$R)"
+  rm -rf "$FIX"; mkdir -p "$FIX"; local p; p="repos_$(tr / _ <<<"$R")"
   jq -n --arg m "$M" '[{number: 7, merged_at: "2026-12-10T00:00:00Z", base: {ref: "main"}, merge_commit_sha: $m}]' > "$FIX/${p}_commits_${M}_pulls"
   jq -n --arg k "merge:$R#7:$H" '{commit: {message: "Merge PR 7\n\n\($k)"}}' > "$FIX/${p}_commits_$M"
   jq -n --argjson u "$ME" --arg h "$H" '{number: 7, head: {sha: $h}, merged_by: {id: $u, login: "factory-merger-agent[bot]"}}' > "$FIX/${p}_pulls_7"
