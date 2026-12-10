@@ -54,7 +54,9 @@ break_stale() { # <dead pid>
     echo "breaking stale lock (pid $1 gone): $lock" >&2
     rm -rf "$lock.stale.$$"
   fi
-  own_guard=0; rmdir "$lock.break"
+  # The guard only narrows the race; the atomic mv plus the pid recheck above are what make breaking safe.
+  # A guard that is already gone must not fail the prepare (seen on Linux CI: rmdir ENOENT).
+  own_guard=0; rmdir "$lock.break" 2>/dev/null || true
 }
 waited=0
 until mkdir "$lock" 2>/dev/null; do
