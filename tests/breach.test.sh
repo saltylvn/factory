@@ -84,6 +84,52 @@ t expect_check "War Room" war-room "npm run check"
 t expect_check atlas atlas "npm run check"
 t expect_check handoff handoff "make check"
 mv "$tmp/ops/projects.tsv.orig" "$tmp/ops/projects.tsv"
+# prepare: two runs in parallel on the same repo (OPS-61) both succeed with separate worktrees; the
+# per-repo lock is released after each.
+lock="$tmp/projects/demo/.git/factory-prepare.lock"
+# On a failed parallel prepare, print its output to stderr (check.sh keeps only the summary line of stdout).
+show_par() { while (( $# )); do [ "$2" -eq 0 ] || { echo "  $1 exited $2:"; sed 's/^/    /' "$tmp/$1.out"; } >&2; shift 2; done; }
+bash "$prep" demo saltylvn/par-a > "$tmp/par-a.out" 2>&1 & pa=$!
+bash "$prep" demo saltylvn/par-b > "$tmp/par-b.out" 2>&1 & pb=$!
+ra=0; rb=0; wait "$pa" || ra=$?; wait "$pb" || rb=$?
+t [ "$ra" -eq 0 ]; t [ "$rb" -eq 0 ]
+show_par par-a "$ra" par-b "$rb"
+wta="$(sed -n 's/^WORKTREE=//p' "$tmp/par-a.out")"; wtb="$(sed -n 's/^WORKTREE=//p' "$tmp/par-b.out")"
+t [ -n "$wta" ]; t [ -n "$wtb" ]; t [ "$wta" != "$wtb" ]
+t [ "$(git -C "$wta" branch --show-current)" = "saltylvn/par-a" ]
+t [ "$(git -C "$wtb" branch --show-current)" = "saltylvn/par-b" ]
+t [ ! -e "$lock" ]
+# prepare: a lock held by a live process -> exit 6 after the timeout, nothing created, lock left alone
+mkdir "$lock"; echo $$ > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-c)" -eq 6 ]
+t grep -q 'repo busy' <<<"$(BREACH_LOCK_TIMEOUT=1 bash "$prep" demo saltylvn/par-c 2>&1 || true)"
+t [ -z "$(git -C "$tmp/projects/demo" rev-parse -q --verify refs/heads/saltylvn/par-c || true)" ]
+t [ "$(cat "$lock/pid")" = "$$" ]
+# ...a lock left by a dead process is stale: broken, and the prepare goes ahead
+sh -c 'exit 0' & dead=$!; wait "$dead" || true
+echo "$dead" > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-d)" -eq 0 ]
+t [ ! -e "$lock" ]
+# ...a stale lock with two prepares waiting in parallel: only one breaks it (under the $lock.break guard),
+# both succeed with separate worktrees, and no lock, guard or stale copy is left behind
+mkdir "$lock"; echo "$dead" > "$lock/pid"
+bash "$prep" demo saltylvn/par-f > "$tmp/par-f.out" 2>&1 & pf=$!
+bash "$prep" demo saltylvn/par-g > "$tmp/par-g.out" 2>&1 & pg=$!
+rf=0; rg=0; wait "$pf" || rf=$?; wait "$pg" || rg=$?
+t [ "$rf" -eq 0 ]; t [ "$rg" -eq 0 ]
+show_par par-f "$rf" par-g "$rg"
+wtf="$(sed -n 's/^WORKTREE=//p' "$tmp/par-f.out")"; wtg="$(sed -n 's/^WORKTREE=//p' "$tmp/par-g.out")"
+t [ -n "$wtf" ]; t [ -n "$wtg" ]; t [ "$wtf" != "$wtg" ]
+t [ "$(git -C "$wtf" branch --show-current)" = "saltylvn/par-f" ]
+t [ "$(git -C "$wtg" branch --show-current)" = "saltylvn/par-g" ]
+t [ ! -e "$lock" ]; t [ ! -e "$lock.break" ]
+t [ -z "$(ls -d "$lock".stale.* 2>/dev/null || true)" ]
+# ...while another waiter holds the break guard, a stale lock is not broken a second time (exit 6, lock kept)
+mkdir "$lock" "$lock.break"; echo "$dead" > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-h)" -eq 6 ]
+t [ "$(cat "$lock/pid")" = "$dead" ]
+rm -rf "$lock" "$lock.break"
+t [ "$(code_of env BREACH_LOCK_TIMEOUT=x bash "$prep" demo saltylvn/par-e)" -eq 2 ]   # bad timeout
 
 # push: refuses dirty tree, pushes the branch, never main (origin is the HTTPS github.com URL, as in the registry)
 git -C "$tmp/projects/demo" remote set-url origin https://github.com/o/demo.git

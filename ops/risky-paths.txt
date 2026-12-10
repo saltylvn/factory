@@ -37,6 +37,8 @@ scripts/alias-refs.sh
 scripts/lint-frontmatter.sh
 scripts/lessons-format.sh
 scripts/test-counts.sh
+# The attest job's script (OPS-183): it decides who may author, review and merge.
+scripts/attest.sh
 scripts/hooks/*
 tests/*.test.sh
 skills/*/SKILL.md
@@ -45,6 +47,7 @@ ops/projects.tsv
 # Identity registry and the scripts that mint role credentials (OPS-176).
 ops/identities.tsv
 scripts/identity.sh
+scripts/verify-actors.sh
 scripts/app-token.sh
 scripts/linear-token.sh
 scripts/trust-check.sh
