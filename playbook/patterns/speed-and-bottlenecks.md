@@ -34,6 +34,15 @@ How it is held, one habit per stage and the reason for each:
 
 | 12 | **The v1 exit criteria gate on everything in the milestone.** | The "Factory v1 ready" milestone says every ticket in it must be Done. It holds 7 speed and docs tickets added after the cut line, plus SLTY-247, a log issue its own config says to never close. Linear shows 51.7% (counts 20 already-finished tickets); of the 14 cut-line tickets (13 plus the drill) only 2 are Done. | Keep the milestone to the cut line plus the drill, and put the speed work in its own milestone that runs in parallel; take the never-closed log issue out. Commander's call. | none yet |
 
+## Build setup change, 2026-12-09: build directly in Claude Code
+
+Commander order: stop the local Breacher builder fleet and build Factory v1 directly in one Claude Code session, one worktree per change, then improve the build setup itself (the local setup was the brake). What changed and why:
+
+- **Builders paused, Sentinel kept.** A local fleet of builders plus their `check.sh` runs put the load average at 29 on 8 cores (25 guard tests at once). One session builds, so there is nothing to oversubscribe; Sentinel stays as one read-only reviewer per PR because the merge rule needs a verdict on the exact head.
+- **CI is the full check.** Locally run only the tests for the changed files; CI runs everything. Trade-off: lint-only failures (shellcheck is not installed on the Mac) show up in CI as one-line follow-up commits. Cheaper than a 12-minute local suite.
+- **Slots and a parallel runner (SLTY-270).** `scripts/with-check-slot.sh` caps concurrent `check.sh` runs machine-wide (`CHECK_SLOTS`, default 3) and `scripts/run-script-tests.sh` runs the test files with a bounded pool. The slowest single test file (`agent-guard.test.sh`, over 10 minutes under load) is now the floor on suite time; splitting that file is the next lever.
+- **Prototype, measure, keep or revert.** Each setup improvement is a ticket with a before and after number in its PR body.
+
 ## Keep it simple: declutter
 
 Commander order 2026-12-09: don't be afraid to declutter the Factory when something does not serve its plan, goals and aim; good builds are as simple as possible. The test for every file, script, test, skill and ticket: *does it serve the plan?* If not, remove it. *Why it belongs on this page:* clutter is a bottleneck. Each piece costs CI minutes, test time, review attention and builder tokens on every cold start.
