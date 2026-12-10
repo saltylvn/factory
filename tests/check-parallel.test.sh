@@ -117,13 +117,12 @@ test_ownerless_old_slot_is_reclaimed() {
 }
 test_term_releases_slot_and_stops_command() {
   rm -rf "$sd"
-  local dur="29.$$"   # a duration no other process uses: pgrep below must not match another test's sleep (CI runs the files in parallel)
+  local dur="29.$$"   # a duration no other process uses; pgrep patterns are anchored (^sleep) so they never match the bash -c running them
   CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep "$dur" & local p=$!; pids="$pids $p"
   t wait_for test -d "$sd/1"
-  local child; child="$(cat "$sd/1/pid")"
   kill -TERM "$p"; wait "$p" 2>/dev/null
   t [ "$(nslots)" -eq 0 ]
-  t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
+  t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
 }
 
 # TERM stops the command's whole process tree, not just its first process (check.sh runs xargs and test jobs under it).
@@ -131,11 +130,11 @@ test_term_stops_grandchildren() {
   rm -rf "$sd"
   local dur="28.$$"
   CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" bash -c "sleep $dur & wait" & local p=$!; pids="$pids $p"
-  gc_up() { pgrep -f "sleep $dur" >/dev/null; }
+  gc_up() { pgrep -f "^sleep $dur" >/dev/null; }
   t wait_for gc_up
   kill -TERM "$p"; wait "$p" 2>/dev/null; t [ $? -eq 143 ]
   t [ "$(nslots)" -eq 0 ]
-  t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
+  t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
 }
 # Ctrl-C (SIGINT) stops it too. A background job of a non-interactive shell ignores SIGINT, so job control is on for this one.
 test_int_stops_command_and_releases_slot() {
@@ -149,7 +148,7 @@ test_int_stops_command_and_releases_slot() {
   kill -INT "$p"; wait "$p" 2>/dev/null; t [ $? -eq 130 ]
   t [ $((SECONDS - s0)) -lt 10 ]   # the command (a 27 s sleep) was stopped, not waited out
   t [ "$(nslots)" -eq 0 ]
-  t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
+  t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
 }
 # Several waiters race to reclaim one dead slot: never two holders at once (check-then-act, Sentinel round 1).
 test_reclaim_race_never_double_holds() {
