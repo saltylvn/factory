@@ -29,7 +29,7 @@ t [ "$(cut -f2 <<<"$rows" | sort | uniq -d | wc -l | tr -d ' ')" -eq 0 ]
 # Only the real registry is pinned; a registry passed as an argument is linted for shape only.
 if [[ "$registry" == "$here/ops/projects.tsv" ]]; then
   check_of() { awk -F'\t' -v p="$1" '!/^#/ && tolower($1)==tolower(p) {print $4; exit}' <<<"$rows"; }
-  t [ "$(check_of "War Room")" = "npm run check" ]                     # saltylvn/war-room#17
+  t [ "$(check_of "War Room")" = "npm run check" ]                     # saltylvn/the-war-room#17
   t [ "$(check_of atlas)" = "npm run check" ]                          # saltylvn/atlas-optim#327
   t [ "$(check_of handoff)" = "make check" ]                           # saltylvn/handoff#20
   # benchmark stays "-" until saltylvn/benchmark#52 merges (follow-up); then it must be "npm run check".

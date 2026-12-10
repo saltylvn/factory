@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Merge gate (OPS-88): in Express, a PR merges only when this script proves all 5 checks pass. No agent judges it.
+# Merge gate (OPS-88): in Express, a PR merges only when this script proves every check below passes (the five numbered ones, plus identity and attest). No agent judges it.
 # Usage:
 #   merge-gate.sh <owner/repo> <pr>   stdin: {"doc": "<Factory settings doc markdown>", "ticket": {"id": "OPS-N", "labels": [...]}}
 #   merge-gate.sh watch               the post-merge watch: main CI of every auto-merge not yet seen green or red
@@ -10,7 +10,7 @@
 #               (commit.oid == headRefOid) is APPROVE, so a newer push voids it; no author's latest native review
 #               is CHANGES_REQUESTED
 #   3 labels    ticket has agent-ok and not human; the PR has no customer-facing label; the PR body closes the ticket
-#   (0) OPS-238: ops/dispatch.env is read by settings-main.sh from the remote default branch (saltylvn/factory main
+#   (0) OPS-238: ops/dispatch.env is read by settings-main.sh from the remote default branch (saltylvn/the-factory main
 #               on GitHub, fixed in the helper), never the local HEAD or the working copy: no local commit, branch,
 #               detached HEAD, amend or replace ref can switch the gate on. OPS-192 tamper alarm: a working copy that
 #               differs from the local HEAD holds REASON=settings-dirty before check 1. No git checkout or commit, an
@@ -205,8 +205,13 @@ reg() { bash "$root/scripts/identity.sh" get "$1" "$2" 2>/dev/null || true; }   
 if [ "$idmode" = strict ]; then
   # The registry and the scripts that read it must be the copies merged on main (trust-check.sh, OPS-236): a local
   # edit to ops/identities.tsv could otherwise name any account as Sentinel or Breacher. Fail closed.
-  bash "$root/scripts/trust-check.sh" "$root/ops/identities.tsv" "$root/scripts/identity.sh" "$root/scripts/verify-actors.sh" >/dev/null 2>&1 \
-    || hold identity:registry "ops/identities.tsv, identity.sh or verify-actors.sh differs from main (or main is unreadable); strict mode trusts only the merged registry"
+  # Run it with a fixed PATH and no GH_*/token/proxy/CA variables (as app-token.sh does): trust-check.sh finds gh on the PATH it
+  # inherits, so a shim or a GH_HOST in the caller's environment could make it pass (Sentinel's #109 audit, low).
+  ( PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin; export PATH
+    for v in $(compgen -e GH_) GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy \
+             SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME XDG_CONFIG_HOME XDG_CONFIG_DIRS XDG_DATA_HOME; do unset "$v"; done
+    exec bash "$root/scripts/trust-check.sh" "$root/ops/identities.tsv" "$root/scripts/identity.sh" "$root/scripts/verify-actors.sh" ) >/dev/null 2>&1 \
+    || hold identity:registry "ops/identities.tsv, identity.sh or verify-actors.sh differs from main (or main is unreadable); strict mode trusts only the merged registry. If your checkout is behind main, run: git -C $root pull --ff-only"
   reviewer="$(reg sentinel github_login)"
   [[ "$reviewer" =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] \
     || hold identity:review "the registry has no github_login for sentinel (ops/identities.tsv); strict mode trusts only issued ids"

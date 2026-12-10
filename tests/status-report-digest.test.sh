@@ -11,7 +11,7 @@ code() { set +e; bash "$nc" "$1" <<<"$2" >/dev/null 2>&1; c=$?; set -e; echo "$c
 test_section_oldest_first() {
   out="$(bash "$nc" section < "$fx")"
   t [ "$(sed -n 1p <<<"$out")" = "NEEDS COMMANDER (3)" ]
-  t [ "$(sed -n 2p <<<"$out")" = "- SLTY-31 merge https://github.com/saltylvn/factory/pull/9 → rec: merge [Sentinel]" ]
+  t [ "$(sed -n 2p <<<"$out")" = "- SLTY-31 merge https://github.com/saltylvn/the-factory/pull/9 → rec: merge [Sentinel]" ]
   t [ "$(sed -n 3p <<<"$out")" = "- SLTY-12 scope: does the digest include bot PRs? → rec: no, keep it to decisions [Breacher]" ]
   t [ "$(sed -n 4p <<<"$out")" = "- SLTY-20 adopt zod 4? → rec: none given [Recon]" ]
   t [ "$(wc -l <<<"$out" | tr -d ' ')" -eq 4 ]

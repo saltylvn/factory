@@ -29,11 +29,11 @@ case "$1 $2" in
   "pr merge") echo "${GH_TOKEN:-none}" >> "$MERGE_TOKEN_LOG"; [ "${MERGE_FAIL:-0}" = 1 ] && { echo "merge conflict" >&2; exit 1; }; touch "$MERGED_MARK" ;;
   "run list") cat "$FIX_RUNS" ;;
   "api repos/"*) [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }
-    case "$*" in "api repos/saltylvn/factory/pulls/7") cat "$FIX_REST_PR" ;;
+    case "$*" in "api repos/saltylvn/the-factory/pulls/7") cat "$FIX_REST_PR" ;;
       *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
-  "api --paginate") case "$*" in "api --paginate repos/saltylvn/factory/pulls/7/reviews") [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FIX_REST_REVIEWS" ;;
+  "api --paginate") case "$*" in "api --paginate repos/saltylvn/the-factory/pulls/7/reviews") [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FIX_REST_REVIEWS" ;;
       *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
-  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
+  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
       || { echo "unexpected gh api call: $*" >&2; exit 1; }
     bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
@@ -55,17 +55,17 @@ pass=0; fail=0
 _not() { ! "$@"; }
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 
-R=saltylvn/factory; BID=151; SID=111; MID=141; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
+R=saltylvn/the-factory; BID=151; SID=111; MID=141; HEAD=1111111111111111111111111111111111111111; OLD=0000000000000000000000000000000000000000
 # reset: a fresh root, log dir and an all-passing PR (CI green, Sentinel APPROVE on the head, no labels).
 reset() {
   rm -rf "$tmp/root" "$MERGED_MARK"; mkdir -p "$tmp/root/ops" "$tmp/root/logs"
-  printf '# registry\nFactory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
+  printf '# registry\nFactory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready\t-\nProto\tsaltylvn/proto-p1\tprojects/_sandbox/proto-p1\t-\tready\t-\n' > "$tmp/root/ops/projects.tsv"
   export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
   printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=legacy\n' > "$tmp/root/ops/dispatch.env"
   mkdir -p "$tmp/root/scripts"; cp "$here/scripts/identity.sh" "$here/scripts/verify-actors.sh" "$tmp/root/scripts/"
   # trust-check.sh stand-in (its own tests are tests/identities-trust.test.sh): TRUST_FAIL=1 -> exit 10, like a registry
   # that differs from main; the named files are logged so the test can see what the gate asked about.
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[ "${TRUST_FAIL:-0}" = 1 ] && exit 10\nexit 0\n' "$tmp/trust.log" > "$tmp/root/scripts/trust-check.sh"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "GH_HOST=${GH_HOST-unset} GH_TOKEN=${GH_TOKEN-unset} PATH=$PATH" >> "%s.env"\n[ "${TRUST_FAIL:-0}" = 1 ] && exit 10\nexit 0\n' "$tmp/trust.log" "$tmp/trust.log" > "$tmp/root/scripts/trust-check.sh"
   : > "$tmp/trust.log"; unset TRUST_FAIL
   printf '#!/usr/bin/env bash\n[ "${NO_TOKEN:-0}" = 1 ] && exit 8\n[ "$1" = merger ] && [ "$2" = "%s" ] || exit 2\necho tok-merger\n' "$R" > "$tmp/root/scripts/app-token.sh"
   mkreg "commander=saltylvn,5,-,u-cmd" "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "merger=merge-bot[bot],$MID,142,-" "breacher=breach-bot[bot],$BID,152,lin-breach"
@@ -256,7 +256,7 @@ test_edited_changes_turned_approve_holds() { reset
 test_unedited_approve_passes() { reset; gate; t [ "$code" -eq 0 ]; }
 test_edit_field_missing_holds() { reset; set_pr 'del(.reviews[0].includesCreatedEdit)'; gate; hold sentinel; }
 # gh has no per-subfield selection: "--json reviews" returns includesCreatedEdit on every review (gh 2.103).
-test_requests_reviews() { reset; gate; t grep -q '^pr view 7 --repo saltylvn/factory --json .*reviews' "$GH_LOG"; }
+test_requests_reviews() { reset; gate; t grep -q '^pr view 7 --repo saltylvn/the-factory --json .*reviews' "$GH_LOG"; }
 # Inputs the gate must not trust.
 test_unknown_pr_state() { reset; set_pr '.state = "WEIRD"'; gate; hold ci; }
 test_bad_base_branch() { reset; set_pr '.baseRefName = "main;rm -rf"'; gate; hold ci; }
@@ -351,7 +351,7 @@ test_ops238_replace_ref_holds() { reset; remote_off; commit_env "$OFF"; printf '
 test_ops238_remote_on_local_off_merges() { reset; commit_env "$OFF"; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_ops238_reads_main_on_github() { reset; GH_HOST=evil.example GH_REPO=evil/repo gate; t [ "$code" -eq 0 ]
-  t grep -qxF 'api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
+  t grep -qxF 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
 # Fail closed: unreachable, missing, not a file, not JSON, no content, or content that does not match its sha or size.
 test_ops238_remote_unreachable_holds() { reset; REMOTE_MODE=fail gate; hold settings-unreadable; t grep -q '^DETAIL=.*remote' <<<"$out"; }
 test_ops238_remote_missing_holds() { reset; rm -f "$REMOTE_ENV"; gate_base; hold settings-unreadable; }
@@ -428,8 +428,9 @@ test_strict_other_authors_reviews_are_not_claims() { reset; strict_on
   rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]'),$(rest_review 5 saltylvn | jq -c '.body = "looks fine"')]"; gate; t [ "$code" -eq 0 ]; }
 test_strict_pr_by_someone_else_holds() { reset; strict_on; rest_fix 5 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
 test_strict_pr_by_sentinel_holds() { reset; strict_on; rest_fix "$SID" "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
-test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
-test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
+# The shipped registry now holds the real App ids, so these tests blank the row they are about (SLTY-175).
+test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "sentinel=-,-,-,-" "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
+test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "breacher=-,-,-,-" "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
 # Fail closed (Sentinel on #106): strict mode needs the latest Sentinel verdict on the head, by the registry's
 # Sentinel user id, to be APPROVE; the registry and its readers must match main; id 0 is never an issued id.
 test_strict_empty_rest_review_list_holds() { reset; strict_on; rest_fix "$BID" '[]'; gate; hold identity:review; }
@@ -440,6 +441,28 @@ test_strict_latest_sentinel_verdict_by_id_is_changes_holds() { reset; strict_on
   gate; hold identity:review; }
 test_strict_sentinel_review_with_a_missing_user_id_holds() { reset; strict_on
   rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]' | jq -c 'del(.user.id)')]"; gate; t [ "$code" -eq 1 ]; t _not grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+# Sentinel's post-merge audit of #109: cases it could only check by reading the code.
+sr() { rest_review "$SID" 'sentinel-bot[bot]'; }
+test_strict_dismissed_or_changes_requested_review_with_an_approve_body_holds() { local st
+  for st in DISMISSED CHANGES_REQUESTED PENDING; do reset; strict_on
+    rest_fix "$BID" "[$(sr | jq -c --arg s "$st" '.state = $s')]"; gate; hold identity:review; done; }
+# gh api --paginate prints one JSON array per page; the gate reads them as one list.
+test_strict_later_page_changes_holds() { reset; strict_on
+  rest_fix "$BID" "[$(sr)]"; printf '%s\n' "[$(sr | jq -c '.submitted_at = "2026-12-08T09:30:00Z" | .body = "[Sentinel] Round 2/3 · CHANGES\nHead: x"')]" >> "$FIX_REST_REVIEWS"
+  gate; hold identity:review; }
+test_strict_approve_on_a_later_page_merges() { reset; strict_on
+  rest_fix "$BID" "[$(sr | jq -c '.user.id = 5 | .user.login = "saltylvn" | .body = "looks fine"')]"; printf '%s\n' "[$(sr)]" >> "$FIX_REST_REVIEWS"
+  gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+test_strict_review_list_that_is_not_a_list_holds() { local bad
+  for bad in '{"message":"Server Error"}' '"oops"' '[1,2]' 'not json'; do reset; strict_on
+    rest_fix "$BID" "$bad"; gate; t [ "$code" -eq 1 ]; t _not grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; t [ ! -e "$MERGED_MARK" ]; done; }
+# Same timestamp: the review GitHub lists last (posted later) wins, so a CHANGES posted after an APPROVE holds.
+test_strict_same_time_changes_after_approve_holds() { reset; strict_on
+  rest_fix "$BID" "[$(sr),$(sr | jq -c '.body = "[Sentinel] Round 2/3 · CHANGES\nHead: x"')]"; gate; hold identity:review; }
+test_strict_trust_check_runs_with_a_fixed_path_and_no_gh_variables() { reset; strict_on; rm -f "$tmp/trust.log.env"
+  GH_HOST=evil.example GH_TOKEN=x gate; t [ -s "$tmp/trust.log.env" ]
+  t grep -qx 'GH_HOST=unset GH_TOKEN=unset PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin' "$tmp/trust.log.env"; }
+test_strict_registry_not_on_main_hold_says_how_to_fix_it() { reset; strict_on; TRUST_FAIL=1 gate; hold identity:registry; t grep -q 'pull --ff-only' <<<"$out"; }
 test_strict_registry_sentinel_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],0,222,lin-sent" "breacher=breach-bot[bot],$BID,152,lin-breach"
   gate; hold identity:review; }
 test_strict_registry_breacher_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "breacher=breach-bot[bot],0,152,lin-breach"

@@ -85,7 +85,7 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge outside the merg
 4. Morning build report (scheduled task → Linear comment + push).
 5. First real use: job-hunt (agents-as-tools), after its design review.
 6. Backlog → PR loop with Linear.
-7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/factory`, CI on every PR.
+7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/the-factory`, CI on every PR.
 
 ## Resolved
 - Backlog: Linear (free, unlimited members, 250 issues; better triage UI and agent integrations than GitHub Issues). Conventions in `patterns/builder-loop.md`.

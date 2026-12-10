@@ -13,30 +13,30 @@ tab=$'\t'
 # Two PRs in two repos both miss tests; one also swallows an error. A finding listed as a
 # FAIL line and again as a numbered fix counts once for that review.
 across="$( {
-  r $'[Sentinel] Round 1/3 · CHANGES\nFAIL [cat:tests-missing] no test for parse()\n1. [cat:tests-missing] add a failing test for parse()\n2. [cat:error-swallowed] catch in run() drops the error' saltylvn/factory 12
+  r $'[Sentinel] Round 1/3 · CHANGES\nFAIL [cat:tests-missing] no test for parse()\n1. [cat:tests-missing] add a failing test for parse()\n2. [cat:error-swallowed] catch in run() drops the error' saltylvn/the-factory 12
   r $'[Sentinel] Round 1/3 · CHANGES\nFAIL [cat:tests-missing] new adapter untested\n1. [cat:tests-missing] test the adapter' saltylvn/frisco 7
-  r $'[Sentinel] Round 2/3 · APPROVE\nAll lines pass.' saltylvn/factory 12
+  r $'[Sentinel] Round 2/3 · APPROVE\nAll lines pass.' saltylvn/the-factory 12
 } | arr)"
 # Tags outside a signed Sentinel review do not count: other agents, the Commander, or text
 # that quotes a Sentinel review further down.
 spoof="$( {
-  r $'[Breacher] Round 1/3 fixes pushed:\n1. [cat:tests-missing] added test' saltylvn/factory 12
-  r $'Commander: > [Sentinel] Round 1/3 · CHANGES\n> 1. [cat:secret-or-pii] key in logs' saltylvn/factory 12
-  r $'  [Sentinel] Round 1/3 · CHANGES\n1. [cat:any-type] indented, not signed' saltylvn/factory 12
-  r $'[Sentinel] Round 1/3 · CHANGES\n1. [cat:scope-creep] extra feature' saltylvn/factory 13
+  r $'[Breacher] Round 1/3 fixes pushed:\n1. [cat:tests-missing] added test' saltylvn/the-factory 12
+  r $'Commander: > [Sentinel] Round 1/3 · CHANGES\n> 1. [cat:secret-or-pii] key in logs' saltylvn/the-factory 12
+  r $'  [Sentinel] Round 1/3 · CHANGES\n1. [cat:any-type] indented, not signed' saltylvn/the-factory 12
+  r $'[Sentinel] Round 1/3 · CHANGES\n1. [cat:scope-creep] extra feature' saltylvn/the-factory 13
 } | arr)"
-unknown="$( r $'[Sentinel] Round 1/3 · CHANGES\n1. [cat:made-up] nope\n2. [cat:Tests-Missing] wrong case\n3. [cat:other] something else' saltylvn/factory 14 | arr)"
+unknown="$( r $'[Sentinel] Round 1/3 · CHANGES\n1. [cat:made-up] nope\n2. [cat:Tests-Missing] wrong case\n3. [cat:other] something else' saltylvn/the-factory 14 | arr)"
 
 test_counts_across_prs() {
   local out; out="$(bash "$fs" <<<"$across")"
-  t [ "$out" = "tests-missing${tab}2${tab}saltylvn/factory#12,saltylvn/frisco#7
-error-swallowed${tab}1${tab}saltylvn/factory#12" ]
+  t [ "$out" = "tests-missing${tab}2${tab}saltylvn/frisco#7,saltylvn/the-factory#12
+error-swallowed${tab}1${tab}saltylvn/the-factory#12" ]
 }
 test_only_signed_sentinel_reviews() {
-  t [ "$(bash "$fs" <<<"$spoof")" = "scope-creep${tab}1${tab}saltylvn/factory#13" ]
+  t [ "$(bash "$fs" <<<"$spoof")" = "scope-creep${tab}1${tab}saltylvn/the-factory#13" ]
 }
 test_unknown_slug_ignored() {
-  t [ "$(bash "$fs" <<<"$unknown")" = "other${tab}1${tab}saltylvn/factory#14" ]
+  t [ "$(bash "$fs" <<<"$unknown")" = "other${tab}1${tab}saltylvn/the-factory#14" ]
 }
 test_empty_list()        { t [ -z "$(bash "$fs" <<<'[]')" ]; }
 test_malformed_json()    { t [ "$(code_of 'not json')" -eq 2 ]; }

@@ -45,7 +45,7 @@ Fit one phone screen (about 15 lines). Exact shape:
 ```
 STATUS REPORT <YYYY-MM-DD HH:MM> · Kill switch: off
 NEEDS COMMANDER (n)
-- OPS-12 merge https://github.com/saltylvn/factory/pull/9 → rec: merge [Sentinel]
+- OPS-12 merge https://github.com/saltylvn/the-factory/pull/9 → rec: merge [Sentinel]
 YOURS (n)
 - OPS-15 <title> — <why: human ticket / CI failing on PR>
 IN FLIGHT: n in progress · n in review

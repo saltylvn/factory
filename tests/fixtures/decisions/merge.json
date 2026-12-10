@@ -42,14 +42,14 @@
   "decision": "merged",
   "evidence": {
     "approvalUrl": null,
-    "ciRunUrl": "https://github.com/saltylvn/factory/actions/runs/1",
-    "prUrl": "https://github.com/saltylvn/factory/pull/61",
-    "reviewUrl": "https://github.com/saltylvn/factory/pull/61#pullrequestreview-1",
+    "ciRunUrl": "https://github.com/saltylvn/the-factory/actions/runs/1",
+    "prUrl": "https://github.com/saltylvn/the-factory/pull/61",
+    "reviewUrl": "https://github.com/saltylvn/the-factory/pull/61#pullrequestreview-1",
     "ticketUrl": "https://linear.app/saltylvn/issue/OPS-61"
   },
   "factorySha": "ffffffffffffffffffffffffffffffffffffffff",
   "holdReason": null,
-  "key": "merge:saltylvn/factory#61:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "key": "merge:saltylvn/the-factory#61:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "kind": "merge",
   "prev": "genesis",
   "readiness": {
@@ -74,7 +74,7 @@
     "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "mergeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "pr": 61,
-    "repo": "saltylvn/factory",
+    "repo": "saltylvn/the-factory",
     "ticket": "OPS-61"
   },
   "tier": "notify",

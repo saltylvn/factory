@@ -8,9 +8,9 @@
 # Overwatch cutover (one value, used by every Overwatch alias): 9999-12-31T00:00:00Z = not cut over yet; OPS-225 sets the real time.
 # Ids and names only: no secrets here. Keys and client secrets live in ~/.config/factory/ and are never committed.
 commander	-	-	-	-	commander	Commander	human	approve	-	-	-	-	-	-
-breacher	-	-	-	-	build	Assault Agent	agent	build	sonnet	opus	breach	commander	build	Breacher@-..-
-sentinel	-	-	-	-	review	Overwatch Agent	agent	review	opus	-	sentinel	commander	review	Sentinel@-..-,Overwatch@9999-12-31T00:00:00Z..-
-merger	-	-	-	-	merge	Merge gate	script	merge	-	-	-	commander	gate	-
+breacher	factory-builder-agent[bot]	366234702	6107122	-	build	Assault Agent	agent	build	sonnet	opus	breach	commander	build	Breacher@-..-
+sentinel	factory-sentinel-agent[bot]	367144694	6141034	-	review	Overwatch Agent	agent	review	opus	-	sentinel	commander	review	Sentinel@-..-,Overwatch@9999-12-31T00:00:00Z..-
+merger	factory-merger-agent[bot]	367145658	6141088	-	merge	Merge gate	script	merge	-	-	-	commander	gate	-
 overwatch	-	-	-	-	report	Debrief Agent	agent	complete	haiku	-	status-report	commander	read-only	Overwatch@-..9999-12-31T00:00:00Z,Debrief@-..-
 planner	-	-	-	-	plan	Command Post Agent	agent	plan	opus	-	plan,system-design	commander	plan	Planner@-..-
 recon	-	-	-	-	research	Recon Agent	agent	plan	haiku	-	recon	plan	research	Recon@-..-
