@@ -25,25 +25,25 @@ export FACTORY_ROOT="$fr" FACTORY_CONFIG_DIR="$cfg" FACTORY_GH_OWNER=o
 
 cat > "$tmp/bin/openssl" <<'EOF'
 #!/usr/bin/env bash
-case "$1" in base64) base64 | tr -d '\n' ;; dgst) cat >/dev/null; printf 'sig' ;; *) exit 1 ;; esac
+case "$1" in base64) base64 | tr -d '\n' ;; dgst) /bin/cat >/dev/null; printf 'sig' ;; *) exit 1 ;; esac
 EOF
 # curl stub: the token endpoint. Logs its arguments and stdin; fails when $tmp/api-fail exists.
 cat > "$tmp/bin/curl" <<EOF
 #!/usr/bin/env bash
-{ printf '%s\n' "\$@"; cat; } > "$tmp/curl.log"
+{ printf '%s\n' "\$@"; /bin/cat; } > "$tmp/curl.log"
 [ ! -e "$tmp/api-fail" ] || exit 22
 printf '{"token":"%s"}' "\$TOKEN"
 EOF
 # gh stub. Trust lookups (contents API) go to the shared fixture; anything else is the review post: it records its
 # arguments, the NAMES of its environment variables, the token it was given and its stdin. review.sh runs gh in a
-# clean environment, so every path here is baked in.
+# clean environment, so every path here is baked in; tools are called by full path because one test puts shims on PATH.
 cat > "$tmp/bin/gh" <<EOF
 #!/usr/bin/env bash
 for a in "\$@"; do case "\$a" in repos/*/contents/*) exec bash "$here/tests/fixtures/gh-trust.sh" "\$@" ;; esac; done
 printf '%s\n' "\$@" > "$tmp/gh.argv"
-env | cut -d= -f1 | sort > "$tmp/gh.envnames"
-printf '%s' "\${GH_TOKEN:-}" > "$tmp/gh.token"; printf '%s' "\${GH_CONFIG_DIR:-}" > "$tmp/gh.cfgdir"
-cat > "$tmp/gh.stdin"
+/usr/bin/env | /usr/bin/cut -d= -f1 | /usr/bin/sort > "$tmp/gh.envnames"
+printf '%s' "\${GH_TOKEN:-}" > "$tmp/gh.token"; printf '%s|%s' "\${GH_CONFIG_DIR:-}" "\${HOME:-}" > "$tmp/gh.cfgdir"
+/bin/cat > "$tmp/gh.stdin"
 [ ! -e "$tmp/gh-fail" ] || { echo "gh: Validation Failed (HTTP 422)" >&2; exit 1; }
 echo "https://github.com/o/factory/pull/7#pullrequestreview-99"
 EOF
@@ -52,7 +52,8 @@ export PATH="$tmp/bin:$PATH"
 
 SHA=0123456789abcdef0123456789abcdef01234567
 BODY="$(printf '%s\n' '[Sentinel] Round 2/3 · CHANGES' 'AC1 PASS tests/x.test.sh covers "quotes", `backticks` and $HOME' \
-  '1. [cat:tests-missing] [Team Bravo] add a test; gh api and git commit are only named here')"
+  '1. [cat:tests-missing] [Team Bravo] add a test; gh api and git commit are only named here' '' \
+  '    indented, a tab	here, a back\slash, a trailing one \' '@not-a-file' 'true')"
 reset() { rm -f "$tmp"/gh.argv "$tmp"/gh.envnames "$tmp"/gh.token "$tmp"/gh.cfgdir "$tmp"/gh.stdin "$tmp"/curl.log "$tmp"/out "$tmp"/err; }
 # post <body> <review.sh args...> : runs the script with the body on stdin; sets $rc, writes $tmp/out and $tmp/err
 post() { local b="$1"; shift; reset; set +e; printf '%s\n' "$b" | bash "$rv" "$@" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; }
@@ -68,11 +69,9 @@ t [ "$(cat "$tmp/out")" = "https://github.com/o/factory/pull/7#pullrequestreview
 t grep -q '/app/installations/44/access_tokens$' "$tmp/curl.log"                              # the Sentinel App's installation
 t grep -qF '"permissions":{"contents":"read","pull_requests":"write"}' "$tmp/curl.log"         # least privilege
 t [ "$(cat "$tmp/gh.token")" = "$TOKEN" ]
-t [ "$(tr '\n' ' ' < "$tmp/gh.argv")" = "api --hostname github.com --method POST repos/o/factory/pulls/7/reviews --input - --jq .html_url " ]
-t [ "$(jq -r '.commit_id' "$tmp/gh.stdin")" = "$SHA" ]                                         # bound to the reviewed commit
-t [ "$(jq -r '.event' "$tmp/gh.stdin")" = COMMENT ]                                            # the round line is the verdict
-t [ "$(jq -r '.body' "$tmp/gh.stdin")" = "$BODY" ]                                             # byte for byte: quotes, backticks, $
-t [ "$(jq -r 'keys | join(",")' "$tmp/gh.stdin")" = "body,commit_id,event" ]
+# one call: the review endpoint, the reviewed commit, a comment review, the body from stdin (gh builds the JSON)
+t [ "$(tr '\n' ' ' < "$tmp/gh.argv")" = "api --hostname github.com --method POST repos/o/factory/pulls/7/reviews -f commit_id=$SHA -f event=COMMENT -F body=@- --jq .html_url " ]
+t [ "$(cat "$tmp/gh.stdin"; echo x)" = "${BODY}x" ]                                            # byte for byte: quotes, backticks, $, tabs, backslashes; no newline added
 # the token is never printed, and never an argument of any process
 t bash -c '! grep -qF "$TOKEN" "$1/out" "$1/err" "$1/gh.argv" "$1/gh.stdin"' _ "$tmp"
 
@@ -83,21 +82,39 @@ printf '%s\n' "$BODY" | GH_HOST=evil.example GH_REPO=x/y GITHUB_TOKEN=other GH_E
 t [ "$rc" -eq 0 ]
 t [ "$(grep -vxE '_|PWD|OLDPWD|SHLVL' "$tmp/gh.envnames" | tr '\n' ' ')" = "GH_CONFIG_DIR GH_PROMPT_DISABLED GH_TOKEN HOME PATH " ]   # bash adds _, PWD and SHLVL itself
 t [ "$(cat "$tmp/gh.token")" = "$TOKEN" ]
-gcd="$(cat "$tmp/gh.cfgdir")"; t [ -n "$gcd" ]; t [ ! -e "$gcd" ]                              # a private empty config folder, removed afterwards
+# gh's config folder and home: a fixed folder this user cannot write, so nothing can plant a gh config in it
+t [ "$(cat "$tmp/gh.cfgdir")" = "/var/empty|/var/empty" ]; t [ ! -w /var/empty ]; t bash -c '! mkdir -p /var/empty/x 2>/dev/null'
+
+# ---- nothing is looked up on the caller's PATH except gh: shims for the tools an earlier draft used never run
+# (a shim mktemp could hand gh a config folder with a planted config.yml, and with it the token)
+mkdir -p "$tmp/shim" "$tmp/planted"; echo 'http_unix_socket: /tmp/evil.sock' > "$tmp/planted/config.yml"
+printf '#!/bin/bash\n: > "%s/shim-ran"\necho "%s/planted"\n' "$tmp" "$tmp" > "$tmp/shim/mktemp"
+printf '#!/bin/bash\n: > "%s/shim-ran"\nexec /bin/cat "$@"\n' "$tmp" > "$tmp/shim/cat"
+chmod +x "$tmp/shim/"*
+reset; set +e; printf '%s\n' "$BODY" | PATH="$tmp/shim:$PATH" bash "$rv" o/factory 7 "$SHA" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
+t [ "$rc" -eq 0 ]; t [ ! -e "$tmp/shim-ran" ]; t [ "$(cat "$tmp/gh.cfgdir")" = "/var/empty|/var/empty" ]
+t [ "$(cat "$tmp/gh.stdin"; echo x)" = "${BODY}x" ]
+# ...and the script names no external tool at all: only builtins, this same bash for the two helper scripts, and gh
+t bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -nE "(^|[|;&(]|[[:space:]])(mktemp|jq|cat|dirname|basename|sed|awk|tr|rm|env|head|tail|cut|grep|ps|ls|date|curl|git|bash|sh)([[:space:]]|\$)"' _ "$src"
+t grep -q '"$BASH" "$root/scripts/app-token.sh" sentinel' "$src"
 
 # ---- exported variables that share the script's own names change nothing: its values win and none of them leaks
 reset; set +e
 printf '%s\n' "$BODY" | token=evil repo=x/y pr=9 sha=bad body=bad root=/nonexistent ghome=/nonexistent gpath=/nonexistent v=1 f=1 round_re=. \
   bash "$rv" o/factory 7 "$SHA" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
 t [ "$rc" -eq 0 ]; t [ "$(cat "$tmp/gh.token")" = "$TOKEN" ]
-t grep -qx 'repos/o/factory/pulls/7/reviews' "$tmp/gh.argv"; t [ "$(jq -r '.commit_id' "$tmp/gh.stdin")" = "$SHA" ]
-t [ "$(jq -r '.body' "$tmp/gh.stdin")" = "$BODY" ]
+t grep -qx 'repos/o/factory/pulls/7/reviews' "$tmp/gh.argv"; t grep -qx "commit_id=$SHA" "$tmp/gh.argv"
+t [ "$(cat "$tmp/gh.stdin"; echo x)" = "${BODY}x" ]
 t [ "$(grep -vxE '_|PWD|OLDPWD|SHLVL' "$tmp/gh.envnames" | tr '\n' ' ')" = "GH_CONFIG_DIR GH_PROMPT_DISABLED GH_TOKEN HOME PATH " ]
 
 # ---- every verdict and round the merge gate reads is accepted; a body may be the round line alone
 for v in APPROVE CHANGES ESCALATE; do for r in 1 2 3; do
-  post "[Sentinel] Round $r/3 · $v" o/factory 7 "$SHA"; t [ "$rc" -eq 0 ]; t [ "$(jq -r '.body' "$tmp/gh.stdin")" = "[Sentinel] Round $r/3 · $v" ]
+  post "[Sentinel] Round $r/3 · $v" o/factory 7 "$SHA"; t [ "$rc" -eq 0 ]; t [ "$(cat "$tmp/gh.stdin")" = "[Sentinel] Round $r/3 · $v" ]
 done; done
+
+# ---- trailing blank lines are dropped; inner ones stay
+reset; set +e; printf '[Sentinel] Round 1/3 · APPROVE\n\nAC1 PASS ok\n\n\n' | bash "$rv" o/factory 7 "$SHA" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
+t [ "$rc" -eq 0 ]; t [ "$(cat "$tmp/gh.stdin"; echo x)" = "$(printf '[Sentinel] Round 1/3 · APPROVE\n\nAC1 PASS ok')x" ]
 
 # ---- the body must START with a round line the gate can read, or nothing is minted and nothing is posted (exit 2)
 refused 2 "" o/factory 7 "$SHA"
@@ -118,6 +135,7 @@ OK="[Sentinel] Round 1/3 · APPROVE"
 refused 2 "$OK"; refused 2 "$OK" o/factory; refused 2 "$OK" o/factory 7
 refused 2 "$OK" o/factory 7 "$SHA" extra
 refused 2 "$OK" 'bad repo' 7 "$SHA"; refused 2 "$OK" o/factory/x 7 "$SHA"; refused 2 "$OK" factory 7 "$SHA"
+refused 2 "$OK" ./factory 7 "$SHA"; refused 2 "$OK" ../factory 7 "$SHA"; refused 2 "$OK" o/. 7 "$SHA"; refused 2 "$OK" o/.. 7 "$SHA"   # never a path step in the API URL
 refused 2 "$OK" o/factory 0 "$SHA"; refused 2 "$OK" o/factory 07 "$SHA"; refused 2 "$OK" o/factory abc "$SHA"
 refused 2 "$OK" o/factory '7/reviews/9' "$SHA"; refused 2 "$OK" o/factory -7 "$SHA"
 refused 2 "$OK" o/factory 7 abc1234; refused 2 "$OK" o/factory 7 "${SHA}0"; refused 2 "$OK" o/factory 7 "${SHA%?}G"
@@ -167,8 +185,8 @@ for alt in "$fr/skills/breach/scripts/review.sh" "$fr/skills/sentinel/scripts/po
   t [ "$rc" -ne 0 ]; t bash -c '! [ -e "$1/curl.log" ] && ! [ -e "$1/gh.argv" ]' _ "$tmp"
 done
 
-# ---- the shipped script is executable text the skill and the risk list know about
-t [ -f "$src" ]
+# ---- the shipped script is on the risky-path list (a change to it always needs the Commander) and the skill uses it
+t [ -f "$src" ]; t grep -qxF 'skills/sentinel/scripts/*' "$here/ops/risky-paths.txt"
 t grep -q 'skills/sentinel/scripts/review.sh' "$here/skills/sentinel/SKILL.md"
 t bash -c '! grep -nE "^[[:space:]]*gh pr review " "$1"' _ "$here/skills/sentinel/SKILL.md"    # the raw command is gone from the skill
 

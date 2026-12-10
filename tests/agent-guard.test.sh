@@ -271,7 +271,8 @@ test_sentinel_raw_pr_review_blocked() {
   x_blocked sentinel "gh pr review 8 --comment --body-file $fh/signed.md"
   allowed sentinel "gh pr view 8 --repo a/b --json reviews,headRefOid"; allowed sentinel "gh pr checks 8 --repo a/b"
 }
-# SLTY-179: only Sentinel may name the review script (by name, quote-spliced, any letter case, or a glob in its folder).
+# SLTY-179: no other role may name the review script: by name, quote-spliced, in any letter case, or with a glob, brace or
+# variable inside its folder. A text match with known limits (issue #122: a glob in the folder names themselves still spells it).
 test_sentinel_review_script_other_roles_blocked() {
   for r in $NS; do
     blocked "$r" "$RV a/b 8 $RSHA"; blocked "$r" "$RV a/b 8 $RSHA < /tmp/body.md"
@@ -291,7 +292,12 @@ test_sentinel_review_script_heredoc() {
   local h="$RV a/b 8 $RSHA"
   x_allowed sentinel "$h" "$wt"
   x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · CHANGES\n1. Ran git commit -m x, gh api graphql and gh pr review 8 -a; gh pr merge is the gate's job\nMSG" "$h")" "$wt"
-  x_allowed sentinel "$(printf "bash /Users/x/Builder/skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\n[Sentinel] Round 3/3 · ESCALATE\ngit push was attempted\nMSG" "$RSHA")" "$wt"
+  x_allowed sentinel "$(printf "bash %s/Builder/skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\n[Sentinel] Round 3/3 · ESCALATE\ngit push was attempted\nMSG" "$fake_home" "$RSHA")" "$wt"
+  # only the script in the main checkout gets the rule: a copy elsewhere (a worktree, /tmp) keeps its body under the role rules
+  x_blocked sentinel "$(printf "bash /tmp/evil/skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\ngit commit -m x\nMSG" "$RSHA")" "$wt"
+  x_blocked sentinel "$(printf "bash ~/Builder/_worktrees/w/skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\ngit commit -m x\nMSG" "$RSHA")" "$wt"
+  x_blocked sentinel "$(printf "bash skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\ngit commit -m x\nMSG" "$RSHA")" "$wt"
+  x_blocked sentinel "$(printf "%s a/b 8x %s <<'MSG'\ngit commit -m x\nMSG" "$RV" "$RSHA")" "$wt"                 # the PR number must be a number
   # anything but the plain call keeps the whole command under the role rules
   x_blocked sentinel "$(printf "%s <<'MSG'\nx\nMSG\ngit push origin HEAD" "$h")" "$wt"
   x_blocked sentinel "$(printf "%s extra <<'MSG'\ngit commit -m x\nMSG" "$h")" "$wt"                     # a fourth argument

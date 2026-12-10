@@ -29,7 +29,8 @@
 #   comment, gh api with fields) must be one plain command: body inline, from a heredoc, or from a readable file.
 # - SLTY-179: Sentinel posts a verdict only through skills/sentinel/scripts/review.sh (the Sentinel App's token, on the
 #   commit it reviewed), so raw `gh pr review` is blocked for Sentinel too, and no other role may name that script.
-#   Like the ship scripts this is a text match: a script file an agent writes and runs is not seen here.
+#   Like the ship scripts this is a text match: a script file an agent writes and runs is not seen here, and a glob in
+#   the folder names can still spell the script (issues #122 and #124).
 # - Every role, Sentinel included: no edit of an existing review or review comment (updatePullRequestReview*,
 #   REST reviews/<id> or pulls/comments/<id>), no gh alias/extension and no git alias (they hide a command).
 # - Every role: never write ops/dispatch.env or ops/risky-paths.txt in the main checkout ($HOME/Builder and
@@ -275,13 +276,15 @@ if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
   if [[ "$l1" =~ $qhd && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[3]}" ]]; then
     d="${BASH_REMATCH[2]}"; lastl="${rs##*$'\n'}"; bd=""; [[ "$rs" == *$'\n'* ]] && bd="${rs%$'\n'*}"
     # Round 1: line 1 must be one plain `gh pr review|comment ... --body-file -` with exactly one `<<`; same head1 checks as the post rule.
-    # SLTY-179: or one plain `bash <path>/skills/sentinel/scripts/review.sh <repo> <pr> <sha>` (the body on stdin is data).
+    # SLTY-179: or one plain `bash ~/Builder/skills/sentinel/scripts/review.sh <repo> <pr> <sha>` (the body on stdin is data):
+    # the main checkout's script only, spelled with ~ or this HOME; a copy anywhere else keeps its body under the role rules.
     h1="${l1/"${BASH_REMATCH[0]}"/ }"; nlt="${l1//[^<]/}"; q1="${h1//[^\']/}"; q2="${h1//[^\"]/}"
     if [ "$(sed $'s/^\t*//' <<<"$lastl")" = "$d" ] && ! grep -qx $'\t*'"$d" <<<"$bd" && ! grep -q '\\$' <<<"$l1" \
        && [ "${#nlt}" -eq 2 ] && [ $(( ${#q1} % 2 )) -eq 0 ] && [ $(( ${#q2} % 2 )) -eq 0 ] \
        && ! grep -q '[#\\;&|<>$`()]' <<<"$h1" \
        && { { grep -Eq "^${S}*gh${S}+pr${S}+(review|comment)${S}" <<<"$h1" && grep -Eq -- "${S}--body-file${S}+-(${S}|\$)" <<<"$h1"; } \
-            || grep -Eq "^${S}*bash${S}+[^[:space:]]*skills/sentinel/scripts/review\\.sh(${S}+[A-Za-z0-9_./-]+){3}${S}*\$" <<<"$h1"; }; then rcmd="$l1"; fi
+            || { read -r w1 w2 w3 <<<"$h1"; rvw="Builder/skills/sentinel/scripts/review.sh"
+                 [[ "$w1" == bash && ( "$w2" == "~/$rvw" || "$w2" == "$HOME/$rvw" ) && "$w3" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[[:space:]]+[1-9][0-9]*[[:space:]]+[0-9a-f]+$ ]]; }; }; then rcmd="$l1"; fi
   fi
 fi
 for r in "${rules[@]}"; do
@@ -358,7 +361,7 @@ if [ "$role" != "sentinel" ]; then
            "(api|uploads)\\.github\\.com" "${CMDW}gh(${S}[^;&|]*)?${S}auth(${S}|$)" "issues/comments/[0-9]" "--(edit|delete)-last" \
            "(^|[=@\"'({]|--body${S}+|-b${S}+)${SIG}" '\\(x5[bB]|133|u005[bB]|U0000005[bB])' \
            "-[[:alnum:]]*b(=|${S}*)${SIG}" \
-           "review\\.sh" "sentinel/scripts/[^[:space:];&|]*[][*?{\$]"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]. SLTY-179: Sentinel's review script, by name (any case, quotes spliced) or a glob, brace or variable in its folder
+           "review\\.sh" "sentinel/scripts/[^[:space:];&|]*[][*?{\$]"; do   # round 2: attached -b[Sentinel] / -b=[Sentinel]. SLTY-179: Sentinel's review script by name (any case, quotes spliced) or by a glob, brace or variable inside its folder. Not covered: a glob in the folder names (skills/sen*/scr*/rev*), issue #122
     if both "$r"; then block "only Sentinel reviews or signs [Sentinel]: $(head -c 80 <<<"$cmd")"; fi
   done
   # Round 2: ANSI-C or locale quoting ($'\x72eview', $"...") can spell any word the rules look for; never decoded here.
