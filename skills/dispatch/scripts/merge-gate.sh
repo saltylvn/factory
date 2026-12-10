@@ -27,6 +27,10 @@
 #   dispatch to apply, [{id, state, comment}] (never Linear calls from here). A hold moves the ticket to Needs
 #   Commander once per head commit and reason (logs/merge-gate.tsv); a repeat prints ACTIONS=[].
 # Fail closed: anything missing or unreadable is a hold on the check that needed it (bad stdin/args: REASON=input).
+# Strict identity (SLTY-179): the registry (ops/identities.tsv, identity.sh, verify-actors.sh) must be byte-identical to
+#   main's (trust-check.sh, REASON=identity:registry), the Breacher and Sentinel user ids must be real issued ids (1 or
+#   more, never 0), and the latest Sentinel verdict on the head by the registry's Sentinel id must be APPROVE: an empty
+#   or foreign review list holds (REASON=identity:review).
 # Idempotent: a merged or closed PR prints GATE=skip and changes nothing.
 # Watch prints "WATCH=green|red|pending|error REPO= PR= SHA=" per auto-merge. Red: writes logs/express-paused (the
 #   settings doc has no write path yet, so this is the flag), prints FLAG=express-paused and the exact REVERT=
@@ -199,6 +203,10 @@ ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
 idmode="$(cfg IDENTITY_MODE)"; [ "$idmode" = legacy ] || idmode=strict
 reg() { bash "$root/scripts/identity.sh" get "$1" "$2" 2>/dev/null || true; }   # <role> <field>: the registry value or empty
 if [ "$idmode" = strict ]; then
+  # The registry and the scripts that read it must be the copies merged on main (trust-check.sh, OPS-236): a local
+  # edit to ops/identities.tsv could otherwise name any account as Sentinel or Breacher. Fail closed.
+  bash "$root/scripts/trust-check.sh" "$root/ops/identities.tsv" "$root/scripts/identity.sh" "$root/scripts/verify-actors.sh" >/dev/null 2>&1 \
+    || hold identity:registry "ops/identities.tsv, identity.sh or verify-actors.sh differs from main (or main is unreadable); strict mode trusts only the merged registry"
   reviewer="$(reg sentinel github_login)"
   [[ "$reviewer" =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] \
     || hold identity:review "the registry has no github_login for sentinel (ops/identities.tsv); strict mode trusts only issued ids"
@@ -237,7 +245,9 @@ esac
 #     outside this gate.
 if [ "$idmode" = strict ]; then
   want_b="$(reg breacher github_user_id)"
-  [[ "$want_b" =~ ^[0-9]+$ ]] || hold identity:author "the registry has no github_user_id for breacher (ops/identities.tsv)"
+  [[ "$want_b" =~ ^[1-9][0-9]*$ ]] || hold identity:author "the registry has no github_user_id for breacher (ops/identities.tsv)"
+  want_s="$(reg sentinel github_user_id)"   # 0 or empty is never an issued id (a missing .user.id reads as 0)
+  [[ "$want_s" =~ ^[1-9][0-9]*$ ]] || hold identity:review "the registry has no github_user_id for sentinel (ops/identities.tsv)"
   prj="$(gh api "repos/$repo/pulls/$pr" 2>/dev/null)" || hold identity:author "could not read the PR author from GitHub"
   got_b="$(jq -r '.user.id // 0' <<<"$prj" 2>/dev/null || echo 0)"
   [ "$got_b" = "$want_b" ] || hold identity:author "PR #$pr was not opened by the Breacher App (author id $got_b, the registry says $want_b)"
@@ -253,6 +263,16 @@ if [ "$idmode" = strict ]; then
        hold "identity:${claim:-review}" "a signed claim was not made by the actor id the registry issued for it" ;;
     *) hold identity:verifier "the actor verifier failed (exit $vrc): registry or input unreadable" ;;
   esac
+  # Fail closed (found by Sentinel on #106): the verifier passes an empty claim list, so check 2's login match alone
+  # could merge when the REST list is empty. Require the latest Sentinel verdict on the head, by the registry's
+  # Sentinel user id, to be APPROVE.
+  sid_v="$(jq -r --arg s "$want_s" --arg h "$head" '[.[] | select((.user.id // 0 | tostring) == $s and .commit_id == $h
+      and (.state | IN("COMMENTED", "APPROVED")) and (.body | type) == "string")
+    | (.body | capture("\\A\\[Sentinel\\] Round [1-3]/3 · (?<v>APPROVE|CHANGES|ESCALATE)(?=\\r?\\n|\\z)")) as $m
+    | {v: $m.v, at: (.submitted_at // "")}] | sort_by(.at) | last | .v // "none"' <<<"$rvj" 2>/dev/null)" \
+    || hold identity:review "malformed review data from GitHub"
+  [ "$sid_v" = APPROVE ] \
+    || hold identity:review "no Sentinel APPROVE on ${head:0:7} by the registry's Sentinel id $want_s (latest by that id: $sid_v)"
 fi
 
 # 2c. attest (SLTY-183): the GitHub-side check run factory-attest from the Attest workflow succeeded on the head. A check

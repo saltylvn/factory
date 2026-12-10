@@ -63,6 +63,10 @@ reset() {
   export FACTORY_ROOT="$tmp/root" DISPATCH_LOG="$tmp/root/logs/dispatch.log"
   printf '# test config\nMERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=legacy\n' > "$tmp/root/ops/dispatch.env"
   mkdir -p "$tmp/root/scripts"; cp "$here/scripts/identity.sh" "$here/scripts/verify-actors.sh" "$tmp/root/scripts/"
+  # trust-check.sh stand-in (its own tests are tests/identities-trust.test.sh): TRUST_FAIL=1 -> exit 10, like a registry
+  # that differs from main; the named files are logged so the test can see what the gate asked about.
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[ "${TRUST_FAIL:-0}" = 1 ] && exit 10\nexit 0\n' "$tmp/trust.log" > "$tmp/root/scripts/trust-check.sh"
+  : > "$tmp/trust.log"; unset TRUST_FAIL
   printf '#!/usr/bin/env bash\n[ "${NO_TOKEN:-0}" = 1 ] && exit 8\n[ "$1" = merger ] && [ "$2" = "%s" ] || exit 2\necho tok-merger\n' "$R" > "$tmp/root/scripts/app-token.sh"
   mkreg "commander=saltylvn,5,-,u-cmd" "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "merger=merge-bot[bot],$MID,142,-" "breacher=breach-bot[bot],$BID,152,lin-breach"
   : > "$MERGE_TOKEN_LOG"; unset NO_TOKEN REST_FAIL
@@ -426,6 +430,23 @@ test_strict_pr_by_someone_else_holds() { reset; strict_on; rest_fix 5 "[$(rest_r
 test_strict_pr_by_sentinel_holds() { reset; strict_on; rest_fix "$SID" "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
 test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
 test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
+# Fail closed (Sentinel on #106): strict mode needs the latest Sentinel verdict on the head, by the registry's
+# Sentinel user id, to be APPROVE; the registry and its readers must match main; id 0 is never an issued id.
+test_strict_empty_rest_review_list_holds() { reset; strict_on; rest_fix "$BID" '[]'; gate; hold identity:review; }
+test_strict_sentinel_approve_on_an_old_commit_holds() { reset; strict_on
+  rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]' | jq -c --arg o "$OLD" '.commit_id = $o')]"; gate; hold identity:review; }
+test_strict_latest_sentinel_verdict_by_id_is_changes_holds() { reset; strict_on
+  rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]'),$(rest_review "$SID" 'sentinel-bot[bot]' | jq -c '.submitted_at = "2026-12-08T09:30:00Z" | .body = "[Sentinel] Round 2/3 · CHANGES\nHead: x"')]"
+  gate; hold identity:review; }
+test_strict_sentinel_review_with_a_missing_user_id_holds() { reset; strict_on
+  rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]' | jq -c 'del(.user.id)')]"; gate; t [ "$code" -eq 1 ]; t _not grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+test_strict_registry_sentinel_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],0,222,lin-sent" "breacher=breach-bot[bot],$BID,152,lin-breach"
+  gate; hold identity:review; }
+test_strict_registry_breacher_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "breacher=breach-bot[bot],0,152,lin-breach"
+  rest_fix 0 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
+test_strict_registry_not_on_main_holds() { reset; strict_on; TRUST_FAIL=1 gate; hold identity:registry
+  t grep -q "ops/identities.tsv .*scripts/identity.sh .*scripts/verify-actors.sh" "$tmp/trust.log"; }
+test_legacy_does_not_check_the_registry() { reset; TRUST_FAIL=1 gate; t [ "$code" -eq 0 ]; t [ ! -s "$tmp/trust.log" ]; }
 test_strict_github_rest_failure_holds() { reset; strict_on; REST_FAIL=1 gate; hold identity:author; }
 test_strict_verifier_failure_holds() { reset; strict_on; printf '#!/usr/bin/env bash\nexit 7\n' > "$tmp/root/scripts/verify-actors.sh"; gate; hold identity:verifier; }
 test_strict_without_a_merger_token_holds() { reset; strict_on; NO_TOKEN=1 gate; hold merge; t [ ! -s "$MERGE_TOKEN_LOG" ]; }
