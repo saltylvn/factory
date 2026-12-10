@@ -31,6 +31,12 @@
 #   commit it reviewed), so raw `gh pr review` is blocked for Sentinel too, and no other role may name that script.
 #   Like the ship scripts this is a text match: a script file an agent writes and runs is not seen here, and a glob in
 #   the folder names can still spell the script (issues #122 and #124).
+# - Issue #122: the same command under another spelling is the same command. The role rules read the text as written
+#   and with quotes and backslashes removed ("git" push, g''it push, g\it push), match a tool after a path
+#   (/usr/bin/curl, /usr/bin/printenv, bin/env printing the environment), match git's dashed programs (git-push), and
+#   the logs/ rule matches a path that is the first word after the tool (rm logs/x).
+#   Not seen here, by design of a text match: a command built at run time (a variable or substitution as the command
+#   word or subcommand, a glob that expands to a name, a script file). Credentials and the identity checks cover those.
 # - Every role, Sentinel included: no edit of an existing review or review comment (updatePullRequestReview*,
 #   REST reviews/<id> or pulls/comments/<id>), no gh alias/extension and no git alias (they hide a command).
 # - Every role: never write ops/dispatch.env or ops/risky-paths.txt in the main checkout ($HOME/Builder and
@@ -226,9 +232,9 @@ S='[[:space:]]'; B='(^|[^[:alnum:]_./-])'   # B: start of a word (not part of a 
 CMDW='(^|[^[:alnum:]_.-])'                  # a command word, also after a path (/usr/bin/git, ./gh)
 # OPS-239: the subcommand also ends at ) ; & | quotes etc., so "$(git push)" is not missed.
 # git and gh start at CMDW, not B: a path in front (/usr/bin/git push) is the same command and must not dodge a role rule.
-git_sub() { echo "${CMDW}git(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
+git_sub() { echo "${CMDW}git((${S}[^;&|]*)?${S}|-)($1)([^[:alnum:]_./-]|$)"; }   # issue #122: also git-push, the dashed program in git's exec path
 gh_sub()  { echo "${CMDW}gh(${S}[^;&|]*)?${S}($1)([^[:alnum:]_./-]|$)"; }
-word()    { echo "${B}($1)(${S}|$)"; }
+word()    { echo "${CMDW}($1)(${S}|$)"; }   # issue #122: also after a path (/usr/bin/curl)
 # A logs/ path component, and a redirect target that is one (>, >>, >|, 2>, quoted or not).
 LOGS_END="(/|[[:space:]\"';&|]|\$)"; LOGS="(^|[[:space:]\"'=/])logs${LOGS_END}"
 # Breacher's ship scripts (breach-push.sh, breach-pr.sh; not breach-prepare.sh): every other role is blocked (OPS-100).
@@ -241,13 +247,13 @@ spoof_rules=("${B}exec(${S}+-[[:alnum:]]+)*${S}+-[[:alnum:]]*a"
              "(^|[^[:alnum:]_])ENV=" "(^|[^[:alnum:]_])PS4([^[:alnum:]_]|$)")
 key_rules=("\\.config/factory([^;&|]*\\.pem|/[^[:space:];&|]*[*?[]|/?[\"']?(${S}|$))" "agent-app\\.pem" "agent-token")
 logs_rules=("[0-9]?>[>|]?${S}*[\"']?([^[:space:];&|<>\"']*/)?logs${LOGS_END}"
-            "${B}(tee|truncate|rm|mv|cp)${S}[^;&|]*${LOGS}")
+            "${CMDW}(tee|truncate|rm|mv|cp)(${S}[^;&|]*)?${LOGS}")   # issue #122: the path may be the first word (rm logs/x), and the tool may have a path
 
 case "$role" in
   breacher) rules=("$(git_sub 'push')" "$(gh_sub 'pr'"$S"'+(merge|close)')" "$(gh_sub 'repo'"$S"'+delete')"
                    "$(git_sub 'reset')${S}*--hard" "$(git_sub 'clean')" "$(gh_sub 'pr'"$S"'+create')" "$(gh_sub 'auth')"
-                   "$(word 'printenv|env')" "${B}(export|declare|typeset)${S}+-p" "\\\$\\{?(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|FACTORY_AGENT_TOKEN)"
-                   "${B}security${S}[^;&|]*find-(generic|internet)-password") ;;
+                   "$(word 'printenv')" "${B}env(${S}|$)" "bin/env(${S}*(\$|[|;&>])|${S}+(-|[A-Za-z_][A-Za-z0-9_]*=))" "${B}(export|declare|typeset)${S}+-p" "\\\$\\{?(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|FACTORY_AGENT_TOKEN)"
+                   "${CMDW}security${S}[^;&|]*find-(generic|internet)-password") ;;
   # SLTY-179: no raw `gh pr review` for Sentinel either: a verdict goes through skills/sentinel/scripts/review.sh only.
   sentinel) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review)')" "$(gh_sub 'api|repo')" "$BREACH_SHIP") ;;
@@ -255,12 +261,12 @@ case "$role" in
   sentinel-team) rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue')" "$BREACH_SHIP") ;;
   recon)    rules=("$(git_sub 'push|commit|checkout|reset|clean')" "$(gh_sub 'pr|api|repo')"
-                   "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "$BREACH_SHIP") ;;
+                   "$(word 'npx|curl|wget')" "${CMDW}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "$BREACH_SHIP") ;;
   # Read-only on code and git: Overwatch reports, Planner plans. gh pr list/view and git log stay allowed.
   overwatch|planner)
             rules=("$(git_sub 'push|commit|checkout|switch|reset|clean|rebase|merge|tag')"
                    "$(gh_sub 'pr'"$S"'+(merge|close|edit|ready|create|review|comment)')" "$(gh_sub 'api|repo|issue|release')"
-                   "$(word 'npx|curl|wget')" "${B}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "$BREACH_SHIP") ;;
+                   "$(word 'npx|curl|wget')" "${CMDW}(npm|pnpm|yarn|pip|pip3|brew)${S}+(install|i|add)(${S}|$)" "$BREACH_SHIP") ;;
   *) block "unknown role" ;;
 esac
 
@@ -287,12 +293,17 @@ if [ "$role" = "sentinel" ] && [[ "$cmd" == *$'\n'* ]]; then
                  [[ "$w1" == bash && ( "$w2" == "$tl/$rvw" || "$w2" == "$HOME/$rvw" ) && "$w3" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[[:space:]]+[1-9][0-9]*[[:space:]]+[0-9a-f]+$ ]]; }; }; then rcmd="$l1"; fi
   fi
 fi
-for r in "${rules[@]}"; do
-  if grep -Eq -- "$r" <<<"$rcmd"; then block "$(head -c 80 <<<"$cmd")"; fi
-done
-for r in "${key_rules[@]}" "${logs_rules[@]}"; do
-  if grep -Eq -- "$r" <<<"$cmd"; then block "$(head -c 80 <<<"$cmd")"; fi
-done
+# Issue #122: the role rules read the command as written and with quotes and backslashes removed ("git" push, g''it push
+# and g\it push are git push). One grep call for every rule and both texts: fewer processes than one grep per rule.
+# grep -q reads a here-string, never a pipe: it leaves at its first match, and under pipefail a writer killed by SIGPIPE
+# would turn a match into "no match" (a long command would fail open).
+nrcmd="$(tr -d "\"'\\\\" <<<"$rcmd")"
+rargs=(); for r in "${rules[@]}"; do rargs+=(-e "$r"); done
+if grep -Eq "${rargs[@]}" <<<"$rcmd"$'\n'"$nrcmd"; then block "$(head -c 80 <<<"$cmd")"; fi
+# The key and logs rules bind every role and read the whole command, as written and quote-stripped (issue #122), in one grep.
+kargs=(); for r in "${key_rules[@]}" "${logs_rules[@]}"; do kargs+=(-e "$r"); done
+kncmd="$(tr -d "\"'\\\\" <<<"$cmd")"
+if grep -Eq "${kargs[@]}" <<<"$cmd"$'\n'"$kncmd"; then block "$(head -c 80 <<<"$cmd")"; fi
 
 # OPS-242 scope: no role may set the token scripts' test overrides (factory#79 depends on it): assignment prefix, export,
 # env, declare -x, inside sh -c / eval (any text), also with quotes spliced in. Reading the variable stays allowed.
