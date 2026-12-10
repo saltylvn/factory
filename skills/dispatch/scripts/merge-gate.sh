@@ -205,8 +205,13 @@ reg() { bash "$root/scripts/identity.sh" get "$1" "$2" 2>/dev/null || true; }   
 if [ "$idmode" = strict ]; then
   # The registry and the scripts that read it must be the copies merged on main (trust-check.sh, OPS-236): a local
   # edit to ops/identities.tsv could otherwise name any account as Sentinel or Breacher. Fail closed.
-  bash "$root/scripts/trust-check.sh" "$root/ops/identities.tsv" "$root/scripts/identity.sh" "$root/scripts/verify-actors.sh" >/dev/null 2>&1 \
-    || hold identity:registry "ops/identities.tsv, identity.sh or verify-actors.sh differs from main (or main is unreadable); strict mode trusts only the merged registry"
+  # Run it with a fixed PATH and no GH_*/token/proxy/CA variables (as app-token.sh does): trust-check.sh finds gh on the PATH it
+  # inherits, so a shim or a GH_HOST in the caller's environment could make it pass (Sentinel's #109 audit, low).
+  ( PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin; export PATH
+    for v in $(compgen -e GH_) GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy \
+             SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE CURL_HOME XDG_CONFIG_HOME XDG_CONFIG_DIRS XDG_DATA_HOME; do unset "$v"; done
+    exec bash "$root/scripts/trust-check.sh" "$root/ops/identities.tsv" "$root/scripts/identity.sh" "$root/scripts/verify-actors.sh" ) >/dev/null 2>&1 \
+    || hold identity:registry "ops/identities.tsv, identity.sh or verify-actors.sh differs from main (or main is unreadable); strict mode trusts only the merged registry. If your checkout is behind main, run: git -C $root pull --ff-only"
   reviewer="$(reg sentinel github_login)"
   [[ "$reviewer" =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] \
     || hold identity:review "the registry has no github_login for sentinel (ops/identities.tsv); strict mode trusts only issued ids"
