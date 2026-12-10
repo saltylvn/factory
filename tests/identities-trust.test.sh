@@ -7,6 +7,10 @@ unset BASH_ENV ENV FACTORY_TESTING FACTORY_ROOT FACTORY_GH_OWNER FACTORY_CONFIG_
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
+# SLTY-256: the real config folder must be untouched by this run. Names, sizes and times only, never contents.
+realcfg="${HOME:-/nonexistent}/.config/factory"
+snap() { if [ -d "$realcfg" ]; then ls -laR "$realcfg" 2>/dev/null | cksum; else echo absent; fi; }
+before="$(snap)"
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 TOKEN="tok-TRUST-0123456789"; export TOKEN STUBLOG="$tmp/stub"
@@ -110,10 +114,19 @@ rc real bash "$lt" sentinel;                        t [ "$mrc" -eq 0 ]
 mkdir -p "$tmp/cfg2"
 rc realnf FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;                                t [ "$mrc" -eq 2 ]   # owner override ignored without the flag
 rc real FACTORY_TESTING=1 FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;                t minted             # honoured with it
-rc realnf FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x;             t [ "$mrc" -ne 8 ]; t [ ! -e "$STUBLOG.in" ]   # config override ignored (no stubs: never reaches the config)
+# SLTY-256: a no-flag run uses the real gh and, past the trust check, the real ~/.config/factory (HOME comes from the user
+# database, so $home cannot redirect it). So no-flag cases run only where trust refuses before gh and config (a caller under
+# _worktrees/: exit 10, offline); "override ignored" is proved from the source: the scrub precedes the first override read.
+rc realnf FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/$pr" breacher saltylvn/x;               t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]
+for f in app-token linear-token; do
+  s="$here/scripts/$f.sh"
+  scrub="$(grep -n -m1 'FACTORY_TESTING:-}" == 1 \]\] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR' "$s" | cut -d: -f1)"
+  first="$(grep -n -m1 -E '^[^#]*\$\{FACTORY_(CONFIG_DIR|RUN_DIR|ROOT|GH_OWNER):-' "$s" | cut -d: -f1)"
+  t [ -n "$scrub" ]; t [ -n "$first" ]; t [ "${scrub:-999999}" -lt "${first:-0}" ]
+done
 rc real FACTORY_TESTING=1 FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x; t [ "$mrc" -eq 8 ]   # honoured: empty dir
-rc realnf FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$lt" sentinel;  t [ "$mrc" -ne 8 ]; t [ ! -e "$tmp/runx" ]
-rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$lt" sentinel;                                 t [ "$mrc" -ne 3 ]   # registry override ignored
+rc realnf FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/scripts/linear-token.sh" sentinel;  t [ "$mrc" -eq 10 ]; t [ ! -e "$tmp/runx" ]
+rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$wt/scripts/linear-token.sh" sentinel;         t [ "$mrc" -eq 10 ]
 rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate;           t [ "$mrc" -eq 0 ]   # identity.sh too
 rc real FACTORY_TESTING=1 FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate; t [ "$mrc" -eq 3 ]   # honoured: no registry there
 # default owner path (restores the coverage lost in tests/breach.test.sh): saltylvn/x accepted, other/x refused
@@ -154,4 +167,5 @@ bad3() { t [ "$(code_of bash "$id" validate)" -eq 3 ]; t [ "$(code_of bash "$id"
 { rows | grep -v -e '^planner' -e '^recon'; printf 'planner\t-\t111\t-\t-\t%s\nrecon\t111\t-\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"; bad3
 { rows | grep -v -e '^planner' -e '^recon'; printf 'planner\tbot-a\t111\t-\t-\t%s\nrecon\tbot-b\t222\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"
 t [ "$(code_of bash "$id" validate)" -eq 0 ]; t [ "$(bash "$id" role-of github 111)" = planner ]                # control: distinct ids stay fine
+t [ "$(snap)" = "$before" ]   # SLTY-256: nothing touched the real ~/.config/factory
 echo "identities-trust: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
