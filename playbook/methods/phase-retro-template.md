@@ -11,6 +11,9 @@ Practices, tools or prompts to keep. Name the evidence (a PR, a metric, a test).
 ## What failed or wasted tokens
 Rework, dead ends, retries, oversized context. Name the cost where you can.
 
+## Bottlenecks
+The slowest step, shared resource or human wait this phase, each with a number. Refresh `playbook/patterns/speed-and-bottlenecks.md` and open a ticket for every bottleneck found before the next phase starts (rule: no bottlenecks, ever).
+
 ## Evaluation check
 Did the evals, tests or guardrails catch what they should? What was missing?
 
