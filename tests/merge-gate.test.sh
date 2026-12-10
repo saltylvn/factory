@@ -65,7 +65,7 @@ reset() {
   mkdir -p "$tmp/root/scripts"; cp "$here/scripts/identity.sh" "$here/scripts/verify-actors.sh" "$tmp/root/scripts/"
   # trust-check.sh stand-in (its own tests are tests/identities-trust.test.sh): TRUST_FAIL=1 -> exit 10, like a registry
   # that differs from main; the named files are logged so the test can see what the gate asked about.
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[ "${TRUST_FAIL:-0}" = 1 ] && exit 10\nexit 0\n' "$tmp/trust.log" > "$tmp/root/scripts/trust-check.sh"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "GH_HOST=${GH_HOST-unset} GH_TOKEN=${GH_TOKEN-unset} PATH=$PATH" >> "%s.env"\n[ "${TRUST_FAIL:-0}" = 1 ] && exit 10\nexit 0\n' "$tmp/trust.log" "$tmp/trust.log" > "$tmp/root/scripts/trust-check.sh"
   : > "$tmp/trust.log"; unset TRUST_FAIL
   printf '#!/usr/bin/env bash\n[ "${NO_TOKEN:-0}" = 1 ] && exit 8\n[ "$1" = merger ] && [ "$2" = "%s" ] || exit 2\necho tok-merger\n' "$R" > "$tmp/root/scripts/app-token.sh"
   mkreg "commander=saltylvn,5,-,u-cmd" "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "merger=merge-bot[bot],$MID,142,-" "breacher=breach-bot[bot],$BID,152,lin-breach"
@@ -441,6 +441,28 @@ test_strict_latest_sentinel_verdict_by_id_is_changes_holds() { reset; strict_on
   gate; hold identity:review; }
 test_strict_sentinel_review_with_a_missing_user_id_holds() { reset; strict_on
   rest_fix "$BID" "[$(rest_review "$SID" 'sentinel-bot[bot]' | jq -c 'del(.user.id)')]"; gate; t [ "$code" -eq 1 ]; t _not grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+# Sentinel's post-merge audit of #109: cases it could only check by reading the code.
+sr() { rest_review "$SID" 'sentinel-bot[bot]'; }
+test_strict_dismissed_or_changes_requested_review_with_an_approve_body_holds() { local st
+  for st in DISMISSED CHANGES_REQUESTED PENDING; do reset; strict_on
+    rest_fix "$BID" "[$(sr | jq -c --arg s "$st" '.state = $s')]"; gate; hold identity:review; done; }
+# gh api --paginate prints one JSON array per page; the gate reads them as one list.
+test_strict_later_page_changes_holds() { reset; strict_on
+  rest_fix "$BID" "[$(sr)]"; printf '%s\n' "[$(sr | jq -c '.submitted_at = "2026-12-08T09:30:00Z" | .body = "[Sentinel] Round 2/3 · CHANGES\nHead: x"')]" >> "$FIX_REST_REVIEWS"
+  gate; hold identity:review; }
+test_strict_approve_on_a_later_page_merges() { reset; strict_on
+  rest_fix "$BID" "[$(sr | jq -c '.user.id = 5 | .user.login = "saltylvn" | .body = "looks fine"')]"; printf '%s\n' "[$(sr)]" >> "$FIX_REST_REVIEWS"
+  gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+test_strict_review_list_that_is_not_a_list_holds() { local bad
+  for bad in '{"message":"Server Error"}' '"oops"' '[1,2]' 'not json'; do reset; strict_on
+    rest_fix "$BID" "$bad"; gate; t [ "$code" -eq 1 ]; t _not grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; t [ ! -e "$MERGED_MARK" ]; done; }
+# Same timestamp: the review GitHub lists last (posted later) wins, so a CHANGES posted after an APPROVE holds.
+test_strict_same_time_changes_after_approve_holds() { reset; strict_on
+  rest_fix "$BID" "[$(sr),$(sr | jq -c '.body = "[Sentinel] Round 2/3 · CHANGES\nHead: x"')]"; gate; hold identity:review; }
+test_strict_trust_check_runs_with_a_fixed_path_and_no_gh_variables() { reset; strict_on; rm -f "$tmp/trust.log.env"
+  GH_HOST=evil.example GH_TOKEN=x gate; t [ -s "$tmp/trust.log.env" ]
+  t grep -qx 'GH_HOST=unset GH_TOKEN=unset PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin' "$tmp/trust.log.env"; }
+test_strict_registry_not_on_main_hold_says_how_to_fix_it() { reset; strict_on; TRUST_FAIL=1 gate; hold identity:registry; t grep -q 'pull --ff-only' <<<"$out"; }
 test_strict_registry_sentinel_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],0,222,lin-sent" "breacher=breach-bot[bot],$BID,152,lin-breach"
   gate; hold identity:review; }
 test_strict_registry_breacher_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "breacher=breach-bot[bot],0,152,lin-breach"
