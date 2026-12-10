@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 # Local runs share one Mac: hold one of CHECK_SLOTS machine-wide slots (default 3) for the whole run.
 # CI has its own runner; CHECK_SLOT_HELD marks the re-run inside the slot. (SLTY-270)
 if [[ -z "${CI:-}" && -z "${CHECK_SLOT_HELD:-}" ]]; then
-  CHECK_SLOT_HELD=1 exec bash scripts/with-check-slot.sh bash "$0" "$@"
+  CHECK_SLOT_HELD=1 exec bash scripts/with-check-slot.sh bash scripts/check.sh "$@"   # relative to the repo root we cd-ed to above: "$0" may be relative to the old directory
 fi
 fail=0
 

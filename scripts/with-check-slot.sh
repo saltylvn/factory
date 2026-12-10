@@ -6,8 +6,10 @@
 # Env:   CHECK_SLOTS     slots on this machine (default 3; 0 = no limit, just run the command)
 #        CHECK_SLOT_DIR  where slots live (default $TMPDIR/factory-check-slots; tests use a temp dir)
 #        CHECK_SLOT_POLL seconds between tries while waiting (default 2)
-# A slot is a directory holding the owner's pid. It is released on exit, Ctrl-C and TERM; a slot whose owner
-# is dead (crash, kill -9), or whose owner never wrote a pid for over a minute, is reclaimed by the next waiter.
+# A slot is a directory holding the owner's pid. It is released on exit, Ctrl-C and TERM (the whole process tree of the
+# command is stopped first); a slot whose owner is dead (crash, kill -9), or whose owner never wrote a pid for over a
+# minute, is reclaimed by the next waiter. Reclaiming takes a per-slot lock and re-checks under it, so two waiters can
+# never both end up holding one slot.
 set -uo pipefail
 (( $# > 0 )) || { echo "usage: with-check-slot.sh <command> [args...]" >&2; exit 2; }
 slots="${CHECK_SLOTS:-3}"
@@ -23,17 +25,33 @@ claim() { # $1 = slot number; only one caller can win the mkdir
   if mkdir "$dir/$1" 2>/dev/null; then echo $$ >"$dir/$1/pid"; held="$1"; return 0; fi
   return 1
 }
+# dead <slot> <pid>: true when the slot's owner is gone (pid not running), or never wrote a pid and the slot is over a minute old.
+dead() {
+  if [[ -n "$2" ]]; then ! kill -0 "$2" 2>/dev/null
+  else [[ -n "$(find "$dir/$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; fi
+}
+# reclaim <slot>: clear a dead owner's slot and claim it. One reclaimer at a time per slot (mkdir lock); the owner is read again
+# under the lock, because between our first look and now another waiter may have cleared and re-claimed the slot (check-then-act).
+reclaim() {
+  local i="$1" lock="$dir/$1.reclaim" rc=1
+  if ! mkdir "$lock" 2>/dev/null; then
+    # A reclaimer killed with -9 inside this few-millisecond window would leave its lock behind: drop one older than 5 minutes.
+    [[ -z "$(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null)" ]] || rm -rf "$lock"
+    return 1
+  fi
+  if [[ -d "$dir/$i" ]] && dead "$i" "$(cat "$dir/$i/pid" 2>/dev/null || true)"; then
+    rm -rf "${dir:?}/$i"
+    claim "$i" && rc=0
+  fi
+  rm -rf "$lock"
+  return "$rc"
+}
 take() {
   local i pid
   for ((i = 1; i <= slots; i++)); do
     claim "$i" && return 0
     pid="$(cat "$dir/$i/pid" 2>/dev/null || true)"
-    if { [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; } \
-       || { [[ -z "$pid" ]] && [[ -n "$(find "$dir/$i" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; }; then
-      # Dead owner. mv is atomic, so of several waiters only one clears the slot; then everyone races on mkdir.
-      if mv "$dir/$i" "$dir/$i.stale.$$" 2>/dev/null; then rm -rf "${dir:?}/$i.stale.$$"; fi
-      claim "$i" && return 0
-    fi
+    if dead "$i" "$pid"; then reclaim "$i" && return 0; fi
   done
   return 1
 }
@@ -45,10 +63,26 @@ until take; do
 done
 (( waited == 0 )) || echo "got check slot $held" >&2
 
+# Signals. The traps are set BEFORE the command starts (a TERM that lands early would otherwise kill this script and leave the
+# command running on its own). The command runs in the background, where a non-interactive shell makes it ignore SIGINT, so both
+# INT and TERM are answered by sending TERM to the command and every process under it, then waiting for them to end.
+sig=""; child=""
+descendants() { local c; echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null); do descendants "$c"; done; }
+stop_child() {
+  [[ -n "$child" ]] || return 0
+  # shellcheck disable=SC2046  # the pid list is meant to word-split
+  kill -TERM $(descendants "$child") 2>/dev/null || true
+}
+trap 'sig=143; stop_child' TERM
+trap 'sig=130; stop_child' INT
 trap release EXIT
 "$@" &
 child=$!
-trap 'kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 143' TERM
-trap 'kill -INT "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 130' INT
-wait "$child"
-exit $?
+[[ -z "$sig" ]] || stop_child   # a signal that landed between the fork and the line above
+rc=0
+while :; do
+  wait "$child"; rc=$?
+  kill -0 "$child" 2>/dev/null || break   # wait returns early when a trapped signal arrives: wait again until it has really ended
+done
+[[ -z "$sig" ]] || rc="$sig"
+exit "$rc"

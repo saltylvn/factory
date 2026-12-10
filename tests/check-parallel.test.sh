@@ -67,7 +67,7 @@ test_job_cap() {
 # ---- slots
 sd="$tmp/slots"
 w() { CHECK_SLOT_DIR="$sd" CHECK_SLOT_POLL=0.1 CHECK_SLOTS="$1" bash "$slot" "${@:2}"; }
-nslots() { find "$sd" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' ! -name '*.stale.*' 2>/dev/null | wc -l | tr -d ' '; }
+nslots() { find "$sd" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' ! -name '*.*' 2>/dev/null | wc -l | tr -d ' '; }
 test_passthrough_and_release() {
   rm -rf "$sd"
   w 2 bash -c 'exit 7'; t [ $? -eq 7 ]
@@ -126,6 +126,50 @@ test_term_releases_slot_and_stops_command() {
   t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
 }
 
+# TERM stops the command's whole process tree, not just its first process (check.sh runs xargs and test jobs under it).
+test_term_stops_grandchildren() {
+  rm -rf "$sd"
+  local dur="28.$$"
+  CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" bash -c "sleep $dur & wait" & local p=$!; pids="$pids $p"
+  gc_up() { pgrep -f "sleep $dur" >/dev/null; }
+  t wait_for gc_up
+  kill -TERM "$p"; wait "$p" 2>/dev/null; t [ $? -eq 143 ]
+  t [ "$(nslots)" -eq 0 ]
+  t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
+}
+# Ctrl-C (SIGINT) stops it too. A background job of a non-interactive shell ignores SIGINT, so job control is on for this one.
+test_int_stops_command_and_releases_slot() {
+  rm -rf "$sd"
+  local dur="27.$$" p
+  set -m
+  CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep "$dur" & p=$!; pids="$pids $p"
+  set +m
+  t wait_for test -d "$sd/1"
+  local s0=$SECONDS
+  kill -INT "$p"; wait "$p" 2>/dev/null; t [ $? -eq 130 ]
+  t [ $((SECONDS - s0)) -lt 10 ]   # the command (a 27 s sleep) was stopped, not waited out
+  t [ "$(nslots)" -eq 0 ]
+  t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
+}
+# Several waiters race to reclaim one dead slot: never two holders at once (check-then-act, Sentinel round 1).
+test_reclaim_race_never_double_holds() {
+  rm -rf "$sd"; mkdir -p "$sd/1"
+  bash -c 'exit 0' & local dead=$!; wait "$dead" 2>/dev/null
+  echo "$dead" >"$sd/1/pid"
+  local log="$tmp/race.log" mark="$tmp/race.mark" n=8 i ps=""
+  rm -rf "$log" "$mark"; : >"$log"
+  for i in $(seq 1 "$n"); do
+    CHECK_SLOT_DIR="$sd" CHECK_SLOT_POLL=0.02 CHECK_SLOTS=1 bash "$slot" \
+      bash -c "mkdir '$mark' 2>/dev/null || echo DOUBLE >>'$log'; sleep 0.15; rmdir '$mark'; echo done >>'$log'" >/dev/null 2>&1 &
+    ps="$ps $!"; pids="$pids $!"
+  done
+  # shellcheck disable=SC2086  # the pid list is meant to word-split
+  wait $ps 2>/dev/null
+  t [ "$(grep -c '^done$' "$log")" -eq "$n" ]
+  t [ "$(grep -c DOUBLE "$log")" -eq 0 ]
+  t [ "$(nslots)" -eq 0 ]
+}
+
 # ---- check.sh wiring (static: the full run is the check itself)
 test_check_sh_uses_both() {
   local c="$here/scripts/check.sh"
@@ -133,10 +177,14 @@ test_check_sh_uses_both() {
   t grep -q 'run-script-tests.sh tests' "$c"
   t grep -q 'z "${CI:-}"' "$c"          # not applied in CI
   t grep -q 'CHECK_SLOT_HELD' "$c"       # re-run inside the slot does not wrap again
+  # The re-run names the script relative to the repo root check.sh has cd-ed to; "$0" is relative to the old directory (exit 127 from a subfolder).
+  t grep -q 'with-check-slot.sh bash scripts/check.sh' "$c"
+  t lacks "$c" 'with-check-slot.sh bash "$0"'
 }
 
 test_order_exit_and_tail; test_all_pass_exit_zero; test_bad_usage; test_job_cap
 test_passthrough_and_release; test_limit_blocks_second_run; test_two_slots_run_together
 test_dead_holder_slot_is_reclaimed; test_ownerless_old_slot_is_reclaimed; test_term_releases_slot_and_stops_command
+test_term_stops_grandchildren; test_int_stops_command_and_releases_slot; test_reclaim_race_never_double_holds
 test_check_sh_uses_both
 echo "check-parallel: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
