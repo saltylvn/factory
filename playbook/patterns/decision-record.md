@@ -45,7 +45,7 @@ Exactly these keys at every level; a field that does not apply is `null` (or `[]
 ## Fixed vocabularies (no free text anywhere)
 - **caps:** `risky-path` `lines-over-200` `ac-gap` `test-only-safety-file` `first-merge-in-repo` `identity-warn` `human-label` `factory-repo`
 - **check names:** `ci` `sentinel` `risk` `labels` `settings` `identity` `scope`
-- **holdReason:** `confidence:<part>=<1|2>` (part one of the five), or the gate reasons `ci` `sentinel` `labels` `settings` `settings-dirty` `settings-unreadable` `settings-changed-unaudited` `risk` `merge` `state` `input` `kill-switch` `approval:edited` `identity`
+- **holdReason:** `confidence:<part>=<1|2>` (part one of the five), or the gate reasons `ci` `sentinel` `labels` `settings` `settings-dirty` `settings-unreadable` `settings-changed-unaudited` `risk` `merge` `state` `input` `kill-switch` `approval:edited` `identity` `identity:<claim|review|author|verifier>` `attest:missing`
 - **URLs:** `https://github.com/<subject.repo>/...` or `https://linear.app/saltylvn/...`; characters `A-Za-z0-9._~/?#=&%+:@-` only, no `..`. IDs and SHAs are matched by pattern (ticket `OPS-61`, repo `owner/name`, SHAs lowercase hex).
 
 Adding a value is a schema change: edit this file, `decision.sh` and the tests together.

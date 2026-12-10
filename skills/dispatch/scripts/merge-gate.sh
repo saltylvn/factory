@@ -147,10 +147,10 @@ head="-"
 hold() { # hold <check> <detail>: no merge; Needs Commander once per head commit and check
   local c a='[]' sr
   echo "GATE=hold REASON=$1"; echo "DETAIL=$2"
-  # OPS-171: ci, sentinel (missing, stale, edited or negative approval) and a refused merge are failed verification;
+  # OPS-171: ci, sentinel (missing, stale, edited or negative approval), a refused merge, identity and attest are failed verification;
   # risk, labels and settings holds are deliberate approval. The line is validated by reason.sh BEFORE any record:
   # a rejected slug exits 2 with no state row, decision record or comment, so the next run retries this hold.
-  case "$1" in ci|sentinel|merge) sr="failed-verification" ;; *) sr="deliberate-approval" ;; esac
+  case "$1" in ci|sentinel|merge|identity*|attest*) sr="failed-verification" ;; *) sr="deliberate-approval" ;; esac
   sr="$(suggest "$ticket" "$sr")" || done_ '[]' 2
   if [[ "$head" =~ $RE_SHA ]]; then
     emit "$(facts merge held "$repo" "$pr" "$head" - "$ticket" "{\"holdReason\": \"$1\"}")"
@@ -193,14 +193,28 @@ ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
 #    or APPROVED, whose body STARTS with the verdict line; the latest one on the head wins. Any author whose
 #    latest native review is CHANGES_REQUESTED holds too. Editing keeps submittedAt and commit.oid, so any such
 #    verdict review on the head with includesCreatedEdit true or missing holds (approval:edited).
-reviewer="$(cfg MERGE_GATE_REVIEWER)"
-[[ "$reviewer" =~ ^[A-Za-z0-9-]+$ ]] || hold sentinel "MERGE_GATE_REVIEWER is not set in ops/dispatch.env"
+# SLTY-179: IDENTITY_MODE (ops/dispatch.env, read from main): legacy = the shared account still works (the reviewer is
+# MERGE_GATE_REVIEWER); anything else, and missing, is strict (fail closed): the reviewer is the registry's sentinel
+# github_login, and check 2b below trusts GitHub user ids, never a login or a signature.
+idmode="$(cfg IDENTITY_MODE)"; [ "$idmode" = legacy ] || idmode=strict
+reg() { bash "$root/scripts/identity.sh" get "$1" "$2" 2>/dev/null || true; }   # <role> <field>: the registry value or empty
+if [ "$idmode" = strict ]; then
+  reviewer="$(reg sentinel github_login)"
+  [[ "$reviewer" =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] \
+    || hold identity:review "the registry has no github_login for sentinel (ops/identities.tsv); strict mode trusts only issued ids"
+else
+  reviewer="$(cfg MERGE_GATE_REVIEWER)"
+  [[ "$reviewer" =~ ^[A-Za-z0-9-]+$ ]] || hold sentinel "MERGE_GATE_REVIEWER is not set in ops/dispatch.env"
+fi
+reviewer="${reviewer%\[bot\]}"
 cr="$(jq -r '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
   | {a: (.author.login // "?"), s: .state, at: (.submittedAt // "")}] | group_by(.a) | map(sort_by(.at) | last)
   | map(select(.s == "CHANGES_REQUESTED") | .a) | join(",")' <<<"$pj" 2>/dev/null)" || hold sentinel "could not read the reviews"
 [ -z "$cr" ] || hold sentinel "changes requested on GitHub by $cr"
+# gh prints an App as "app/<slug>" or "<slug>", the REST API as "<slug>[bot]": compare the bare slug.
 sv="$(jq -r --arg who "$reviewer" --arg h "$head" '
-  [.reviews[] | select((.author.login // "") == $who and (.state | IN("COMMENTED", "APPROVED")) and (.body | type) == "string")
+  def nl: (. // "") | sub("^app/"; "") | sub("\\[bot\\]$"; "");
+  [.reviews[] | select((.author.login | nl) == ($who | nl) and (.state | IN("COMMENTED", "APPROVED")) and (.body | type) == "string")
    | (.body | capture("\\A\\[Sentinel\\] Round [1-3]/3 · (?<v>APPROVE|CHANGES|ESCALATE)(?=\\r?\\n|\\z)")) as $m
    | {v: $m.v, at: (.submittedAt // ""), c: (.commit.oid // ""), e: (.includesCreatedEdit != false)}] as $all
   | ([$all[] | select(.c == $h)] | sort_by(.at) | last) as $onhead | ($all | sort_by(.at) | last) as $latest
@@ -216,6 +230,37 @@ case "$verdict" in
   STALE) hold sentinel "the latest Sentinel verdict is on ${on:0:7}, head is ${head:0:7}" ;;
   *) hold sentinel "latest Sentinel verdict on the head is $verdict" ;;
 esac
+
+# 2b. identity (strict only; legacy keeps the shared account working and is named in the merge detail). The Breacher App
+#     opened the PR and every "[Sentinel] Round" review was posted by the Sentinel App, by GitHub user id (verify-actors.sh,
+#     SLTY-182): a recycled login or a signed look-alike from another account holds. The Commander merging by hand is
+#     outside this gate.
+if [ "$idmode" = strict ]; then
+  want_b="$(reg breacher github_user_id)"
+  [[ "$want_b" =~ ^[0-9]+$ ]] || hold identity:author "the registry has no github_user_id for breacher (ops/identities.tsv)"
+  prj="$(gh api "repos/$repo/pulls/$pr" 2>/dev/null)" || hold identity:author "could not read the PR author from GitHub"
+  got_b="$(jq -r '.user.id // 0' <<<"$prj" 2>/dev/null || echo 0)"
+  [ "$got_b" = "$want_b" ] || hold identity:author "PR #$pr was not opened by the Breacher App (author id $got_b, the registry says $want_b)"
+  rvj="$(gh api --paginate "repos/$repo/pulls/$pr/reviews" 2>/dev/null | jq -s 'add // []' 2>/dev/null)" \
+    || hold identity:review "could not read the review authors from GitHub"
+  vin="$(jq -cn --arg t "$ticket" --argjson rv "$rvj" '{ticket: $t, github: [$rv[] | select((.body // "") | startswith("[Sentinel] Round"))
+    | {kind: "review", login: (.user.login // ""), id: (.user.id // null), body: .body, createdAt: (.submitted_at // null)}]}' 2>/dev/null)" \
+    || hold identity:review "malformed review data from GitHub"
+  vrc=0; vout="$(printf '%s' "$vin" | IDENTITY_MODE=strict bash "$root/scripts/verify-actors.sh" 2>/dev/null)" || vrc=$?
+  case "$vrc" in
+    0) ;;
+    1) claim="$({ grep -m1 '^IDENTITY=mismatch' <<<"$vout" || true; } | sed -n 's/.*CLAIM=\([a-z-]*\).*/\1/p')"
+       hold "identity:${claim:-review}" "a signed claim was not made by the actor id the registry issued for it" ;;
+    *) hold identity:verifier "the actor verifier failed (exit $vrc): registry or input unreadable" ;;
+  esac
+fi
+
+# 2c. attest (SLTY-183): the GitHub-side check run factory-attest from the Attest workflow succeeded on the head. A check
+#     run made through the API has no workflowName, so it cannot stand in for the workflow. (A PR that edits the workflow
+#     is held by risk: .github/* is a risky path.)
+jq -e '[.statusCheckRollup[] | select(.__typename == "CheckRun" and .name == "factory-attest" and .workflowName == "Attest"
+  and .status == "COMPLETED" and .conclusion == "SUCCESS")] | length > 0' >/dev/null 2>&1 <<<"$pj" \
+  || hold attest:missing "no successful factory-attest check run from the Attest workflow on ${head:0:7}"
 
 # 3. labels
 jq -e '.ticket.labels | index("agent-ok") != null' >/dev/null <<<"$input" || hold labels "ticket is not agent-ok"
@@ -248,7 +293,14 @@ h2="$(gh pr view "$pr" --repo "$repo" --json headRefOid 2>/dev/null | jq -r '.he
 [ "$h2" = "$head" ] || hold risk "head moved during the checks (now ${h2:0:7})"
 
 # Merge: --match-head-commit refuses if anything was pushed after the checks.
-gh pr merge "$pr" --repo "$repo" --squash --match-head-commit "$head" --body "Merged-by: merge-gate" >/dev/null 2>&1 \
+# SLTY-179: strict mode merges with the Merger App's token for this one call, never with the Commander's login; no token holds.
+mtok=""
+if [ "$idmode" = strict ]; then
+  mtok="$(bash "$root/scripts/app-token.sh" merger "$repo" 2>/dev/null)" && [ -n "$mtok" ] \
+    || hold merge "no Merger App token (app-token.sh merger failed); strict mode never merges as the Commander's login"
+fi
+margs=(pr merge "$pr" --repo "$repo" --squash --match-head-commit "$head" --body "Merged-by: merge-gate")
+{ if [ -n "$mtok" ]; then GH_TOKEN="$mtok" gh "${margs[@]}"; else gh "${margs[@]}"; fi; } >/dev/null 2>&1 \
   || hold merge "gh pr merge refused (head moved, conflict or branch protection)"
 msha="$(gh pr view "$pr" --repo "$repo" --json mergeCommit 2>/dev/null | jq -r '.mergeCommit.oid // ""' 2>/dev/null || true)"
 [[ "$msha" =~ $RE_SHA ]] || msha="-"
@@ -260,5 +312,5 @@ if [[ "$msha" =~ $RE_SHA ]]; then
   first=true; ! awk -F'\t' -v r="$repo" -v p="$pr" '$2 == "merged" && $3 == r && $4 != p { f = 1 } END { exit !f }' "$state" || first=false
   emit "$(facts merge merged "$repo" "$pr" "$head" "$msha" "$ticket" "{\"lines\": $lines, \"firstMerge\": $first}")"
 fi
-echo "GATE=merge REASON=all-checks"; echo "DETAIL=squash ${msha:0:7} of head ${head:0:7}${lane:+ (prototype lane)}"
+echo "GATE=merge REASON=all-checks"; echo "DETAIL=squash ${msha:0:7} of head ${head:0:7}${lane:+ (prototype lane)} identity=$idmode"
 done_ "$(action "$ticket" Done "[Overwatch] Auto-merged $repo#$pr (squash ${msha:0:7}, head ${head:0:7}). All 5 merge-gate checks passed; $base CI is checked on the next dispatch run.")" 0
