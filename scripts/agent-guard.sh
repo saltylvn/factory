@@ -184,6 +184,9 @@ cmd="$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null)" || block "unreadab
 cont_re='(^|[^\\])(\\\\)*\\$'
 if grep -Eq -- "$cont_re" <<<"$cmd"; then
   if grep -Eq '(^|[^<])<<([^<]|$)' <<<"$cmd"; then block "heredoc with a backslash-newline continuation"; fi
+  # In a comment bash does not join: the next line is its own command, and joining here would hide it from every rule
+  # (`# note\` + newline + `HOME=/tmp bash x.sh`). A line with a word-start # that ends in a backslash is blocked.
+  if grep -Eq '(^|[[:space:];&|()])#.*\\$' <<<"$cmd"; then block "comment with a backslash-newline continuation"; fi
   joined=""; carry=""
   while IFS= read -r l || [ -n "$l" ]; do
     l="$carry$l"; carry=""
@@ -302,6 +305,7 @@ VERBS='export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopt
 SHELLS='(ba|z|da|k)?sh'
 x254="${rcmd//$'\n'/;}"        # a newline separates commands like ';' (bash's =~ has no line anchors)
 n254="${x254//[\"\'\\]/}"      # quotes and backslashes removed: BASH_E''NV
+NM254="(${FOV}|${SCR})"        # an inline interpreter (python -c, perl -e, ruby -e, node -e) may not set these either
 rules254=(
   "(^|[^[:alnum:]_\$])${SCR}(\\[[^]]*\\])?[+:]?="                                   # NAME=, NAME+=, NAME[i]=
   "\\\$\\{${SCR}(\\[[^]]*\\])?:?="                                                   # ${NAME:=default}
@@ -310,7 +314,11 @@ rules254=(
   "${B}(export|declare|typeset|readonly|unset|local)${S}+([^;&|]*${S})?[^[:space:]=;&|]*[\$\`]"   # a name from $ or backtick
   "${B}env${S}+(-[^[:space:]]+${S}+)*[^[:space:]=;&|]*[\$\`]"
   "${B}eval${S}[^;&|]*[\$\`]" "${B}${SHELLS}${S}+-[[:alnum:]]*c${S}+[\$\`]"
-  "(^|[[:space:];&|(])[A-Za-z0-9_]*\\{[^}[:space:]]*\\}[A-Za-z0-9_]*[+]?="            # brace expansion in an assignment word
+  "(^|[[:space:];&|(])[A-Za-z0-9_]*\\{[^[:space:];&|]*\\}[A-Za-z0-9_]*[+]?="        # brace expansion in an assignment word, nested too: A{{B,}C,X}=
+  "${B}(export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopts)${S}+([^;&|]*${S})?[^[:space:];&|=]*\\{[^[:space:];&|]*(,|\\.\\.)[^[:space:];&|]*\\}"   # read {HOME,X}: a name from a brace expansion
+  "${B}printf${S}+([^;&|]*${S})?-v${S}*[^[:space:];&|]*\\{"                         # printf -v {HOME,%s}
+  "(environ|ENV|env)${S}*[[({.]${S}*${NM254}${S}*[])}]?${S}*=([^=~]|\$)"             # os.environ[NAME]=, \$ENV{NAME}=, ENV[NAME] =, process.env.NAME= (quotes removed)
+  "(putenv|setenv|setdefault|store|update)${S}*[({]+${S}*${NM254}([^[:alnum:]_]|\$)"  # os.putenv(NAME, ..), environ.update({NAME: ..})
   "\\|${S}*(env${S}+)?(/[^[:space:]|;&]*/)?${SHELLS}(${S}+-[A-Za-z-]+)*${S}*(\$|[;&|)<>])"   # ... | bash  (a script from the pipe)
   "${B}${SHELLS}${S}+(-[A-Za-z-]+${S}+)*<\\(" "${B}(source|\\.)${S}+<\\("            # bash <(...), source <(...)
   "${B}xargs${S}+([^;&|]*${S})?(export|declare|typeset|readonly|local|env|eval|set|${SHELLS})([^[:alnum:]_]|\$)"
