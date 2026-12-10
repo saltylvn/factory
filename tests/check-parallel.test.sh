@@ -117,12 +117,13 @@ test_ownerless_old_slot_is_reclaimed() {
 }
 test_term_releases_slot_and_stops_command() {
   rm -rf "$sd"
-  CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep 30 & local p=$!; pids="$pids $p"
+  local dur="29.$$"   # a duration no other process uses: pgrep below must not match another test's sleep (CI runs the files in parallel)
+  CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep "$dur" & local p=$!; pids="$pids $p"
   t wait_for test -d "$sd/1"
   local child; child="$(cat "$sd/1/pid")"
   kill -TERM "$p"; wait "$p" 2>/dev/null
   t [ "$(nslots)" -eq 0 ]
-  t wait_for bash -c "! pgrep -f 'sleep 30' >/dev/null"
+  t wait_for bash -c "! pgrep -f 'sleep $dur' >/dev/null"
 }
 
 # ---- check.sh wiring (static: the full run is the check itself)
