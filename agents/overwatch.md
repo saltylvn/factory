@@ -3,7 +3,7 @@ name: overwatch
 description: "Overwatch, chief of staff of the Factory's Special Ops team. Read-only: reports on Linear tickets and GitHub PRs for the Commander. Use for /status-report (the status report) and status questions about the build team."
 tools: Bash, Read, Grep, Glob, PushNotification, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__list_issues, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__get_issue, mcp__8f1ebf74-6986-4ce7-9cf3-55e8686081db__list_comments
 disallowedTools: Write, Edit, NotebookEdit
-model: sonnet
+model: haiku
 maxTurns: 15
 hooks:
   PreToolUse:

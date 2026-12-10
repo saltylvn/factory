@@ -29,7 +29,7 @@ It logs `MODE=<guarded|express>` to `logs/dispatch.log`, saves the repo settings
 
 ## Step 1a2: settings audit (every run, OPS-170)
 An allowlist cannot scope Linear writes to one doc, so every run checks that the settings doc's current version was audited. Build with `jq` (never by hand) `{doc: {content, updatedAt, updatedBy}, comments: [{body, createdAt}]}`: `doc` from the Step 1a `get_document` result unchanged (same markdown), `comments` from `list_comments` with `projectId: Factory`, `orderBy: createdAt`, `limit: 250`. Pipe it into `bash ~/Builder/skills/dispatch/scripts/settings-audit.sh`. If either Linear call failed, pipe `{"doc": null, "comments": null}` (fails closed). Never edit the settings doc and never post a `[Commander]` comment yourself.
-It logs `updatedAt` and the last editor to `logs/settings-doc.tsv` and prints `AUDIT=ok|hold REASON=…`, `CHANGED`, `EDITOR`, `ESCALATE`. On `AUDIT=hold` (`settings-changed-unaudited` or `settings-unreadable`) auto-approve (Step 1c) and the merge gate (Step 4c) hold on their own (both scripts verify the doc against this run's stamp, which `mode.sh` clears at run start, so skipping this step holds them too); both also read `ops/dispatch.env` from the main checkout's `HEAD`, and hold (`settings-dirty`, or unreadable) when the copy on disk differs: report it in the run summary (OPS-192); an edit made during a run is caught on the next run; everything else runs as usual. Report `AUDIT` in the run summary. On `ESCALATE=yes`, escalate on one issue titled exactly `Factory settings changed without audit` in the **Factory** project, with the same open/reuse/create rules as `Research label missing` (Step 2), comment `[Overwatch] Needs Commander: the Factory settings doc changed (<updatedAt>, by <EDITOR>) without a matching War Room Setup audit comment; auto-approve and auto-merge are held (<REASON>)` with options 1. re-save the settings from War Room Setup if the change is yours (recommended): it posts the audit comment and the next run resumes 2. restore the doc to the last audited settings, then re-save from War Room Setup; last line `Suggested reason: deliberate-approval`. Exit 3 → kill switch on, stop.
+It logs `updatedAt` and the last editor to `logs/settings-doc.tsv` and prints `AUDIT=ok|hold REASON=…`, `CHANGED`, `EDITOR`, `ESCALATE`. On `AUDIT=hold` (`settings-changed-unaudited` or `settings-unreadable`) auto-approve (Step 1c) and the merge gate (Step 4c) hold on their own (both scripts verify the doc against this run's stamp, which `mode.sh` clears at run start, so skipping this step holds them too); both also read `ops/dispatch.env` only from the remote `main` branch on GitHub (OPS-238, `settings-main.sh`; never the local `HEAD`), and hold with `settings-dirty` when the copy on disk differs from the local `HEAD` (OPS-192) or `settings-unreadable` when the remote copy cannot be read and verified: report it in the run summary; an edit made during a run is caught on the next run; everything else runs as usual. Report `AUDIT` in the run summary. On `ESCALATE=yes`, escalate on one issue titled exactly `Factory settings changed without audit` in the **Factory** project, with the same open/reuse/create rules as `Research label missing` (Step 2), comment `[Overwatch] Needs Commander: the Factory settings doc changed (<updatedAt>, by <EDITOR>) without a matching War Room Setup audit comment; auto-approve and auto-merge are held (<REASON>)` with options 1. re-save the settings from War Room Setup if the change is yours (recommended): it posts the audit comment and the next run resumes 2. restore the doc to the last audited settings, then re-save from War Room Setup; last line `Suggested reason: deliberate-approval`. Exit 3 → kill switch on, stop.
 
 ## Step 1b: daily budget
 The budget counts runs in the local log **and** on the Linear log issue, and uses the higher count, so a lost or truncated `logs/dispatch.log` can never raise it.
@@ -87,7 +87,17 @@ BOARD_JSON
 
 It prints `{"actions": [...], "deferred": [...], "blocked": [...]}`, already capped (at most 2 Breacher and 5 total per run (3 Breacher in Express; 4 and 8 in a sprint), lower when the daily budget is nearly spent). Missions in a repo set to `off` are dropped: no action, not deferred. A review is three actions in order: `team-alpha` and `team-bravo` `check`, then `sentinel` `review`; it runs whole or is deferred whole. No actions → log the empty run (Step 5) and stop: nothing else to do. Exit 3 → kill switch on, stop. Exit 2 → your snapshot is malformed: fix it once, else stop and report.
 
-## Step 4: act, in the printed order
+## Step 4: act, in parallel waves
+**Express (OPS-194):** every `build` and `fix` runs as a hooked subagent: Agent `breacher`, never an inline `/breach` or your own edits in this session (the main session has no guard hook). If the Agent tool is unavailable, skip the action and report it; do not build inline. In Express a run that would build inline is refused.
+Split the printed actions into waves (never by hand; caps stay route.sh's, waves.sh never adds or drops an action):
+```bash
+bash ~/Builder/skills/dispatch/scripts/waves.sh <<'ROUTE_JSON'
+<route.sh's output, unchanged>
+ROUTE_JSON
+```
+It prints `{"waves": [[...], [...]], "deferred", "blocked"}`. Actions on **different** missions share a wave; actions on the **same** mission go one per wave, in printed order (a review's two Team checks share a wave, its `review` is in the next). Exit 2 → report it and stop (no actions).
+Run the waves in order. Start every action in a wave together: **one message** with all its Agent calls (an `escalate` is its Linear calls, in that same message). Wait for every action in the wave to return before the next wave. A failed action never cancels or skips the others in its wave or later waves of other missions; a mission's later action still runs only if its earlier ones returned (ok or failed, as before).
+
 | action | do |
 |---|---|
 | `build` | Agent `breacher`: "Run /breach for OPS-N." |
@@ -97,10 +107,10 @@ It prints `{"actions": [...], "deferred": [...], "blocked": [...]}`, already cap
 | `research` | Agent `recon`: "Run /recon for OPS-N." (ticket labelled `needs-research` or `needs-intel`; one action even with both) |
 | `escalate` | Move the ticket to **Needs Commander** and comment `[Overwatch] Needs Commander: Sentinel round 3/3 without approval on <PR url>` with options 1. read the findings and decide (recommended) 2. accept as is 3. re-scope, and last line `Suggested reason: failed-verification`. |
 
-One agent at a time, except a ticket's two Team checks, which run together right before its `review`. Teams are read-only and never post; only Sentinel does. Record each outcome (`ok` or the agent's one-line failure). Never retry an action in the same run.
+Teams are read-only and never post; only Sentinel does. Record each action's outcome separately (`ok` or the agent's one-line failure). Never retry an action in the same run.
 
 ## Step 4b: same-run review handoff (at most once per run)
-Only if at least one `build` or `fix` finished `ok` in Step 4; otherwise go to Step 5.
+Start only after **every** Step 4 action, in every wave, has returned. Only if at least one `build` or `fix` finished `ok` in Step 4; otherwise go to Step 5.
 1. Take a second snapshot (Step 2 rules) of **only** those missions.
 2. Route it once with the **same** `ROUTE_MAX_*` as Step 3, plus every action Step 4 ran (ok or failed) as `<mission>:<action>`:
    ```bash
@@ -110,12 +120,12 @@ Only if at least one `build` or `fix` finished `ok` in Step 4; otherwise go to S
    BOARD_JSON
    ```
    `route.sh` drops the excluded actions (never acted on twice) and subtracts them from the caps, so this pass only gets what is left; `ROUTE_ONLY=review` drops everything but reviews. Do not subtract by hand.
-3. Carry out the `review` actions it prints (Step 4 table). CI still `pending` routes nothing: no waiting, no third pass; the next run picks it up.
+3. Split its output with `waves.sh` and carry out the `review` actions as in Step 4 (Step 4 table). CI still `pending` routes nothing: no waiting, no third pass; the next run picks it up.
 
-Both passes share one run: Step 5 logs every action from both in the single `budget.sh log` line, with deferred = Step 3's count plus this pass's.
+Both passes share one run: Step 5 logs every action from both, every wave and every outcome (failed included), in the single `budget.sh log` line and its one Linear mirror, with deferred = Step 3's count plus this pass's.
 
 **Per-run metrics** (counts and durations only, never issue text), recorded for every action:
-- `dur`: seconds, `s=$(date +%s)` just before starting the action and `$(( $(date +%s) - s ))` right after it returns.
+- `dur`: seconds, per action even in a parallel wave: the Agent tool's reported duration for that call, rounded down; if it reports none (and for an `escalate`), `s=$(date +%s)` just before the wave starts and `$(( $(date +%s) - s ))` when that action returns. Never one shared figure split across actions.
 - `tok`: total tokens from the Agent tool's reported usage, if it reports any; else `-`. Never estimate.
 - `fix`: from Breacher's report line `fix_attempts=<n>` (`build`, `fix`); else `-`.
 - `round`: `<r>` from Sentinel's round line `[Sentinel] Round <r>/3` (`review`); else `-`.

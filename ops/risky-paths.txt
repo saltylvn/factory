@@ -29,16 +29,35 @@ skills/approve/*
 skills/dispatch/*
 skills/breach/scripts/*
 skills/sentinel/scripts/*
+# The checks that produce merge confidence are rails too (OPS-169): the Sentinel brief
+# (team.md, the Alpha and Bravo Teams), every Factory script, and every script test.
+# tests/risk-check.test.sh asserts every file under skills/sentinel/ and scripts/ is covered.
+skills/sentinel/*
+scripts/alias-refs.sh
+scripts/lint-frontmatter.sh
+scripts/lessons-format.sh
+scripts/test-counts.sh
+# The attest job's script (OPS-183): it decides who may author, review and merge.
+scripts/attest.sh
+scripts/hooks/*
+tests/*.test.sh
 skills/*/SKILL.md
 agents/*.md
 ops/projects.tsv
 # Identity registry and the scripts that mint role credentials (OPS-176).
 ops/identities.tsv
 scripts/identity.sh
+scripts/run-script-tests.sh
+scripts/with-check-slot.sh
+scripts/verify-actors.sh
 scripts/app-token.sh
 scripts/linear-token.sh
+scripts/trust-check.sh
 ops/sprint.env
 ops/dispatch.env
+# Static Factory config and the script that validates it (OPS-158).
+ops/factory.json
+scripts/factory-config.sh
 # The prototype lane's dependency allowlist: adding a tool is a Commander decision.
 toolbox/registry.md
 CLAUDE.md

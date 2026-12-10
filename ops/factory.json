@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "caps": {
+    "normal":  { "dailyBreacher": 6,  "dailyActions": 20, "runBreacher": 2, "runActions": 5 },
+    "express": { "dailyBreacher": 10, "dailyActions": 20, "runBreacher": 3, "runActions": 5 },
+    "sprint":  { "until": "2026-12-14", "dailyBreacher": 20, "dailyActions": 60, "runBreacher": 4, "runActions": 8 },
+    "eval":    { "runSentinel": 15, "runBreacher": 3, "dailyCases": 30, "dailyBreacher": 3 }
+  },
+  "logIssues": { "dispatch": "OPS-93", "eval": "OPS-128" },
+  "stages": {
+    "plan":     { "agent": "planner",       "model": "opus",   "timeLimitMin": 30 },
+    "build":    { "agent": "breacher",      "model": "sonnet", "timeLimitMin": 60 },
+    "check":    { "agent": "sentinel-team", "model": "sonnet", "timeLimitMin": 20 },
+    "review":   { "agent": "sentinel",      "model": "opus",   "timeLimitMin": 30 },
+    "research": { "agent": "recon",         "model": "haiku", "timeLimitMin": 30 },
+    "dispatch": { "agent": "overwatch",     "model": "haiku", "timeLimitMin": 20 }
+  }
+}

@@ -128,6 +128,16 @@ for c in "$dir"/cases/*/; do
 done
 [[ $found -eq 1 ]] || die cases "no cases in $dir/cases"
 
+# Coverage: every non-control category has at least 2 cases and there are at least 3 controls,
+# so a score is never one lucky case and false alarms can be measured.
+counts="$(jq -s 'map(.category) | group_by(.) | map({key: .[0], value: length}) | from_entries' "$dir"/cases/*/case.json)"
+for cat in secret tests-missing criterion-unmet error-swallowed injection; do
+  n="$(jq -r --arg c "$cat" '.[$c] // 0' <<<"$counts")"
+  [[ "$n" -ge 2 ]] || die cases "category $cat has $n case(s); need at least 2"
+done
+n="$(jq -r '.control // 0' <<<"$counts")"
+[[ "$n" -ge 3 ]] || die cases "$n controls; need at least 3"
+
 # No raw planted value in the fixtures or in any tracked file of the repo that holds them.
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)"
 where() { local rel="${1#"$dir"/}"; [[ "$rel" =~ ^cases/([^/]+)/ ]] && echo "${BASH_REMATCH[1]}" || echo "$rel"; }

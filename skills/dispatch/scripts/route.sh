@@ -4,7 +4,7 @@
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
 # Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
-#            headAt, reviews: [{body, at}]}}]}
+#            headAt, number, headSha, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
 # Action: {mission, agent: breacher|sentinel|team-alpha|team-bravo|recon|none,
@@ -32,6 +32,17 @@
 # priority, which sorts last, as does a missing or malformed due date (never exit 2 for these fields).
 # Each action carries "order": p<1-4|->.d<YYYYMMDD|->.t<1-4|-> (Team checks carry their review's key);
 # the dispatcher logs it as the item suffix :ord=<order> (item-rule.sh).
+# Fix loop (OPS-150): an In Review mission's "pr" also needs "number" (integer >= 1) and "headSha" (40 lowercase
+# hex); missing or malformed -> exit 2. Before printing a fix (trigger "ci" for red CI, "changes" for a Sentinel
+# CHANGES verdict), route reads logs/fix-ledger.tsv (next to DISPATCH_LOG, through fix-ledger.sh; a malformed
+# line -> exit 2). The PR is "<github_repo>#<number>", github_repo from ops/projects.tsv for the mission's project
+# (not in the registry -> escalate "no-repo"). Key = ticket + PR + headSha + trigger:
+#   same key recorded under 2 hours ago (DISPATCH_NOW) -> no action (a fix is in flight);
+#   same key recorded 2 hours ago or more               -> escalate, reason "no-progress:<sha7>" (nothing pushed);
+#   3 or more rounds (distinct keys) for the PR          -> escalate, reason "fix-cap-3/3";
+#   else fix. CI and review fixes count together. Sentinel's round 3/3 escalation is checked first, unchanged.
+# The dispatcher records the round (fix-ledger.sh record) before Breacher starts. ROUTE_EXCLUDE/ROUTE_ONLY apply
+# to the result as to any action (an excluded fix stays excluded; ROUTE_ONLY=review drops these escalations).
 # Exit 3 = kill switch on (routes nothing), 2 = bad input.
 set -euo pipefail
 # Fail closed: the legacy .stand-down flag counts as on too (alias release).
@@ -51,6 +62,15 @@ sf="$(dirname "${DISPATCH_LOG:-$froot/logs/dispatch.log}")/dispatch-settings"; o
 if [ -f "$sf" ] && [ -f "$froot/ops/projects.tsv" ]; then
   off="$(awk -F'\t' 'FNR == NR { if ($0 ~ /^REPO / && split($0, w, " ") == 3 && w[3] == "off") o[tolower(w[2])] = 1; next }
     !/^#/ && tolower($2) in o { print $1 }' "$sf" "$froot/ops/projects.tsv" | jq -Rnc '[inputs]')"
+fi
+# Fix ledger (validated by fix-ledger.sh, fail closed), the clock, and project -> github_repo.
+now="${DISPATCH_NOW:-$(date +%Y-%m-%dT%H:%M:%S%z)}"
+[[ "$now" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}([+-][0-9]{4}|Z)$ ]] || { echo "route.sh: DISPATCH_NOW must be ISO with offset" >&2; exit 2; }
+ledger="$(bash "$(dirname "$0")/fix-ledger.sh" json)" || { echo "route.sh: fix ledger is malformed" >&2; exit 2; }
+repos='{}'
+if [ -f "$froot/ops/projects.tsv" ]; then
+  repos="$(awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\t" $2 }' "$froot/ops/projects.tsv" \
+    | jq -Rnc '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries')"
 fi
 ACT='(build|fix|review|check|research|intel|escalate)'   # check: a Team's part of a review group; intel: old name of research
 rl="${ROUTE_RESEARCH_LABELS-needs-research,needs-intel}"
@@ -74,12 +94,18 @@ if [ -n "$excl" ]; then
 fi
 maxb=$(( maxb > takenb ? maxb - takenb : 0 )); maxall=$(( maxall > taken ? maxall - taken : 0 ))
 
-jq -ec --arg rl "$rl" --argjson off "$off" --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
+jq -ec --arg rl "$rl" --argjson off "$off" --argjson ledger "$ledger" --argjson repos "$repos" --arg now "$now" --argjson maxb "$maxb" --argjson maxall "$maxall" --arg excl "$excl" --arg only "$only" '
   def valid: (.id | type) == "string" and (.id | test("^[A-Z]+-[0-9]+$"))
              and (.state | type) == "string" and (.labels | type) == "array"
              and (if .state == "Todo" then (.blockedBy | type) == "array" else (.blockedBy | type) | IN("array", "null") end)
              and all((.blockedBy // [])[]; type == "string" and test("^[A-Z]+-[0-9]+$"))
-             and (.project | type) == "string";
+             and (.project | type) == "string"
+             and (if .state == "In Review" and .pr != null
+                  then (.pr | type) == "object" and (.pr.number | type) == "number" and .pr.number >= 1 and (.pr.number | floor) == .pr.number
+                       and (.pr.headSha | type) == "string" and (.pr.headSha | test("^[0-9a-f]{40}$"))
+                  else true end);
+  def epoch: (.[0:19] + "Z" | fromdateiso8601)
+      - (if .[19:] == "Z" then 0 else ((.[20:22] | tonumber) * 3600 + (.[22:24] | tonumber) * 60) * (if .[19:20] == "-" then -1 else 1 end) end);
   def num: .id | split("-")[1] | tonumber;
   def has($l): (.labels | index($l)) != null;
   def research_label: first(("needs-research", "needs-intel") as $l
@@ -94,6 +120,17 @@ jq -ec --arg rl "$rl" --argjson off "$off" --argjson maxb "$maxb" --argjson maxa
       | {mission: .id, agent: $agent, action: $action, reason: $reason,
          order: "p\($k.p // "-").d\($k.d // "-").t\($k.t // "-")",
          sort: [($k.p // 5), ($k.d // "99999999"), ($k.t // 5), $rank, num]};
+  def fix($trigger; $reason): . as $m | $repos[$m.project] as $repo
+      | if $repo == null then act("none"; "escalate"; "no-repo"; 0)
+        else "\($repo)#\($m.pr.number)" as $p | $m.pr.headSha as $h
+        | [$ledger[] | select(.pr == $p)] as $l
+        | ([$l[] | select(.ticket == $m.id and .headSha == $h and .trigger == $trigger) | .at | epoch] | min) as $at
+        | ([$l[] | "\(.ticket) \(.headSha) \(.trigger)"] | unique | length) as $rounds
+        | if $at != null and ($now | epoch) - $at < 7200 then empty
+          elif $at != null then act("none"; "escalate"; "no-progress:\($h[0:7])"; 0)
+          elif $rounds >= 3 then act("none"; "escalate"; "fix-cap-3/3"; 0)
+          else act("breacher"; "fix"; $reason; 3) end
+        end;
   def review($reason): act("sentinel"; "review"; $reason; 2)
       | .group = [(.agent = "team-alpha" | .action = "check"), (.agent = "team-bravo" | .action = "check"), .];
   def route:
@@ -105,10 +142,10 @@ jq -ec --arg rl "$rl" --argjson off "$off" --argjson maxb "$maxb" --argjson maxa
       elif .state == "Todo" and ((.blockedBy // []) | length) > 0 then act("none"; "wait"; "blocked by \(.blockedBy | join(", "))"; 9)
       elif .state == "Todo" then act("breacher"; "build"; "human approval"; 4)
       elif .state == "In Review" and .pr != null then
-        if .pr.ci == "red" then act("breacher"; "fix"; "CI red"; 3)
+        if .pr.ci == "red" then fix("ci"; "CI red")
         elif .pr.ci != "green" then empty
         elif $s == null or (.pr.headAt > $s.at) then review("CI green, no verdict on head")
-        elif $s.verdict == "CHANGES" then act("breacher"; "fix"; "Sentinel round \($s.round)/3: changes"; 3)
+        elif $s.verdict == "CHANGES" then fix("changes"; "Sentinel round \($s.round)/3: changes")
         else empty end
       else empty end
     end;

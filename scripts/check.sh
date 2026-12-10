@@ -2,6 +2,11 @@
 # The same checks CI runs. Usage: bash scripts/check.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Local runs share one Mac: hold one of CHECK_SLOTS machine-wide slots (default 3) for the whole run.
+# CI has its own runner; CHECK_SLOT_HELD marks the re-run inside the slot. (SLTY-270)
+if [[ -z "${CI:-}" && -z "${CHECK_SLOT_HELD:-}" ]]; then
+  CHECK_SLOT_HELD=1 exec bash scripts/with-check-slot.sh bash scripts/check.sh "$@"   # relative to the repo root we cd-ed to above: "$0" may be relative to the old directory
+fi
 fail=0
 
 echo "1. Shell scripts parse"
@@ -28,7 +33,7 @@ echo "4. Special Ops skills check the kill switch first"
 # skills/sentinel/team.md is the Sentinel Teams' brief: no metadata, always checked.
 for f in skills/*/SKILL.md skills/sentinel/team.md; do
   [[ "$f" == */SKILL.md ]] && { grep -q '^  team: special-ops' "$f" || continue; }
-  # The old marker is still accepted during the /stand-down alias release.
+  # The old exempt-from-stand-down marker is still accepted while the kill switch alias exists.
   grep -qE 'exempt-from-(kill-switch|stand-down)-check: "true"' "$f" && continue
   grep -q 'kill-switch.sh check' "$f" || { echo "  missing kill switch check: $f"; fail=1; }
 done
@@ -37,10 +42,8 @@ echo "5. Special Ops skills follow the comms protocol"
 bash scripts/lint-skills.sh || fail=1
 
 echo "6. Script tests"
-for t in tests/*.test.sh; do
-  [[ -e "$t" ]] || continue
-  bash "$t" | tail -1 || { echo "  failed: $t"; fail=1; }
-done
+# Concurrent, at most CHECK_JOBS at a time; results print in file order (scripts/run-script-tests.sh).
+bash scripts/run-script-tests.sh tests || fail=1
 
 echo "7. Lessons entries match the format, newest first"
 bash scripts/lessons-format.sh || fail=1
@@ -56,8 +59,12 @@ fi
 echo "9. Skill and agent frontmatter is strict YAML"
 bash scripts/lint-frontmatter.sh || fail=1
 
-echo "10. Nothing calls a deprecated alias (stand-down.sh, /sitrep)"
+echo "10. Nothing calls a deprecated alias (use /kill-switch and /status-report)"
 bash scripts/alias-refs.sh || fail=1
+
+echo "11. Factory config is valid and agent models match it"
+bash scripts/factory-config.sh validate || fail=1
+bash scripts/factory-config.sh drift || fail=1
 
 if [[ $fail -ne 0 ]]; then echo "FAILED"; exit 1; fi
 echo "All checks passed"

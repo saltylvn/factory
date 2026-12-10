@@ -1,0 +1,86 @@
+{
+  "actors": [
+    {
+      "claim": "sentinel",
+      "id": 123,
+      "login": "factory-sentinel[bot]",
+      "system": "github",
+      "verified": true
+    }
+  ],
+  "at": "2026-12-09T10:00:00Z",
+  "by": "merge-gate",
+  "caps": [
+    "lines-over-200"
+  ],
+  "checks": [
+    {
+      "name": "ci",
+      "result": "pass"
+    },
+    {
+      "name": "sentinel",
+      "result": "pass"
+    }
+  ],
+  "confidence": {
+    "final": {
+      "correctness": 3,
+      "performance": 3,
+      "reversibility": 3,
+      "risk": 3,
+      "security": 3
+    },
+    "proposed": {
+      "correctness": 3,
+      "performance": 3,
+      "reversibility": 3,
+      "risk": 3,
+      "security": 3
+    }
+  },
+  "decision": "merged",
+  "evidence": {
+    "approvalUrl": null,
+    "ciRunUrl": "https://github.com/saltylvn/the-factory/actions/runs/1",
+    "prUrl": "https://github.com/saltylvn/the-factory/pull/61",
+    "reviewUrl": "https://github.com/saltylvn/the-factory/pull/61#pullrequestreview-1",
+    "ticketUrl": "https://linear.app/saltylvn/issue/OPS-61"
+  },
+  "factorySha": "ffffffffffffffffffffffffffffffffffffffff",
+  "holdReason": null,
+  "key": "merge:saltylvn/the-factory#61:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "kind": "merge",
+  "prev": "genesis",
+  "readiness": {
+    "checker": null,
+    "final": {
+      "clarity": 3,
+      "complexity": 3,
+      "verifiability": 3
+    },
+    "maker": {
+      "clarity": 3,
+      "complexity": 3,
+      "verifiability": 3
+    }
+  },
+  "ref": null,
+  "scope": {
+    "approvedHash": "0123456789ab",
+    "hash": "0123456789ab"
+  },
+  "subject": {
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mergeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "pr": 61,
+    "repo": "saltylvn/the-factory",
+    "ticket": "OPS-61"
+  },
+  "tier": "notify",
+  "version": 1,
+  "weakest": {
+    "part": "risk",
+    "score": 3
+  }
+}

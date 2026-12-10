@@ -7,7 +7,7 @@ Frontmatter must be strict YAML (quote any value that contains `: `); CI checks 
 - `/approve OPS-N [OPS-M ...] | all`: the Commander approves tickets (Backlog → Todo); `approve-check.sh` decides which qualify, each gets a `[Commander]` audit comment.
 - `/reason OPS-N <slug> [note]`: the Commander records why he was needed on a ticket; `reason.sh` builds the `[Commander] Reason:` line from the list in `playbook/patterns/accountability.md`.
 - `/plan <project> <idea>`: Planner turns an idea into a design doc and Backlog tickets.
-- `/breach OPS-N`: Breacher builds one approved ticket into a PR with test evidence.
+- `/breach OPS-N`: Breacher builds one approved ticket into a PR with test evidence. Inline in Guarded; in Express only as the hooked `breacher` agent (OPS-194).
 - `/sentinel OPS-N`: Sentinel reviews one Breacher PR and posts a signed Round N/3 verdict. `sentinel/team.md` briefs its Teams (Alpha, Bravo).
 - `/recon OPS-N`: Recon answers a research request with sourced findings.
 - `/dispatch`: reads the board once and hands each ticket to its agent.
@@ -18,4 +18,5 @@ Frontmatter must be strict YAML (quote any value that contains `: `); CI checks 
 ## Workflow
 - `/new-project`: scaffold a new project under `~/Builder/projects`.
 - `audit-oss`: audit an open-source tool before adopting it (model-invoked).
+- `system-design`: design doc for a new project or major feature; stops for the Commander's approval, never writes code (model-invoked).
 - `update-index`: refresh `~/Builder/projects/INDEX.md` (model-invoked).

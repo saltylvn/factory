@@ -1,0 +1,78 @@
+{
+  "actors": [],
+  "at": "2026-12-09T10:30:00Z",
+  "by": "merge-gate",
+  "caps": [
+    "risky-path"
+  ],
+  "checks": [
+    {
+      "name": "ci",
+      "result": "pass"
+    },
+    {
+      "name": "sentinel",
+      "result": "fail"
+    }
+  ],
+  "confidence": {
+    "final": {
+      "correctness": 3,
+      "performance": 3,
+      "reversibility": 3,
+      "risk": 3,
+      "security": 3
+    },
+    "proposed": {
+      "correctness": 3,
+      "performance": 3,
+      "reversibility": 3,
+      "risk": 3,
+      "security": 3
+    }
+  },
+  "decision": "held",
+  "evidence": {
+    "approvalUrl": null,
+    "ciRunUrl": null,
+    "prUrl": "https://github.com/saltylvn/the-factory/pull/62",
+    "reviewUrl": null,
+    "ticketUrl": "https://linear.app/saltylvn/issue/OPS-62"
+  },
+  "factorySha": "ffffffffffffffffffffffffffffffffffffffff",
+  "holdReason": "sentinel",
+  "key": "hold:saltylvn/the-factory#62:cccccccccccccccccccccccccccccccccccccccc:sentinel",
+  "kind": "merge",
+  "prev": "genesis",
+  "readiness": {
+    "checker": null,
+    "final": {
+      "clarity": 3,
+      "complexity": 3,
+      "verifiability": 3
+    },
+    "maker": {
+      "clarity": 3,
+      "complexity": 3,
+      "verifiability": 3
+    }
+  },
+  "ref": null,
+  "scope": {
+    "approvedHash": "fedcba987654",
+    "hash": "fedcba987654"
+  },
+  "subject": {
+    "headSha": "cccccccccccccccccccccccccccccccccccccccc",
+    "mergeSha": null,
+    "pr": 62,
+    "repo": "saltylvn/the-factory",
+    "ticket": "OPS-62"
+  },
+  "tier": "approve",
+  "version": 1,
+  "weakest": {
+    "part": "risk",
+    "score": 3
+  }
+}

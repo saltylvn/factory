@@ -1,0 +1,72 @@
+{
+  "actors": [],
+  "at": "2026-12-09T09:00:00Z",
+  "by": "auto-approve",
+  "caps": [],
+  "checks": [
+    {
+      "name": "scope",
+      "result": "pass"
+    }
+  ],
+  "confidence": {
+    "final": {
+      "correctness": 3,
+      "performance": 3,
+      "reversibility": 3,
+      "risk": 3,
+      "security": 3
+    },
+    "proposed": {
+      "correctness": 3,
+      "performance": 3,
+      "reversibility": 3,
+      "risk": 3,
+      "security": 3
+    }
+  },
+  "decision": "approved",
+  "evidence": {
+    "approvalUrl": null,
+    "ciRunUrl": null,
+    "prUrl": null,
+    "reviewUrl": null,
+    "ticketUrl": "https://linear.app/saltylvn/issue/OPS-61"
+  },
+  "factorySha": "ffffffffffffffffffffffffffffffffffffffff",
+  "holdReason": null,
+  "key": "approve:OPS-61:0123456789ab",
+  "kind": "approve",
+  "prev": "genesis",
+  "readiness": {
+    "checker": null,
+    "final": {
+      "clarity": 3,
+      "complexity": 3,
+      "verifiability": 3
+    },
+    "maker": {
+      "clarity": 3,
+      "complexity": 3,
+      "verifiability": 3
+    }
+  },
+  "ref": null,
+  "scope": {
+    "approvedHash": null,
+    "hash": "0123456789ab"
+  },
+  "subject": {
+    "headSha": null,
+    "mergeSha": null,
+    "pr": null,
+    "repo": "saltylvn/the-factory",
+    "ticket": "OPS-61"
+  },
+  "tier": "autonomous",
+  "version": 1,
+  "weakest": {
+    "part": "risk",
+    "score": 3
+  }
+}

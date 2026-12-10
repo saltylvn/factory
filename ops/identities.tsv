@@ -1,11 +1,20 @@
-# Factory identity registry (OPS-176): one row per role. Read only through scripts/identity.sh.
-# Columns (tab-separated): role  github_login  github_user_id  github_app_id  linear_app_user_id
-# "-" = not issued yet (the setup tickets fill these in). A value other than "-" must be unique across rows.
-# Ids only: no secrets here. Keys and client secrets live in ~/.config/factory/ and are never committed.
-commander	-	-	-	-
-breacher	-	-	-	-
-sentinel	-	-	-	-
-merger	-	-	-	-
-overwatch	-	-	-	-
-planner	-	-	-	-
-recon	-	-	-	-
+# Factory agent registry (OPS-176 identities, OPS-196 roster): one row per role. Read only through scripts/identity.sh.
+# Columns (tab-separated): role github_login github_user_id github_app_id linear_app_user_id role_id display_name kind stage model escalate_model skills reports_to tools_profile aliases
+# role: the row key (legacy names for the 7 original roles). role_id: the stable id every guard, log and War Room join uses (11 ids).
+# "-" = not issued yet / not applicable. A non-"-" github or linear id must be unique across rows (the Commander's apps fill these in).
+# display_name: people only; spaces allowed here and nowhere else. kind: human|agent|script. stage: approve|plan|build|review|merge|complete|all.
+# model, escalate_model: opus|sonnet|haiku|-. skills: comma list. reports_to: a role_id or "-". tools_profile: logical name; agents/*.md enforce the real tools.
+# aliases: comma list of token@valid_from..valid_to (UTC ISO times, "-" = open; from inclusive, to exclusive).
+# Overwatch cutover (one value, used by every Overwatch alias): 9999-12-31T00:00:00Z = not cut over yet; OPS-225 sets the real time.
+# Ids and names only: no secrets here. Keys and client secrets live in ~/.config/factory/ and are never committed.
+commander	-	-	-	-	commander	Commander	human	approve	-	-	-	-	-	-
+breacher	factory-builder-agent[bot]	366234702	6107122	-	build	Assault Agent	agent	build	sonnet	opus	breach	commander	build	Breacher@-..-
+sentinel	factory-sentinel-agent[bot]	367144694	6141034	-	review	Overwatch Agent	agent	review	opus	-	sentinel	commander	review	Sentinel@-..-,Overwatch@9999-12-31T00:00:00Z..-
+merger	factory-merger-agent[bot]	367145658	6141088	-	merge	Merge gate	script	merge	-	-	-	commander	gate	-
+overwatch	-	-	-	-	report	Debrief Agent	agent	complete	haiku	-	status-report	commander	read-only	Overwatch@-..9999-12-31T00:00:00Z,Debrief@-..-
+planner	-	-	-	-	plan	Command Post Agent	agent	plan	opus	-	plan,system-design	commander	plan	Planner@-..-
+recon	-	-	-	-	research	Recon Agent	agent	plan	haiku	-	recon	plan	research	Recon@-..-
+build-team	-	-	-	-	build-team	Strike Team	agent	build	sonnet	opus	-	build	build	-
+review-team	-	-	-	-	review-team	Overwatch Team	agent	review	sonnet	-	-	review	review-readonly	-
+complete	-	-	-	-	complete	Debrief Agent	agent	complete	haiku	-	-	commander	close	Debrief@-..-
+dispatch	-	-	-	-	dispatch	Dispatcher	script	all	-	-	dispatch	commander	dispatch	Overwatch@-..9999-12-31T00:00:00Z

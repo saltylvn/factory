@@ -39,7 +39,7 @@ Derived from Linear and GitHub, so the Commander never logs the event itself.
 | Done → any other state | Linear history | `unexplained` |
 
 ## Agent commit identity
-Since OPS-167, Breacher commits as the agent App: author and committer `saltylvn-build-factory[bot]` <`366234702+saltylvn-build-factory[bot]@users.noreply.github.com`>, unsigned. `breach-prepare.sh` sets it in each Breacher worktree's own git config; `breach-push.sh` refuses (exit 11) new commits made by anyone else, except GitHub's update-branch merge commits (committer `noreply@github.com`).
+Since OPS-167, Breacher commits as the agent App: author and committer `factory-builder-agent[bot]` <`366234702+factory-builder-agent[bot]@users.noreply.github.com`>, unsigned. `breach-prepare.sh` sets it in each Breacher worktree's own git config; `breach-push.sh` refuses (exit 11) new commits made by anyone else, except GitHub's update-branch merge commits (committer `noreply@github.com`).
 
 - **Cutoff:** `AGENT_AUTHOR_SINCE=2026-12-09` in `ops/dispatch.env` (UTC date, the merge date of OPS-167). Commits dated before it were authored as the Commander by design and are not interventions; War Room mirrors this value for the "commit not authored by the agent App" trigger above.
 - **Trust:** git authorship is self-declared, so this separates agent from human commits by convention, not authentication; the push (made with the App's token) is the authenticated part.

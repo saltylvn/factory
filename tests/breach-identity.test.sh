@@ -13,8 +13,8 @@ pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
 code_of() { set +e; "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 
-BOT_NAME='saltylvn-build-factory[bot]'
-BOT_EMAIL='366234702+saltylvn-build-factory[bot]@users.noreply.github.com'
+BOT_NAME='factory-builder-agent[bot]'
+BOT_EMAIL='366234702+factory-builder-agent[bot]@users.noreply.github.com'
 CMD_EMAIL='commander@example.test'
 
 # ---- the shipped config: one pair of constants naming OPS-167, and the cutoff mirrored in the docs
@@ -36,7 +36,6 @@ printf '[user]\n\tname = Commander\n\temail = %s\n[commit]\n\tgpgsign = true\n[g
 global_before="$(cat "$GIT_CONFIG_GLOBAL")"
 mkdir -p "$root/ops" "$root/skills/kill-switch/scripts" "$root/skills/dispatch/scripts" "$root/skills/breach/scripts" "$root/projects" "$tmp/bin"
 cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$root/skills/kill-switch/scripts/"
-cp "$here/skills/dispatch/scripts/settings-head.sh" "$root/skills/dispatch/scripts/"
 cp "$here/skills/breach/scripts/agent-identity.sh" "$root/skills/breach/scripts/"
 printf '#!/usr/bin/env bash\necho tok-AGENT-0123456789\n' > "$root/skills/breach/scripts/agent-token.sh"
 printf '# header\nDemo\to/demo\tprojects/demo\t-\tready\t-\n' > "$root/ops/projects.tsv"
@@ -92,13 +91,13 @@ t [ "$(code_of bash "$prep" demo human/side --reenter)" -eq 5 ]               # 
 t [ "$(git -C "$tmp/side" config user.email)" = "$CMD_EMAIL" ]
 t [ "$(code_of bash "$prep" demo saltylvn/ops-1-a --bogus)" -eq 2 ]
 
-# ---- prepare: config missing, bad or uncommitted -> exit 6 before any worktree is made
+# ---- prepare: config missing, bad or uncommitted -> exit 7 before any worktree is made
 envfile "$BOT_NAME" "$BOT_EMAIL" 2020-01-02; printf 'AGENT_GIT_EMAIL=%s\n' "$CMD_EMAIL" >> "$root/ops/dispatch.env"
-t [ "$(code_of bash "$prep" demo saltylvn/ops-2-b)" -eq 6 ]                   # dirty on disk (HEAD is the truth)
+t [ "$(code_of bash "$prep" demo saltylvn/ops-2-b)" -eq 7 ]                   # dirty on disk (HEAD is the truth)
 t [ ! -e "$root/_worktrees/demo/saltylvn__ops-2-b" ]
 for bad in "x|$BOT_EMAIL|2020-01-02" "$BOT_NAME|$CMD_EMAIL|2020-01-02" "$BOT_NAME|$BOT_EMAIL|soon" "$BOT_NAME|$BOT_EMAIL|"; do
   IFS='|' read -r n e s <<<"$bad"; envfile "$n" "$e" "$s"; rgit commit -qam bad
-  t [ "$(code_of bash "$prep" demo saltylvn/ops-2-b)" -eq 6 ]
+  t [ "$(code_of bash "$prep" demo saltylvn/ops-2-b)" -eq 7 ]
 done
 t [ ! -e "$root/_worktrees/demo/saltylvn__ops-2-b" ]
 envfile "$BOT_NAME" "$BOT_EMAIL" 2020-01-02; rgit commit -qam good

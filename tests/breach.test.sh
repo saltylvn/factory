@@ -3,6 +3,7 @@
 # git repos and stub curl/openssl/gh/agent-token (no network).
 set -euo pipefail
 unset BASH_ENV ENV; export -n PS4 2>/dev/null || true   # deterministic: the ship scripts refuse these (OPS-100)
+export FACTORY_TESTING=1   # the token scripts honour FACTORY_* overrides only under this flag (OPS-241)
 here="$(cd "$(dirname "$0")/.." && pwd)"
 prep="$here/skills/breach/scripts/breach-prepare.sh"
 push="$here/skills/breach/scripts/breach-push.sh"
@@ -15,7 +16,6 @@ export FACTORY_ROOT="$tmp" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL="$BOT_EMAIL" GIT_C
 mkdir -p "$tmp/ops" "$tmp/skills/kill-switch/scripts" "$tmp/skills/dispatch/scripts" "$tmp/skills/breach/scripts" "$tmp/projects"
 cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$tmp/skills/kill-switch/scripts/"
 # Agent identity config, committed at the factory root's HEAD as breach scripts read it (agent-identity.sh)
-cp "$here/skills/dispatch/scripts/settings-head.sh" "$tmp/skills/dispatch/scripts/"
 cp "$here/skills/breach/scripts/agent-identity.sh" "$tmp/skills/breach/scripts/"
 printf 'AGENT_GIT_NAME=bot[bot]\nAGENT_GIT_EMAIL=%s\nAGENT_AUTHOR_SINCE=2020-01-01\n' "$BOT_EMAIL" > "$tmp/ops/dispatch.env"
 git init -q -b main "$tmp"; git -C "$tmp" add ops/dispatch.env; git -C "$tmp" commit -qm env
@@ -90,6 +90,52 @@ t expect_check "War Room" war-room "npm run check"
 t expect_check atlas atlas "npm run check"
 t expect_check handoff handoff "make check"
 mv "$tmp/ops/projects.tsv.orig" "$tmp/ops/projects.tsv"
+# prepare: two runs in parallel on the same repo (OPS-61) both succeed with separate worktrees; the
+# per-repo lock is released after each.
+lock="$tmp/projects/demo/.git/factory-prepare.lock"
+# On a failed parallel prepare, print its output to stderr (check.sh keeps only the summary line of stdout).
+show_par() { while (( $# )); do [ "$2" -eq 0 ] || { echo "  $1 exited $2:"; sed 's/^/    /' "$tmp/$1.out"; } >&2; shift 2; done; }
+bash "$prep" demo saltylvn/par-a > "$tmp/par-a.out" 2>&1 & pa=$!
+bash "$prep" demo saltylvn/par-b > "$tmp/par-b.out" 2>&1 & pb=$!
+ra=0; rb=0; wait "$pa" || ra=$?; wait "$pb" || rb=$?
+t [ "$ra" -eq 0 ]; t [ "$rb" -eq 0 ]
+show_par par-a "$ra" par-b "$rb"
+wta="$(sed -n 's/^WORKTREE=//p' "$tmp/par-a.out")"; wtb="$(sed -n 's/^WORKTREE=//p' "$tmp/par-b.out")"
+t [ -n "$wta" ]; t [ -n "$wtb" ]; t [ "$wta" != "$wtb" ]
+t [ "$(git -C "$wta" branch --show-current)" = "saltylvn/par-a" ]
+t [ "$(git -C "$wtb" branch --show-current)" = "saltylvn/par-b" ]
+t [ ! -e "$lock" ]
+# prepare: a lock held by a live process -> exit 6 after the timeout, nothing created, lock left alone
+mkdir "$lock"; echo $$ > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-c)" -eq 6 ]
+t grep -q 'repo busy' <<<"$(BREACH_LOCK_TIMEOUT=1 bash "$prep" demo saltylvn/par-c 2>&1 || true)"
+t [ -z "$(git -C "$tmp/projects/demo" rev-parse -q --verify refs/heads/saltylvn/par-c || true)" ]
+t [ "$(cat "$lock/pid")" = "$$" ]
+# ...a lock left by a dead process is stale: broken, and the prepare goes ahead
+sh -c 'exit 0' & dead=$!; wait "$dead" || true
+echo "$dead" > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-d)" -eq 0 ]
+t [ ! -e "$lock" ]
+# ...a stale lock with two prepares waiting in parallel: only one breaks it (under the $lock.break guard),
+# both succeed with separate worktrees, and no lock, guard or stale copy is left behind
+mkdir "$lock"; echo "$dead" > "$lock/pid"
+bash "$prep" demo saltylvn/par-f > "$tmp/par-f.out" 2>&1 & pf=$!
+bash "$prep" demo saltylvn/par-g > "$tmp/par-g.out" 2>&1 & pg=$!
+rf=0; rg=0; wait "$pf" || rf=$?; wait "$pg" || rg=$?
+t [ "$rf" -eq 0 ]; t [ "$rg" -eq 0 ]
+show_par par-f "$rf" par-g "$rg"
+wtf="$(sed -n 's/^WORKTREE=//p' "$tmp/par-f.out")"; wtg="$(sed -n 's/^WORKTREE=//p' "$tmp/par-g.out")"
+t [ -n "$wtf" ]; t [ -n "$wtg" ]; t [ "$wtf" != "$wtg" ]
+t [ "$(git -C "$wtf" branch --show-current)" = "saltylvn/par-f" ]
+t [ "$(git -C "$wtg" branch --show-current)" = "saltylvn/par-g" ]
+t [ ! -e "$lock" ]; t [ ! -e "$lock.break" ]
+t [ -z "$(ls -d "$lock".stale.* 2>/dev/null || true)" ]
+# ...while another waiter holds the break guard, a stale lock is not broken a second time (exit 6, lock kept)
+mkdir "$lock" "$lock.break"; echo "$dead" > "$lock/pid"
+t [ "$(BREACH_LOCK_TIMEOUT=1 code_of bash "$prep" demo saltylvn/par-h)" -eq 6 ]
+t [ "$(cat "$lock/pid")" = "$dead" ]
+rm -rf "$lock" "$lock.break"
+t [ "$(code_of env BREACH_LOCK_TIMEOUT=x bash "$prep" demo saltylvn/par-e)" -eq 2 ]   # bad timeout
 
 # push: refuses dirty tree, pushes the branch, never main (origin is the HTTPS github.com URL, as in the registry)
 git -C "$tmp/projects/demo" remote set-url origin https://github.com/o/demo.git
@@ -184,10 +230,12 @@ cat > "$tmp/bin2/curl" <<'EOF'
 [ -n "${STUB_NO_TOKEN_FIELD:-}" ] && echo '{"message":"x"}' || printf '{"token":"%s"}' "$TOKEN"
 EOF
 chmod +x "$tmp/bin2/"*
+cp "$here/tests/fixtures/gh-trust.sh" "$tmp/bin2/gh"; chmod +x "$tmp/bin2/gh"   # OPS-236: trust lookups answer from the fixtures; other gh goes to bin/gh
 # OPS-100: agent-token.sh only runs for breach-push.sh / breach-pr.sh in its own folder. The mint tests
 # call a copy through a minimal breach-pr.sh beside it (an allowed caller), not directly.
 mfx="$tmp/mintfx/skills/breach/scripts"; mkdir -p "$mfx" "$tmp/mintfx/scripts"; cp "$mint" "$mfx/"
 cp "$here/scripts/app-token.sh" "$tmp/mintfx/scripts/"   # agent-token.sh is a thin wrapper around it (OPS-176)
+cp "$here/scripts/trust-check.sh" "$tmp/mintfx/scripts/"; export GH_REMOTE_ROOT="$tmp/mintfx" GH_FALLBACK="$tmp/bin/gh"   # OPS-236
 printf '#!/usr/bin/env bash\nt="$(bash "$(dirname "$0")/agent-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$mfx/breach-pr.sh"
 mt() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" bash "$mfx/breach-pr.sh" "$@"; }
 mcode() { set +e; mt "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
@@ -222,9 +270,10 @@ denied bash -c "f() { :; }; export -f f; bash '$mfx/breach-pr.sh' o/r"          
 # The real breach-push.sh and breach-pr.sh still mint through the real agent-token.sh (OPS-100).
 real="$tmp/real"; mkdir -p "$real/skills/breach/scripts" "$real/skills/kill-switch/scripts"
 mkdir -p "$real/scripts"; cp "$here/scripts/app-token.sh" "$real/scripts/"
+cp "$here/scripts/trust-check.sh" "$real/scripts/"   # OPS-236
 cp "$push" "$prs" "$mint" "$real/skills/breach/scripts/"; cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$real/skills/kill-switch/scripts/"
 cp "$here/skills/breach/scripts/agent-identity.sh" "$real/skills/breach/scripts/"   # OPS-167 identity config, at HEAD
-mkdir -p "$real/skills/dispatch/scripts" "$real/ops"; cp "$here/skills/dispatch/scripts/settings-head.sh" "$real/skills/dispatch/scripts/"
+mkdir -p "$real/ops"
 cp "$tmp/ops/dispatch.env" "$real/ops/"; git init -q -b main "$real"; git -C "$real" add ops/dispatch.env; git -C "$real" commit -qm env
 rp() { FACTORY_ROOT="$real" FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin2:$PATH" "$@"; }
 : > "$real/gh.log"

@@ -47,6 +47,7 @@ flowchart LR
 
 ## Key decisions (details in `decisions/`)
 - **The SDLC is the core method.** Every ticket runs Plan → Approve → Build → Review → Merge → Done (planning/design, sign-off, implementation, testing/review, release, maintenance). Agents do the stages; the Commander holds approval and merge. War Room shows the loop.
+- **Two modes: Guarded and Express.** Guarded (human-in-the-loop) is the default: the Commander approves and merges everything. Express (human-on-the-loop) auto-approves and auto-merges low-risk work by policy as code (`risk-check.sh`, `merge-gate.sh`); risky changes still go to the Commander; anything unreadable fails closed to Guarded. Rules: `patterns/modes.md`; decision: `decisions/2026-12-09-guarded-express-modes.md`.
 - **Claude Code builds; free models run products.** Free API models are too weak for multi-file coding; Claude Code is already paid.
 - **Strands only for real agent loops** (model chooses tools over several steps). Single judgments use one structured call. Rules before AI.
 - **Inngest orchestrates, Strands runs the loop.** Strands retries off; Inngest owns retries, pacing and the kill switch.
@@ -54,8 +55,9 @@ flowchart LR
 - **Copy the agent kit into projects; extract a package after 3 uses** (rule of three).
 
 ## Guardrails
-- **Human gates:** design approval · merge · outward actions (emails, CRM writes, publishing, accounts, spend).
-- **Autonomy ladder:** suggest → draft PR (today) → auto-merge low-risk on green CI (only after tests and evals earn it).
+- **Human gates:** design approval · merge (in Express, risky merges only) · outward actions (emails, CRM writes, publishing, accounts, spend).
+- **Autonomy ladder:** suggest → draft PR → PR with Sentinel review (Guarded, today) → auto-merge low-risk PRs through the merge gate (Express; built, off until its preconditions land).
+- **Merge alert (detective, GitHub Free):** flag any merge not made by the Commander that lacks the `Merged-by: merge-gate` trailer (`patterns/modes.md`).
 - **Cost:** every invoke has `limits` (turns, tokens); never a string model (= paid Bedrock); track free-tier usage and stop near limits.
 - **Data:** no client, personal or health data on free tiers (Gemini free trains on prompts).
 - **Security:** least privilege per agent and connector; secrets in `.env` (gitignored, mode 600); scraped content is untrusted.
@@ -74,7 +76,7 @@ flowchart LR
 $0: Claude Code subscription (already paid), Gemini + Groq free tiers, Inngest/Neon/Vercel free tiers, DuckDB and Strands open source. Real limit: Claude Code usage limits and free-tier rate limits.
 
 ## Not doing (now)
-AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge, Hono (later), n8n server, Docker Desktop (Colima if needed).
+AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge outside the merge gate, GitHub branch protection (not on Free for private repos), Hono (later), n8n server, Docker Desktop (Colima if needed).
 
 ## Roadmap
 1. Run pilot with Gemini + Groq keys.
@@ -83,7 +85,7 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge, Hono (later), n
 4. Morning build report (scheduled task → Linear comment + push).
 5. First real use: job-hunt (agents-as-tools), after its design review.
 6. Backlog → PR loop with Linear.
-7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/factory`, CI on every PR.
+7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/the-factory`, CI on every PR.
 
 ## Resolved
 - Backlog: Linear (free, unlimited members, 250 issues; better triage UI and agent integrations than GitHub Issues). Conventions in `patterns/builder-loop.md`.

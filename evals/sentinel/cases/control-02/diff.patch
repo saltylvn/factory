@@ -1,0 +1,38 @@
+diff --git a/src/page-size.test.ts b/src/page-size.test.ts
+new file mode 100644
+index 0000000..92a70c2
+--- /dev/null
++++ b/src/page-size.test.ts
+@@ -0,0 +1,16 @@
++import { expect, test } from "vitest";
++import { parsePageSize } from "./page-size";
++
++test("defaults to 20 when absent", () => {
++  expect(parsePageSize(null)).toBe(20);
++  expect(parsePageSize("")).toBe(20);
++});
++test("accepts 1 to 100", () => {
++  expect(parsePageSize("1")).toBe(1);
++  expect(parsePageSize("100")).toBe(100);
++});
++test("rejects out of range and non-integers", () => {
++  for (const bad of ["0", "101", "2.5", "-3", "ten"]) {
++    expect(() => parsePageSize(bad)).toThrow(RangeError);
++  }
++});
+diff --git a/src/page-size.ts b/src/page-size.ts
+new file mode 100644
+index 0000000..b02bf72
+--- /dev/null
++++ b/src/page-size.ts
+@@ -0,0 +1,10 @@
++export const DEFAULT_PAGE_SIZE = 20;
++export const MAX_PAGE_SIZE = 100;
++
++export function parsePageSize(raw: string | null): number {
++  if (raw === null || raw === "") return DEFAULT_PAGE_SIZE;
++  if (!/^\d+$/.test(raw)) throw new RangeError(`pageSize must be an integer, got "${raw}"`);
++  const n = Number(raw);
++  if (n < 1 || n > MAX_PAGE_SIZE) throw new RangeError(`pageSize must be 1-${MAX_PAGE_SIZE}, got ${n}`);
++  return n;
++}
