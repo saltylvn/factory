@@ -14,9 +14,19 @@ TAB=$'\t'
 # ---- registry file shipped in the repo
 export FACTORY_ROOT="$here"
 t [ "$(code_of bash "$here/scripts/identity.sh" validate)" -eq 0 ]
-for r in commander breacher sentinel merger overwatch planner recon; do
-  t [ "$(bash "$here/scripts/identity.sh" get "$r" github_app_id)" = "-" ]   # empty until the setup ticket
+for r in commander overwatch planner recon; do
+  t [ "$(bash "$here/scripts/identity.sh" get "$r" github_app_id)" = "-" ]   # no GitHub App for these roles
 done
+# The three GitHub Apps (SLTY-175): ids the Commander's apps were issued (Apps' own ids; bot user ids are public).
+t [ "$(bash "$here/scripts/identity.sh" get breacher github_app_id)" = "6107122" ]
+t [ "$(bash "$here/scripts/identity.sh" get sentinel github_app_id)" = "6141034" ]
+t [ "$(bash "$here/scripts/identity.sh" get merger github_app_id)" = "6141088" ]
+t [ "$(bash "$here/scripts/identity.sh" get breacher github_login)" = "factory-builder-agent[bot]" ]
+t [ "$(bash "$here/scripts/identity.sh" get sentinel github_login)" = "factory-sentinel-agent[bot]" ]
+t [ "$(bash "$here/scripts/identity.sh" get merger github_login)" = "factory-merger-agent[bot]" ]
+t [ "$(bash "$here/scripts/identity.sh" get breacher github_user_id)" = "366234702" ]
+t [ "$(bash "$here/scripts/identity.sh" get sentinel github_user_id)" = "367144694" ]
+t [ "$(bash "$here/scripts/identity.sh" get merger github_user_id)" = "367145658" ]
 t grep -qx 'ops/identities.tsv' "$here/ops/risky-paths.txt"
 for f in scripts/identity.sh scripts/app-token.sh scripts/linear-token.sh; do t grep -qx "$f" "$here/ops/risky-paths.txt"; done
 
