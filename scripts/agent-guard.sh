@@ -301,15 +301,15 @@ done
 # heredoc body may discuss these names. Bash's own regex (no fork): this block runs on every guarded call, and 24
 # grep processes made each guard call 60% slower (CI hit its 10-minute job limit).
 SCR='(GH_[A-Za-z0-9_]*|GITHUB_[A-Za-z0-9_]*TOKEN|(HTTPS?|ALL|NO|FTP|SOCKS)_PROXY|(https?|all|no|ftp|socks)_proxy|SSL_[A-Za-z0-9_]*|CURL_CA_BUNDLE|CURL_HOME|REQUESTS_CA_BUNDLE|OPENSSL_[A-Za-z0-9_]*|SSLKEYLOGFILE|XDG_[A-Z_]*|HOME|ENV|BASH_ENV|SHELLOPTS|BASHOPTS)'
-VERBS='export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopts|let|for|select'
+VERBS='export|declare|typeset|readonly|local|unset|read|mapfile|readarray|getopts|let|for|select|coproc'
 SHELLS='(ba|z|da|k)?sh'
 x254="${rcmd//$'\n'/;}"        # a newline separates commands like ';' (bash's =~ has no line anchors)
 n254="${x254//[\"\'\\]/}"      # quotes and backslashes removed: BASH_E''NV
 NM254="(${FOV}|${SCR})"        # an inline interpreter (python -c, perl -e, ruby -e, node -e) may not set these either
 rules254=(
   "(^|[^[:alnum:]_\$])${NM254}(\\[[^]]*\\])?([+:]|[-*/%&|^]|<<|>>)?="                 # NAME=, NAME+=, NAME[i]=, NAME-=, NAME<<= (the FACTORY_* overrides too: read/let/(( )) set them as well)
-  "\\(\\([^)]*(^|[^[:alnum:]_\$])${NM254}(\\[[^]]*\\])?${S}*([-+*/%&|^]|<<|>>)?=([^=]|\$)"   # (( NAME += 1 )), (( NAME = 1 )): spaces are fine inside arithmetic
-  "(^|[^[:alnum:]_\$])(\\+\\+|--)${S}*${NM254}([^[:alnum:]_]|\$)|(^|[^[:alnum:]_\$])${NM254}${S}*(\\+\\+|--)"   # ((NAME++)), ((--NAME))
+  "\\(\\(.*(^|[^[:alnum:]_\$])${NM254}(\\[[^]]*\\])?${S}*([-+*/%&|^]|<<|>>)?=([^=]|\$)"   # (( NAME += 1 )), (( NAME = 1 )): spaces are fine inside arithmetic
+  "(\\(\\(|\\[|${B}let${S}+)[^;&|]*(\\+\\+|--)${S}*${NM254}([^[:alnum:]_]|\$)|(^|[^[:alnum:]_\$])${NM254}${S}*(\\+\\+|--)"   # ((NAME++)), ((--NAME))
   "\\\$\\{${NM254}(\\[[^]]*\\])?:?="                                                   # ${NAME:=default}
   "${B}(${VERBS})${S}+([^;&|]*${S})?${NM254}([^[:alnum:]_]|\$)"                         # export|unset|read|for ... NAME
   "${B}printf${S}+([^;&|]*${S})?-v${S}*${NM254}([^[:alnum:]_]|\$)"                      # printf -v NAME

@@ -847,11 +847,15 @@ test_factory_overrides_by_read_local_let_and_arithmetic() {
              'read FACTORY_ROOT <<<"/tmp/x"; bash x.sh' 'let FACTORY_TESTING=1; bash x.sh' 'let "FACTORY_TESTING+=1"' '(( FACTORY_TESTING += 1 ))' \
              '((++FACTORY_TESTING))' '((FACTORY_CONFIG_DIR--))' 'printf -v FACTORY_TESTING %s 1' 'mapfile FACTORY_RUN_DIR <<<x' \
              'FACTORY_TESTING|=1' 'for FACTORY_TESTING in 1; do bash x.sh; done' 'let GH_TOKEN^=1' 'export -n FACTORY_TESTING=1' \
-             'echo ${FACTORY_TESTING:=1}; bash x.sh' 'declare -n r=FACTORY_TESTING; r=1'; do
+             'echo ${FACTORY_TESTING:=1}; bash x.sh' 'declare -n r=FACTORY_TESTING; r=1' '(( (1) && (FACTORY_TESTING = 1) ))' 'x=1; : $(( (0)+(GH_TOKEN = 1) ))' 'coproc FACTORY_TESTING { :; }'; do
       x_blocked "$r" "$c" "$wt"
     done
   done
 }
+test_factory_names_in_prose_stay_allowed() { local r c
+  for r in breacher sentinel planner; do
+    for c in 'echo --FACTORY_ROOT' 'git diff | grep -- --FACTORY_TESTING' 'echo ENVIRONMENT=1' 'NODE_ENV=production npm test' 'RAILS_ENV=test bin/rails t'; do x_allowed "$r" "$c" "$wt"; done
+  done; }
 test_scrubbed_nested_brace_rules_allow_ordinary_commands() {
   local r c nl=$'\n'
   for r in breacher sentinel planner; do
