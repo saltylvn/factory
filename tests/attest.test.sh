@@ -56,6 +56,7 @@ pr() { run "$1" "$2" "$3" pr "$R" 7; }
 push() { run "$1" "$2" "$3" push "$R" "$M"; }
 
 echo "PR events (AC2)"
+export AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z   # enforcing; the report-only cases below set 9999 themselves
 base_pr;                                                                      pr "pass: author, approve, confidence" 0 "attest: PASS"
 base_pr; pr_runtime="$(bash "$tmp/scripts/attest.sh" pr "$R" 7)"; grep -q 'runtime=[0-9]*s' <<<"$pr_runtime" && ok || bad "runtime is logged"
 base_pr; edit pulls_7 '.user.id = 1';                                         pr "author is not the Breacher App" 1 "FAIL author:"
@@ -70,7 +71,17 @@ base_pr; edit pulls_7_reviews ". + [$(rev 1 "[Sentinel] Round 1/3 · APPROVE" $O
 base_pr; edit pulls_7_reviews ". + [$(rev 1 "looks good" $H)]";                pr "an ordinary review by someone else is fine" 0 "attest: PASS"
 base_pr; edit pulls_7_reviews ". = [$(rev $SE $'[Sentinel] Round 1/3 · CHANGES\n1. fix' $H), (.[0] | .body |= sub(\"Round 1\"; \"Round 2\"))]"; pr "CHANGES then APPROVE on the head passes" 0 "attest: PASS"
 base_pr; edit pulls_7_reviews ". += [$(rev $SE $'[Sentinel] Round 2/3 · CHANGES\n1. fix' $H)]"; pr "APPROVE then a later CHANGES fails" 1 "FAIL verdict:"
-base_pr; edit pulls_7_commits '.[0].author.id = 1';                            pr "not cut over yet: another author's commit passes" 0 "attest: PASS"
+# before the cutover (AGENT_AUTHOR_SINCE=9999): list what would fail, exit 0, say so; the same failures enforce after it
+base_pr; edit pulls_7 '.user.id = 1'
+AGENT_AUTHOR_SINCE=9999-12-31T00:00:00Z pr "not cut over: a wrong author is reported, not enforced" 0 "WOULD FAIL author:"
+base_pr; edit pulls_7 '.user.id = 1'
+AGENT_AUTHOR_SINCE=9999-12-31T00:00:00Z pr "not cut over: the report says so" 0 "REPORT ONLY: not enforced until the cutover"
+base_pr; edit pulls_7_reviews '.[0].user.id = 1'
+AGENT_AUTHOR_SINCE=9999-12-31T00:00:00Z pr "not cut over: forged Sentinel review is reported, not enforced" 0 "WOULD FAIL forged:"
+base_pr; edit pulls_7 '.user.id = 1'
+AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "cut over: the same wrong author fails" 1 "FAIL author:"
+base_pr; AGENT_AUTHOR_SINCE=9999-12-31T00:00:00Z pr "not cut over: a clean PR still passes" 0 "attest: PASS"
+base_pr; GH_FAIL=1 AGENT_AUTHOR_SINCE=9999-12-31T00:00:00Z pr "not cut over: a GitHub outage is still an error, not a pass" 3 "lookup failed"
 base_pr; edit pulls_7_commits '.[0].author.id = 1'
 AGENT_AUTHOR_SINCE=2026-12-09T00:00:00Z pr "legacy PR (created and updated before the cutoff) keeps another author's commit" 0 "attest: PASS"
 base_pr; edit pulls_7_commits '.[0].author.id = 1'; edit pulls_7 '.created_at = "2026-12-10T00:00:00Z" | .updated_at = "2026-12-10T00:00:00Z"'

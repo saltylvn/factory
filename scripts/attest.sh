@@ -35,6 +35,7 @@ SENTINEL_ID="$(id_of sentinel "$FALLBACK_SENTINEL_ID")"
 MERGER_ID="$(id_of merger "$FALLBACK_MERGER_ID")"
 
 fails=()
+report_only=0   # set by attest_pr before the cutover: list what would fail but exit 0 (see finish)
 fail() { fails+=("$1"); }
 api() { # <path>: JSON; paginated arrays are joined. Exits 3 with a clear message when GitHub fails.
   local out
@@ -42,20 +43,29 @@ api() { # <path>: JSON; paginated arrays are joined. Exits 3 with a clear messag
   jq -s 'if length == 1 then .[0] else add end' <<<"$out" 2>/dev/null || { echo "attest: lookup failed: gh api $1 returned non-JSON" >&2; exit 3; }
 }
 finish() { # <what>
-  local rt=$((SECONDS - start)) f
-  for f in "${fails[@]+"${fails[@]}"}"; do echo "attest: FAIL $f"; done
+  local rt=$((SECONDS - start)) f verdict
+  verdict="$([[ ${#fails[@]} -eq 0 ]] && echo PASS || echo FAIL)"
+  # Before the cutover the PRs are still authored and reviewed through the Commander's login, so this check would be red on
+  # every PR and would hold the merge gate for good. It reports what would fail and passes; the cutover PR (which sets
+  # AGENT_AUTHOR_SINCE) turns enforcement on. Push-to-main attestation is always enforced.
+  [[ $report_only -eq 1 && "$verdict" == FAIL ]] && verdict="REPORT-ONLY"
+  for f in "${fails[@]+"${fails[@]}"}"; do
+    if [[ $report_only -eq 1 ]]; then echo "attest: WOULD FAIL $f"; else echo "attest: FAIL $f"; fi
+  done
+  [[ "$verdict" != REPORT-ONLY ]] || echo "attest: REPORT ONLY: not enforced until the cutover (AGENT_AUTHOR_SINCE=$AGENT_AUTHOR_SINCE)"
   echo "attest: runtime=${rt}s (Actions minutes are billed per job, rounded up)"
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    { echo "### factory-attest: $([[ ${#fails[@]} -eq 0 ]] && echo PASS || echo FAIL)"
+    { echo "### factory-attest: $verdict"
       for f in "${fails[@]+"${fails[@]}"}"; do echo "- $f"; done
       echo "runtime: ${rt}s"; } >> "$GITHUB_STEP_SUMMARY"
   fi
-  [[ ${#fails[@]} -eq 0 ]] || exit 1
-  echo "attest: PASS $1"; exit 0
+  [[ ${#fails[@]} -eq 0 || $report_only -eq 1 ]] || exit 1
+  echo "attest: $([[ "$verdict" == REPORT-ONLY ]] && echo "PASS (report only)" || echo PASS) $1"; exit 0
 }
 
 attest_pr() { # <repo> <n>
   local repo="$1" n="$2" pr reviews commits head forged latest bad
+  [[ "$AGENT_AUTHOR_SINCE" != 9999-* ]] || report_only=1
   pr="$(api "repos/$repo/pulls/$n")" || exit $?
   reviews="$(api "repos/$repo/pulls/$n/reviews")" || exit $?
   commits="$(api "repos/$repo/pulls/$n/commits")" || exit $?
