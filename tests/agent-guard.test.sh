@@ -820,6 +820,54 @@ test_scrubbed_env_names_built_at_run_time() {
     done
   done
 }
+# Sentinel post-merge audit of #104 (2026-12-10): a nested brace expansion and a backslash-newline both spelled a
+# blocked name the rules never saw whole; an inline interpreter set a Factory override through os.environ / putenv.
+test_scrubbed_nested_brace_and_line_continuation() {
+  local r c nl=$'\n'
+  for r in breacher sentinel planner; do
+    for c in 'export FACTORY_{{TEST,}ING,X}=1; bash x.sh' 'export BASH_{{EN,}V,X}=/tmp/e.sh; bash x.sh' 'declare -x H{{O,}ME,X}=/tmp/x' \
+             'env {{HOME,X},Y}=/tmp/x bash x.sh' 'export GH_{TOK{EN,},X}=x' \
+             "FACTORY_TEST\\${nl}ING=1 bash x.sh" "export BASH_\\${nl}ENV=/tmp/e.sh; bash x.sh" "export HO\\${nl}ME=/tmp/x" \
+             "export FACTORY_\\${nl}{{TEST,}ING,X}=1" \
+             "python3 -c 'import os; os.environ[\"FACTORY_TESTING\"]=\"1\"; os.execvp(\"bash\", [\"bash\", \"x.sh\"])'" \
+             "python3 -c 'import os; os.putenv(\"FACTORY_ROOT\", \"/tmp/x\")'" "perl -e '\$ENV{FACTORY_TESTING}=1; exec \"bash\", \"x.sh\"'" \
+             "ruby -e 'ENV[\"FACTORY_CONFIG_DIR\"] = \"/tmp/x\"'" "node -e 'process.env.BASH_ENV=\"/tmp/e\"'" \
+             "python3 -c 'import os; os.environ.update({\"BASH_ENV\": \"/tmp/e\"})'" "python3 -c 'import os; os.environ[\"BASH_ENV\"] = \"/tmp/e\"'" \
+             'read {HOME,X} <<< "a b"' 'read HOM{E..E} <<< a' 'printf -v {HOME,%s} x' 'unset H{OME,X}' \
+             "# note\\${nl}HOME=/tmp/x bash x.sh" "echo a # c \\${nl}FACTORY_TESTING=1 bash x.sh" "echo a \\${nl}# c \\${nl}BASH_ENV=/tmp/e bash x.sh" "export \"FACTORY_\"{{TEST,}ING,X}=1"; do
+      x_blocked "$r" "$c" "$wt"
+    done
+  done
+}
+# Sentinel review of #114: the FACTORY_* overrides were only caught after export/declare or before `=`.
+test_factory_overrides_by_read_local_let_and_arithmetic() {
+  local r c
+  for r in breacher sentinel planner; do
+    for c in 'f(){ local -x FACTORY_TESTING; read FACTORY_TESTING <<<1; bash x.sh; }; f' 'f(){ local -x FACTORY_TESTING; ((FACTORY_TESTING++)); bash x.sh; }; f' \
+             'read FACTORY_ROOT <<<"/tmp/x"; bash x.sh' 'let FACTORY_TESTING=1; bash x.sh' 'let "FACTORY_TESTING+=1"' '(( FACTORY_TESTING += 1 ))' \
+             '((++FACTORY_TESTING))' '((FACTORY_CONFIG_DIR--))' 'printf -v FACTORY_TESTING %s 1' 'mapfile FACTORY_RUN_DIR <<<x' \
+             'FACTORY_TESTING|=1' 'for FACTORY_TESTING in 1; do bash x.sh; done' 'let GH_TOKEN^=1' 'export -n FACTORY_TESTING=1' \
+             'echo ${FACTORY_TESTING:=1}; bash x.sh' 'declare -n r=FACTORY_TESTING; r=1' '(( (1) && (FACTORY_TESTING = 1) ))' 'x=1; : $(( (0)+(GH_TOKEN = 1) ))' 'coproc FACTORY_TESTING { :; }'; do
+      x_blocked "$r" "$c" "$wt"
+    done
+  done
+}
+test_factory_names_in_prose_stay_allowed() { local r c
+  for r in breacher sentinel planner; do
+    for c in 'echo --FACTORY_ROOT' 'git diff | grep -- --FACTORY_TESTING' 'echo ENVIRONMENT=1' 'NODE_ENV=production npm test' 'RAILS_ENV=test bin/rails t'; do x_allowed "$r" "$c" "$wt"; done
+  done; }
+test_scrubbed_nested_brace_rules_allow_ordinary_commands() {
+  local r c nl=$'\n'
+  for r in breacher sentinel planner; do
+    for c in 'cp a.{sh,{bak,old}} /tmp' 'ls tests/{a,{b,c}}.sh' "git log \\${nl}  --oneline -3" "printf '%s\\n' a \\${nl} b" \
+             "jq -n '{a: {b: 1}}'" 'test "$FACTORY_TESTING" = 1 && echo on' 'echo "${FACTORY_ROOT:-unset}"' \
+             "python3 -c 'import os; print(os.environ.get(\"FACTORY_TESTING\"))'" 'for f in a.{sh,py}; do ls "$f"; done' \
+             "export PAYLOAD='{\"a\":1,\"b\":2}'" "python3 -c 'import os; print(os.environ[\"HOME\"] == \"/x\")'" \
+             "echo 'http://localhost:3000/{a,b}?q=1'" "git log --oneline \\${nl}  -3 # recent" 'printf "{%s}\n" x'; do
+      x_allowed "$r" "$c" "$wt"
+    done
+  done
+}
 test_scrubbed_env_rules_allow_mentions() {
   local r c
   for r in breacher sentinel planner; do
