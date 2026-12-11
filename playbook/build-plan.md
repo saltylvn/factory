@@ -1,6 +1,6 @@
 # The Factory: Build Plan
 
-Status: v1 is built and waiting on three proofs (cutover, drill, one strict-mode PR), all blocked by Actions minutes until the monthly reset (2026-12-11). Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
+Status: **v1 shipped 2026-12-11 as built and locally verified.** The three proofs (drill, cutover, one strict-mode PR) are v2.0, to run after the Actions minutes reset (2026-12-01 of next month, 2027-01-01). Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
 
 The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is GitHub Issues in this repo (one label per state, one per project), moved there in phase 6.
 
@@ -12,7 +12,7 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 
 - The Factory turns a ticket into a reviewed, tested, merged pull request, with agents doing the work and tested scripts making every approve and merge decision.
 - The pipeline works today. What is left for v1 is the **trust layer**: every agent acts under its own identity, every claim is checked against that identity, and GitHub re-checks who did what. All of it is built and tested; none of it is switched on yet.
-- v1 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode.
+- v1 ships as **built and locally verified** (decided 2026-12-11, option D): every piece is built, reviewed and tested by `scripts/check.sh`. It is not yet *proven*. v2.0 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode; those need GitHub's servers, which are out of free minutes until the reset.
 - The work queue is GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
 
 ## 2. The value: what this brings a software engineer
@@ -302,6 +302,7 @@ Consider before approving: GitHub API rate limits (5,000 requests an hour per Ap
 
 ## Changelog
 
+- 2026-12-11 (v1 shipped): The Commander chose option D: v1 ships as built and locally verified; the three proofs move to v2.0 after the reset, with the repo staying private and the spending limit at $0. v2.0, in order: fix #213 (a red CI that never ran reads as no CI) and #210 (Breacher merge API route), both found by the drill and both risky-path changes that need a Sentinel review; run the drill (GH-144, #211); the Commander's cutover decision; one strict-mode PR. A gitleaks scan of all 145 commits found 8 hits, all fake test fixtures (`tok-...`, `SECRET-xyz-987`), so a short public window stays a possible later option.
 - 2026-12-11 (wrap-up): Risk 3 happened: Actions minutes ran out and the $0 limit stays, so v1 is built but not proven. Left for v1, in order, after the reset: (1) run the drill (GH-144; fixes #210 and #213 first, since a red CI that never ran must read as no CI), (2) the Commander's cutover decision, (3) one strict-mode PR. Until then, work is built on branches and checked with `bash scripts/check.sh`; the Commander allowed one docs merge on local-check evidence.
 - 2026-12-11: Phase 6 step 7 (removal): the Linear connector code is gone from the repo (the token script, the settings-doc audit, the Linear identity column in `ops/identities.tsv`, the Linear-only guard rules, the `linear:` skill key, the log-issue pointers now name GitHub issues GH-188, GH-189, GH-190), and `tests/no-linear.test.sh` keeps it out. The last commit with the Linear code is tagged `linear-adapter-last`; bringing Linear back is one adapter plus its contract test (`playbook/patterns/queue-interface.md`). Next: the drill (phase 4).
 - 2026-12-10 (close): War Room watched repos renamed in code (the-war-room#45, e98ef2a); there was no Vercel setting for them. The Linear settings doc keeps its pre-rename repo key on purpose: nothing reads it with the connector off, and the phase 6 settings file starts with the current names.
