@@ -41,7 +41,14 @@ mixed_hits() {
 
 # The one place that must keep the old names: the decision-record validator accepts the old evidence URL and system word, so the
 # hash chain of the records written while Linear was the tracker still verifies. Only those lines, only in that file.
-code_exempt() { [ "$1" = skills/dispatch/scripts/decision.sh ] && grep -qE 'linear[.]app/saltylvn|Old tracker' <<<"$2"; }
+code_exempt() {
+  case "$1" in
+    skills/dispatch/scripts/decision.sh) grep -qE 'linear[.]app/saltylvn|Old tracker' <<<"$2" ;;
+    # the test map names this very test (its file name has the word in it): those two rows, exactly
+    ops/test-map.tsv) grep -qE '^[0-9]+:tests/no-linear[.]test[.]sh	(tests/no-linear[.]test[.]sh|[*])$' <<<"$2" ;;
+    *) return 1 ;;
+  esac
+}
 # code_hits <repo>: file:line of every forbidden name in a tracked file under skills/ agents/ scripts/ ops/ .github/ .claude/
 code_hits() {
   local f
@@ -118,6 +125,14 @@ test_code_sweep_exempts_only_the_decision_validator_lines() {
   t [ "$(code_hits "$tmp/d2" | cut -d: -f1,2)" = "skills/dispatch/scripts/decision.sh:1" ]
   mkrepo d3; plant "$tmp/d3" skills/dispatch/scripts/other.sh 'or startswith("https://linear.app/saltylvn/"))'   # same line, another file
   t [ "$(code_hits "$tmp/d3" | cut -d: -f1,2)" = "skills/dispatch/scripts/other.sh:1" ]
+}
+test_code_sweep_exempts_only_the_two_map_rows_for_this_test() {
+  mkrepo m1; plant "$tmp/m1" ops/test-map.tsv "$(printf 'tests/no-linear.test.sh\ttests/no-linear.test.sh\ntests/no-linear.test.sh\t*')"
+  t [ -z "$(code_hits "$tmp/m1")" ]
+  mkrepo m2; plant "$tmp/m2" ops/test-map.tsv "$(printf 'tests/identities.test.sh\tscripts/linear-token.sh')"   # a row for a script that is gone
+  t [ "$(code_hits "$tmp/m2" | cut -d: -f1,2)" = "ops/test-map.tsv:1" ]
+  mkrepo m3; plant "$tmp/m3" ops/test-map.tsv "$(printf 'tests/no-linear.test.sh\tscripts/linear-token.sh')"   # same test, another path
+  t [ "$(code_hits "$tmp/m3" | cut -d: -f1,2)" = "ops/test-map.tsv:1" ]
 }
 test_code_sweep_ignores_files_that_are_not_tracked() {
   mkrepo untracked; printf 'linear-%s\n' token > "$tmp/untracked/scripts/new.sh"   # never `git add`ed

@@ -17,7 +17,7 @@ flag="$root/.kill-switch"
 legacy="$root/.stand-down"
 mirror_issue="GH-189"   # the Factory decision log issue: the War Room reads the newest "[Commander] Kill switch ..." comment there
 mirror_secs=5           # the whole post, a hard limit
-# Test knobs, honoured only under FACTORY_TESTING=1 (as the token scripts and migrate-linear-apply.sh do): a shorter limit,
+# Test knobs, honoured only under FACTORY_TESTING=1 (as the token scripts do): a shorter limit,
 # a stub writer (QUEUE_WRITER, below), and KILL_SWITCH_NO_TIMEOUT=1 to use the portable path even where timeout exists.
 if [[ "${FACTORY_TESTING:-}" == 1 && "${KILL_SWITCH_MIRROR_SECS:-}" =~ ^[1-9][0-9]*$ ]]; then mirror_secs="$KILL_SWITCH_MIRROR_SECS"; fi
 
