@@ -16,7 +16,8 @@ registry), an optional priority: label, the milestone title, and blockers betwee
 already done blocks nothing). The `key` is the idempotency key: queue-github-write.sh create puts it in a hidden marker
 in the issue body, so running the apply step twice never makes a second issue.
 
-Standard library only; the CSV is data, never code. Exit 0 = plan is clean, 1 = problems (listed), 2 = usage.
+Standard library only; the CSV is data, never code. Exit 0 = plan is clean, 1 = problems (listed) or a file that cannot
+be read (one line on stderr, nothing on stdout), 2 = usage.
 This is a one-time tool: the Linear removal PR deletes it.
 """
 import csv
@@ -38,7 +39,12 @@ PRIORITY = {"Urgent": "priority:urgent", "High": "priority:high", "Medium": "pri
 KEEP = {"agent-ok", "human", "bug", "feature", "improvement", "chore", "ui"}
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:/-]{0,49}$")
 ID_RE = re.compile(r"^[A-Z]+-[0-9]+$")
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")   # any control character (Unicode Cc), CR and tab included: the writer refuses them
 MAX_TITLE, MAX_BODY, MAX_MILESTONE = 256, 60000, 100
+
+
+class ReadError(Exception):
+    """A file that cannot be read; the message is the one line main prints. Never carries file contents."""
 
 
 def registry_projects(path):
@@ -54,10 +60,24 @@ def split_ids(cell):
     return [x.strip() for x in (cell or "").split(",") if x.strip()]
 
 
+def why(e):
+    if isinstance(e, UnicodeDecodeError):
+        return "not valid UTF-8"
+    if isinstance(e, csv.Error):
+        return f"not a valid CSV ({e})"
+    return e.strerror or type(e).__name__
+
+
 def build(csv_path, projects_path, skip=(), backlog=()):
-    projects = registry_projects(projects_path)
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
+    try:
+        projects = registry_projects(projects_path)
+    except (OSError, UnicodeDecodeError) as e:
+        raise ReadError(f"cannot read the project registry: {why(e)}") from None
+    try:
+        with open(csv_path, newline="", encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        raise ReadError(f"cannot read the export: {why(e)}") from None
     problems, skipped, items = [], {}, []
     for r in rows:
         status = r.get("Status", "")
@@ -73,6 +93,9 @@ def build(csv_path, projects_path, skip=(), backlog=()):
             continue
         items.append(r)
     items.sort(key=lambda r: int(r["ID"].rsplit("-", 1)[1]))
+    ids = [r["ID"] for r in items]
+    for dup in dict.fromkeys(i for i in ids if ids.count(i) > 1):   # two open rows with one id share a key and would fold into one issue; say it once per id
+        problems.append(f"duplicate ticket id {dup}")
     for sid in skip:
         if not any(r["ID"] == sid for r in items):
             problems.append(f"{sid}: --skip names no open ticket")
@@ -104,10 +127,10 @@ def build(csv_path, projects_path, skip=(), backlog=()):
             if not LABEL_RE.match(lab):
                 problems.append(f"{lid}: label {lab!r} is not allowed")
         milestone = (r.get("Project Milestone") or "").strip()
-        if len(milestone) > MAX_MILESTONE or "\n" in milestone:
-            problems.append(f"{lid}: milestone title is too long or has a line break")
+        if len(milestone) > MAX_MILESTONE or CONTROL_RE.search(milestone):
+            problems.append(f"{lid}: milestone title is too long or has a control character")
         blocked_all = split_ids(r.get("Blocked by"))
-        blocked_open = [b for b in blocked_all if b in open_ids]
+        blocked_open = [b for b in blocked_all if b in open_ids and b != lid]   # a ticket cannot block itself: the writer refuses the pair
         footer = ["", "---", f"Migrated from Linear {lid}" + (f" (created {r['Created']})" if r.get("Created") else "")]
         if deferred:
             footer.append(f"Deferred to backlog on migration (was {r['Status']} in Linear)")
@@ -161,7 +184,11 @@ def main(argv):
     if len(argv) != 4 or argv[1] not in ("table", "plan"):
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         return 2
-    plan, skipped, problems = build(argv[2], argv[3], set(skip), set(backlog))
+    try:
+        plan, skipped, problems = build(argv[2], argv[3], set(skip), set(backlog))
+    except ReadError as e:
+        print(e, file=sys.stderr)
+        return 1
     if argv[1] == "plan":
         if problems:
             for x in problems:

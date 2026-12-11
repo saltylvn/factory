@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/migrate-linear-csv.py (phase 6): the dry-run list and the JSON plan for moving open Linear tickets to
 # GitHub issues. The CSV here is made up (nothing from the real export). The tool reads files and prints; it makes no
-# network call, which the tests check by running it with no PATH to any other tool. Usage: bash tests/migrate-linear-csv.test.sh
+# network call, which the last test checks only by grepping the script for network, process and eval imports (it does
+# not run the tool without a network). Usage: bash tests/migrate-linear-csv.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 py="$here/scripts/migrate-linear-csv.py"
@@ -16,7 +17,7 @@ HEAD='ID,Team,Title,Description,Status,Estimate,Priority,Project ID,Project,Crea
 row() { python3 -I - "$@" <<'EOF'
 import csv, sys
 i, title, desc, status, prio, proj, labels, ms, rel, blk = sys.argv[1:11]
-w = csv.writer(sys.stdout, lineterminator="\n")
+w = csv.writer(sys.stdout, lineterminator="\n", quoting=csv.QUOTE_ALL)   # quote every field, so a CR or LF inside one survives the round trip
 w.writerow([i, "team", title, desc, status, "", prio, "", proj, "someone", "", labels, "2026-12-01T10:00:00.000Z", ms, rel, blk])
 EOF
 }
@@ -130,9 +131,44 @@ test_usage_errors_exit_2() {
   rc=0; python3 -I "$py" apply "$tmp/in.csv" "$tmp/projects.tsv" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]
   rc=0; python3 -I "$py" plan "$tmp/in.csv" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]; }
 
-test_a_missing_file_fails_without_a_plan() {
-  rc=0; python3 -I "$py" plan "$tmp/nope.csv" "$tmp/projects.tsv" >"$tmp/out" 2>/dev/null || rc=$?
-  t [ "$rc" -ne 0 ]; t [ ! -s "$tmp/out" ]; }
+test_a_milestone_with_a_control_character_is_a_problem_and_no_plan_is_printed() {   # the writer refuses CR (and any control character); better to stop here than partway through --apply
+  for ms in $'v1\nv2' $'v1\rv2' $'v1\tv2' $'v1\x01v2' $'v1\x7fv2' $'v1\xc2\x85v2'; do
+    { row SLTY-27 'T' 'b' Todo 'No priority' Factory '' "$ms" '' ''; } | mk; plan
+    t [ "$rc" -eq 1 ]; t [ ! -s "$tmp/out" ]; t grep -q 'SLTY-27: milestone title' "$tmp/err"
+  done
+  { row SLTY-27 'T' 'b' Todo 'No priority' Factory '' 'v1 ready' '' ''; } | mk; plan; t [ "$rc" -eq 0 ]; }
+
+test_a_file_that_cannot_be_read_ends_in_one_clear_line_and_no_plan() {
+  base   # a good export and registry, so each failure below is the file under test
+  printf 'ID,Title\nSECRET-ROW,\xff\xfe\n' > "$tmp/bad-utf8.csv"
+  python3 -I -c 'import sys; sys.stdout.write("ID,Title\nSECRET-ROW,\"" + "z" * 200000 + "\"\n")' > "$tmp/huge-field.csv"   # past the csv field limit
+  mkdir "$tmp/adir"
+  for sub in plan table; do
+    for f in "$tmp/nope.csv" "$tmp/adir" "$tmp/bad-utf8.csv" "$tmp/huge-field.csv"; do
+      rc=0; python3 -I "$py" "$sub" "$f" "$tmp/projects.tsv" >"$tmp/out" 2>"$tmp/err" || rc=$?
+      t [ "$rc" -eq 1 ]; t [ ! -s "$tmp/out" ]; t [ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ]
+      t grep -q '^cannot read the export: ' "$tmp/err"
+      t [ -z "$(grep -E 'Traceback|SECRET|zzzz' "$tmp/err" || true)" ]   # no traceback, no file contents
+    done
+  done
+  rc=0; python3 -I "$py" plan "$tmp/in.csv" "$tmp/nope.tsv" >"$tmp/out" 2>"$tmp/err" || rc=$?   # the registry too
+  t [ "$rc" -eq 1 ]; t [ ! -s "$tmp/out" ]; t [ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ]; t grep -q '^cannot read the project registry: ' "$tmp/err"; }
+
+test_a_duplicate_open_ticket_id_is_a_problem_but_a_closed_twin_is_not() {
+  { row SLTY-30 'One' 'b' Todo 'No priority' Factory '' '' '' ''
+    row SLTY-30 'Two' 'b' Backlog 'No priority' Factory '' '' '' ''
+    row SLTY-30 'Three' 'b' Todo 'No priority' Factory '' '' '' ''; } | mk; plan
+  t [ "$rc" -eq 1 ]; t [ ! -s "$tmp/out" ]; t [ "$(grep -c '^duplicate ticket id SLTY-30$' "$tmp/err")" = 1 ]   # once, however many copies
+  { row SLTY-31 'Open' 'b' Todo 'No priority' Factory '' '' '' ''
+    row SLTY-31 'Old' 'b' Done 'No priority' Factory '' '' '' ''; } | mk; plan
+  t [ "$rc" -eq 0 ]; t [ "$(j 'length')" = 1 ]; }
+
+test_a_ticket_that_lists_itself_as_a_blocker_gets_no_blocker_pair() {
+  { row SLTY-40 'Self and other' 'b' Todo 'No priority' Factory '' '' '' 'SLTY-40, SLTY-41'
+    row SLTY-41 'Only self' 'b' Todo 'No priority' Factory '' '' '' 'SLTY-41'; } | mk; plan
+  t [ "$rc" -eq 0 ]; t [ "$(j '.[0].blocked_by | join(",")')" = "SLTY-41" ]; t [ "$(j '.[1].blocked_by | length')" = 0 ]
+  t [ "$(j '.[0].body | contains("Blocked by in Linear: SLTY-40, SLTY-41")')" = true ]   # the footer still says what Linear had
+  run table; t grep -q 'Blocker links to create: 1' "$tmp/out"; }
 
 test_the_script_never_touches_the_network() {
   t [ "$(grep -cE 'import (urllib|http|socket|requests|subprocess|os)|__import__|eval\(|exec\(' "$py")" -eq 0 ]; }
