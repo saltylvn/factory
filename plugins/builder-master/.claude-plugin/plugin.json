@@ -1,0 +1,9 @@
+{
+  "name": "builder-master",
+  "displayName": "Builder Master",
+  "version": "0.1.0",
+  "description": "How I build: reads the BUILDER Master Page in Notion (every page under it) on demand, and reviews plans with Atlas's Build Coach when it is connected.",
+  "author": { "name": "Tyler Clark" },
+  "license": "UNLICENSED",
+  "keywords": ["notion", "principles", "build-coach", "planning"]
+}
