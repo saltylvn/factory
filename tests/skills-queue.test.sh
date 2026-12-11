@@ -91,5 +91,43 @@ test_agent_comms_describes_the_switch() {
   t grep -qF 'Round N/3' "$ac"; t no grep -qiE 'agent label' "$ac"
 }
 
+# /dispatch applies an agent's QUEUE lines only inside a per-agent allowlist, and a comment only under that agent's own
+# sign-off (Sentinel round 1 finding 2, PR #138): the rules live in the skill itself, not only in agent-comms.md.
+ds="$here/skills/dispatch/SKILL.md"
+after_agent() { grep -F '**After each Agent returns.**' "$ds"; }
+test_dispatch_limits_the_moves_an_agent_may_emit() {
+  local p; p="$(after_agent)"
+  t [ -n "$p" ]
+  t grep -qF 'Breacher: `in-review` or `needs-commander`' <<<"$p"
+  t grep -qF 'Sentinel and Recon: `needs-commander`' <<<"$p"
+  t grep -qF 'never `todo`, `backlog`, `done` or `canceled`' <<<"$p"
+  t grep -qF 'skip any other move and say so in the run summary' <<<"$p"
+}
+test_dispatch_refuses_comments_signed_for_someone_else() {
+  local p; p="$(after_agent)"
+  t grep -qF "starts with that agent's own tag" <<<"$p"
+  t grep -qF '`[Breacher]`, `[Sentinel]` or `[Recon]`' <<<"$p"
+  t grep -qF 'never one signed `[Commander]` or by another agent' <<<"$p"
+}
+# The dispatch skill's allowlist matches what each agent's own skill says it emits.
+test_the_allowlist_covers_what_each_agent_emits() {
+  local s st
+  for s in breach sentinel recon; do
+    for st in $(grep -o 'QUEUE move GH-<n> [a-z-]*' "$here/skills/$s/SKILL.md" | awk '{print $4}' | sort -u); do
+      case "$s:$st" in breach:in-review|breach:needs-commander|sentinel:needs-commander|recon:needs-commander) t true ;; *) t false ;; esac
+    done
+  done
+}
+# The skills index uses the new ticket ids.
+test_skills_readme_uses_gh_ids() {
+  t no grep -qE '^- `/[a-z-]+ (OPS|SLTY)-' "$here/skills/README.md"
+  t grep -qF '`/approve GH-N' "$here/skills/README.md"
+}
+# The two dispatch scripts that validate a ticket id name the new format in their messages.
+test_ticket_id_messages_say_gh() {
+  t no grep -qE 'OPS-(N|61)' "$here/skills/dispatch/scripts/decision.sh"
+  t no grep -qF '<OPS-N>' "$here/skills/dispatch/scripts/fix-ledger.sh"
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "skills-queue: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

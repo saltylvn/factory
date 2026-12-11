@@ -71,7 +71,7 @@ def shape:
     (.subject | if type != "object" then "subject must be an object"
       else keys_only("subject."; ["ticket","repo","pr","headSha","mergeSha"]; ["ticket","repo","pr","headSha","mergeSha"]),
         (.ticket | select(type != "string" or (test("\\A[A-Z][A-Z0-9]{1,9}-[0-9]+\\z") | not))
-          | "subject.ticket must be a ticket id like OPS-61"),
+          | "subject.ticket must be a ticket id like GH-61"),
         (.repo | select(type != "string" or (test("\\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\z") | not))
           | "subject.repo must be owner/name"),
         (.pr | select(. != null and (isint and . >= 1 | not)) | "subject.pr must be an integer >= 1 or null"),
