@@ -9,7 +9,7 @@ Everything I build lives here. GitHub: `saltylvn/the-factory` (private). Global 
 - `playbook/patterns/usage-efficiency.md` — model ladder, sessions, CLAUDE.md budget, where each kind of memory lives.
 - `toolbox/` — vetted open source: `registry.md` (pinned version, license, audit date, verdict), `audits/`, `mcp/`.
 - `skills/` — source for my Claude skills; `bash scripts/bootstrap.sh` links them into `~/.claude/skills/`.
-- `agents/` — Special Ops subagents (Overwatch, …); `ops/projects.tsv` — project registry (Linear project → repo, local path, checks); Overwatch and Breacher read it.
+- `agents/` — Special Ops subagents (Overwatch, …); `ops/projects.tsv` — project registry (project → repo, local path, checks); Overwatch and Breacher read it.
 - `_worktrees/` — Breacher's isolated worktrees (gitignored); remove after the PR merges.
 - `scripts/` — `bootstrap.sh` (machine setup, idempotent), `check.sh` (same checks as CI).
 

@@ -66,7 +66,7 @@ The key is derived from the fields and checked against them, so a record cannot 
 - approve: `subject.pr`, `headSha`, `mergeSha`, `holdReason` and `ref` are null; `scope.hash` is set. v1 has no "approval skipped" record (a hold key needs a PR); the gate keeps its own skip log.
 - merge: `pr` and `headSha` set, `ref` null. `merged`: `mergeSha` set, `holdReason` null. `held`: `mergeSha` null, `holdReason` set.
 - outcome: `mergeSha` set, `holdReason` null, `ref` is the `merge:` key of the merge it judges.
-- `evidence` URLs must be under the subject repo (GitHub) or the Linear workspace.
+- `evidence` URLs must be under the subject repo (GitHub), or an old-tracker ticket URL (`linear.app/saltylvn/...`, kept so the hash chain of records written before 2026-12-10 still verifies).
 
 ## Tamper detection
-Detect, not prevent. The hash chain breaks at the first record after any edit, deletion or reorder (`chain` prints that line). Linear comment checks, reconcile and the War Room cross-checks come in later tickets.
+Detect, not prevent. The hash chain breaks at the first record after any edit, deletion or reorder (`chain` prints that line). Queue comment checks, reconcile and the War Room cross-checks come in later tickets.

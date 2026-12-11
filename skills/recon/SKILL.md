@@ -6,7 +6,7 @@ disable-model-invocation: true
 disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(gh pr:*), Bash(gh api:*), Bash(gh repo:*), Bash(npm install:*), Bash(npm i:*), Bash(npx:*), Bash(pip install:*), Bash(brew install:*), Bash(curl:*), Bash(wget:*)
 metadata:
   team: special-ops
-  linear: none
+  queue: write
   agent-name: recon
 ---
 

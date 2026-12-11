@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for OPS-236 (token scripts run only code byte-identical to GitHub main) and OPS-241 (test-only overrides,
-# cache hygiene, more registry rejections) on scripts/app-token.sh, linear-token.sh, trust-check.sh and identity.sh.
+# cache hygiene, more registry rejections) on scripts/app-token.sh, trust-check.sh and identity.sh.
 # $remote stands in for GitHub main (stub gh answers from it); $main is a local git checkout. No network, no real secrets.
 set -euo pipefail
 unset BASH_ENV ENV FACTORY_TESTING FACTORY_ROOT FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_RUN_DIR; export -n PS4 2>/dev/null || true
@@ -17,7 +17,7 @@ TOKEN="tok-TRUST-0123456789"; export TOKEN STUBLOG="$tmp/stub"
 
 # ---- fixture
 remote="$tmp/remote"; mkdir -p "$remote/scripts" "$remote/ops" "$remote/skills/breach/scripts" "$remote/skills/sentinel/scripts" "$remote/skills/dispatch/scripts" "$tmp/bin"
-cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/linear-token.sh" "$here/scripts/trust-check.sh" "$remote/scripts/"
+cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/trust-check.sh" "$remote/scripts/"
 cp "$here/ops/identities.tsv" "$remote/ops/"
 caller() { mkdir -p "$(dirname "$1/$2")"; printf '#!/usr/bin/env bash\nt="$(bash "$(cd -P -- "$(dirname -- "$0")/../../.." && pwd -P)/scripts/app-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' > "$1/$2"; }
 caller "$remote" skills/breach/scripts/breach-pr.sh; caller "$remote" skills/dispatch/scripts/merge-gate.sh
@@ -42,7 +42,6 @@ home="$tmp/home"; cfg="$home/.config/factory"; mkdir -p "$cfg"
 printf 'FACTORY_APP_ID=11\nFACTORY_APP_INSTALLATION_ID=22\n' > "$cfg/app.env"; echo "fake key" > "$cfg/agent-app.pem"
 printf 'FACTORY_APP_ID=33\nFACTORY_APP_INSTALLATION_ID=44\n' > "$cfg/app-sentinel.env"; echo "fake key" > "$cfg/app-sentinel.pem"
 printf 'FACTORY_APP_ID=55\nFACTORY_APP_INSTALLATION_ID=66\n' > "$cfg/app-merger.env"; echo "fake key" > "$cfg/app-merger.pem"
-printf 'LINEAR_CLIENT_ID=cid\nLINEAR_CLIENT_SECRET=SECRET-xyz-987\n' > "$cfg/linear-sentinel.env"
 chmod 600 "$cfg"/*
 # real <VAR=val...> <command...>: FACTORY_TESTING=1, because (OPS-244) without it the token scripts reset PATH and
 # never find the stubs. realnf: no flag, as in production: fixed PATH, the real gh (an unauthenticated lookup that
@@ -97,19 +96,6 @@ rc real GH_STUB_MODE=badjson bash "$main/$pr" breacher saltylvn/x;  t refused10
 mkdir -p "$tmp/nogh"; cp "$tmp/bin/openssl" "$tmp/bin/curl" "$tmp/nogh/"
 rc env FACTORY_TESTING=1 HOME="$home" PATH="$tmp/nogh:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash "$main/$pr" breacher saltylvn/x;  t refused10
 
-# ---- OPS-236: linear-token.sh runs only byte-identical code
-lt="$main/scripts/linear-token.sh"
-rc real bash "$lt" sentinel;                        t [ "$mrc" -eq 0 ]; t grep -q "Bearer $TOKEN" "$tmp/out"
-rm -rf "$cfg/run"
-rc real bash "$wt/scripts/linear-token.sh" sentinel; t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]                  # in a worktree
-for f in scripts/linear-token.sh scripts/identity.sh scripts/trust-check.sh; do
-  echo "# edit" >> "$main/$f"; rc real bash "$lt" sentinel; t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]; git -C "$main" checkout -q -- "$f"
-done
-mv "$lt" "$tmp/lt.sh"; ln -s "$tmp/lt.sh" "$lt"; rc real bash "$lt" sentinel; t [ "$mrc" -eq 10 ]                   # symlink
-rm "$lt"; git -C "$main" checkout -q -- scripts/linear-token.sh
-rc real GH_STUB_MODE=fail bash "$lt" sentinel;      t [ "$mrc" -eq 10 ]
-rc real bash "$lt" sentinel;                        t [ "$mrc" -eq 0 ]
-
 # ---- OPS-241: overrides are test-only
 mkdir -p "$tmp/cfg2"
 rc realnf FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;                                t [ "$mrc" -eq 2 ]   # owner override ignored without the flag
@@ -118,54 +104,38 @@ rc real FACTORY_TESTING=1 FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;     
 # database, so $home cannot redirect it). So no-flag cases run only where trust refuses before gh and config (a caller under
 # _worktrees/: exit 10, offline); "override ignored" is proved from the source: the scrub precedes the first override read.
 rc realnf FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/$pr" breacher saltylvn/x;               t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]
-for f in app-token linear-token; do
+for f in app-token; do
   s="$here/scripts/$f.sh"
   scrub="$(grep -n -m1 'FACTORY_TESTING:-}" == 1 \]\] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR' "$s" | cut -d: -f1)"
   first="$(grep -n -m1 -E '^[^#]*\$\{FACTORY_(CONFIG_DIR|RUN_DIR|ROOT|GH_OWNER):-' "$s" | cut -d: -f1)"
   t [ -n "$scrub" ]; t [ -n "$first" ]; t [ "${scrub:-999999}" -lt "${first:-0}" ]
 done
 rc real FACTORY_TESTING=1 FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x; t [ "$mrc" -eq 8 ]   # honoured: empty dir
-rc realnf FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/scripts/linear-token.sh" sentinel;  t [ "$mrc" -eq 10 ]; t [ ! -e "$tmp/runx" ]
-rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$wt/scripts/linear-token.sh" sentinel;         t [ "$mrc" -eq 10 ]
+rc realnf FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/$pr" breacher saltylvn/x;  t [ "$mrc" -eq 10 ]; t [ ! -e "$tmp/runx" ]
+rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$wt/$pr" breacher saltylvn/x;                  t [ "$mrc" -eq 10 ]
 rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate;           t [ "$mrc" -eq 0 ]   # identity.sh too
 rc real FACTORY_TESTING=1 FACTORY_ROOT="$tmp/nowhere" bash "$main/scripts/identity.sh" validate; t [ "$mrc" -eq 3 ]   # honoured: no registry there
 # default owner path (restores the coverage lost in tests/breach.test.sh): saltylvn/x accepted, other/x refused
 rc real bash "$main/$pr" breacher saltylvn/x;       t minted
 rc real bash "$main/$pr" breacher other/x;          t [ "$mrc" -eq 2 ]; t [ ! -e "$STUBLOG.in" ]
 
-# ---- OPS-241: Linear cache hygiene (testing mode, own run dir)
-run="$tmp/run"; c="$run/linear-sentinel.token"
-ltt() { rc real FACTORY_TESTING=1 FACTORY_RUN_DIR="$run" "$@" bash "$lt" sentinel; }
-age() { local e=$(( $(date +%s) - $2 )); touch -t "$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)" "$1"; }
-ltt;                                                t [ "$mrc" -eq 0 ]
-ltt;                                                t [ ! -e "$STUBLOG.in" ]                                         # fresh: cached
-age "$c" 7200; ltt FACTORY_LINEAR_CACHE_MAX_SEC=999999999                                                            # clamped to 3600: 2h old is stale
-t [ "$mrc" -eq 0 ]; t grep -q 'oauth/revoke' "$STUBLOG.argv"; t grep -q "token=$TOKEN" "$STUBLOG.in"                 # revoked before replaced
-t bash -c '! grep -q "$TOKEN" "$1"' _ "$STUBLOG.argv"                                                                # revoke argv is token-free
-age "$c" 7200; ltt FACTORY_LINEAR_CACHE_MAX_SEC=00000000000000007200;  t grep -q 'oauth/revoke' "$STUBLOG.argv"       # long and zero-padded still clamped
-chmod 644 "$c"; ltt                                                                                                  # too-open mode: revoked, replaced at 600
-t [ "$mrc" -eq 0 ]; t grep -q 'oauth/revoke' "$STUBLOG.argv"; t [ "$(ls -l "$c" | cut -c1-10)" = "-rw-------" ]
-ltt FACTORY_LINEAR_CACHE_MAX_SEC=abc;               t [ "$mrc" -eq 8 ]
-rc real FACTORY_TESTING=1 FACTORY_RUN_DIR="$run" bash "$lt" sentinel --revoke
-t [ "$mrc" -eq 0 ]; t grep -q 'oauth/revoke' "$STUBLOG.argv"; t bash -c '! grep -q "$TOKEN" "$1"' _ "$STUBLOG.argv"  # revoke argv token-free
-
 # ---- OPS-241: identity.sh rejections
 export FACTORY_TESTING=1 FACTORY_ROOT="$tmp/reg"; mkdir -p "$FACTORY_ROOT/ops"; idf="$FACTORY_ROOT/ops/identities.tsv"; id="$here/scripts/identity.sh"
 code_of() { set +e; "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
-tl() { awk -F'\t' -v r="$1" '$1 == r && !/^#/ { for (i = 6; i <= 15; i++) printf "%s%s", (i > 6 ? "\t" : ""), $i }' "$here/ops/identities.tsv"; }   # the OPS-196 columns of a role
-rows() { local r; for r in commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch; do printf '%s\t-\t-\t-\t-\t%s\n' "$r" "$(tl "$r")"; done; }
+tl() { awk -F'\t' -v r="$1" '$1 == r && !/^#/ { for (i = 5; i <= 14; i++) printf "%s%s", (i > 5 ? "\t" : ""), $i }' "$here/ops/identities.tsv"; }   # the OPS-196 columns of a role
+rows() { local r; for r in commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch; do printf '%s\t-\t-\t-\t%s\n' "$r" "$(tl "$r")"; done; }
 bad3() { t [ "$(code_of bash "$id" validate)" -eq 3 ]; t [ "$(code_of bash "$id" role-of github 111)" -eq 3 ]; }
-{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t-\t%s\n' "$(tl recon)"; } > "$idf"; t [ "$(code_of bash "$id" validate)" -eq 0 ]   # control
-{ rows | grep -v '^recon'; printf 'recon\xc2\xa0\t-\t-\t-\t-\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NBSP in the role
-{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\xc2\xa0\t-\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NBSP inside a field
-{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t-\000junk\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NUL hides the rest of a row
+{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\t%s\n' "$(tl recon)"; } > "$idf"; t [ "$(code_of bash "$id" validate)" -eq 0 ]   # control
+{ rows | grep -v '^recon'; printf 'recon\xc2\xa0\t-\t-\t-\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NBSP in the role
+{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\xc2\xa0\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NBSP inside a field
+{ rows | grep -v '^recon'; printf 'recon\t-\t-\t-\000junk\t%s\n' "$(tl recon)"; } > "$idf"; bad3                            # NUL hides the rest of a row
 { printf '\xef\xbb\xbf# header\n'; rows; } > "$idf"; bad3                                                    # BOM before the header
 { printf '\xef\xbb\xbf'; rows; } > "$idf"; bad3                                                              # BOM before the first role
-{ rows | grep -v '^sentinel'; printf 'Sentinel\t-\t-\t-\t-\t%s\n' "$(tl sentinel)"; } > "$idf"; bad3                              # mixed-case role
-{ rows | grep -v '^sentinel'; printf 'SENTINEL\t-\t-\t-\t-\t%s\n' "$(tl sentinel)"; } > "$idf"; bad3
+{ rows | grep -v '^sentinel'; printf 'Sentinel\t-\t-\t-\t%s\n' "$(tl sentinel)"; } > "$idf"; bad3                              # mixed-case role
+{ rows | grep -v '^sentinel'; printf 'SENTINEL\t-\t-\t-\t%s\n' "$(tl sentinel)"; } > "$idf"; bad3
 # a login equal to another role's user id is rejected at validate (role-of github would be ambiguous)
-{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\t-\t111\t-\t-\t%s\nrecon\t111\t-\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"; bad3
-{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\tbot-a\t111\t-\t-\t%s\nrecon\tbot-b\t222\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"
+{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\t-\t111\t-\t%s\nrecon\t111\t-\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"; bad3
+{ rows | grep -v -e '^planner' -e '^recon'; printf 'planner\tbot-a\t111\t-\t%s\nrecon\tbot-b\t222\t-\t%s\n' "$(tl planner)" "$(tl recon)"; } > "$idf"
 t [ "$(code_of bash "$id" validate)" -eq 0 ]; t [ "$(bash "$id" role-of github 111)" = planner ]                # control: distinct ids stay fine
 t [ "$(snap)" = "$before" ]   # SLTY-256: nothing touched the real ~/.config/factory
 echo "identities-trust: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

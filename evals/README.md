@@ -4,7 +4,7 @@ Agent evals for the Factory (design doc: "Agent evals and run transparency in Wa
 Every eval run produces one **run record v1**: the contract between the Factory and War Room.
 
 - Check a record: `bash evals/lib/record.sh validate <file|->` (jq only; prints the first problem, exit 2).
-- Linear comment body for the Factory eval log: `bash evals/lib/record.sh comment <file>`
+- Comment body for the Factory eval log (a GitHub issue comment): `bash evals/lib/record.sh comment <file>`
   (first line `[Overwatch] Eval run <suite> <runId> passed=<p>/<n>`, then the record in one fenced `json` block; refuses an invalid record).
 - Deterministic counts: `bash scripts/test-counts.sh` runs `tests/*.test.sh` once and prints `{suites, passed, failed, bySuite}`; the record keeps `{suites, passed, failed}`.
 - Records live in `logs/evals/<runId>.json` (local, gitignored) and as one comment on the Factory eval log issue.

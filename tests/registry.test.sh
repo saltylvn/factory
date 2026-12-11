@@ -37,10 +37,10 @@ done
 t [ "$(reg get build escalate_model)" = "opus" ]
 t [ "$(reg get breacher role_id)" = "build" ]                      # legacy row key still works
 t [ "$(reg get sentinel model)" = "opus" ]
-# The legacy commands match the row key only: a role id is not a second name for linear-token.sh and friends.
+# The legacy commands match the row key only: a role id is not a second name for app-token.sh and friends.
 t [ "$(bash "$id" get breacher role_id)" = "build" ]
 for r in build review plan research merge report; do t [ "$(code_of bash "$id" get "$r" github_app_id)" -eq 1 ]; done
-t [ "$(code_of bash "$id" get build linear_app_user_id)" -eq 1 ]
+t [ "$(code_of bash "$id" get build github_login)" -eq 1 ]   # a role id is not a row key
 t [ "$(reg get build github_app_id)" = "6107122" ]                  # registry get accepts both (build = breacher)
 t [ "$(reg get breacher github_app_id)" = "6107122" ]
 t [ "$(code_of reg resolve Planner 2026-02-30T00:00:00Z)" -eq 2 ]  # not a real date
@@ -48,7 +48,8 @@ t [ "$(code_of reg resolve Planner 2026-13-01T00:00:00Z)" -eq 2 ]
 t [ "$(code_of reg resolve Planner 2026-12-09T24:00:00Z)" -eq 2 ]
 t [ "$(code_of reg resolve Planner 2028-02-29T00:00:00Z)" -eq 0 ]  # leap day is real
 t [ "$(reg get build github_app_id)" = "6107122" ]                  # the role id and the row key read the same row
-t [ "$(reg get review linear_app_user_id)" = "-" ]
+t [ "$(code_of reg get review linear_app_user_id)" -eq 2 ]      # the Linear column is gone: an unknown field
+t [ "$(reg get plan github_app_id)" = "-" ]                    # no GitHub App for the planner yet
 t [ "$(reg get commander kind)" = "human" ]
 t [ "$(reg get merge kind)" = "script" ]
 t [ "$(reg get research reports_to)" = "plan" ]
@@ -57,7 +58,7 @@ t [ "$(code_of reg get build nofield)" -eq 2 ]
 t [ "$(code_of reg get build)" -eq 2 ]
 t [ "$(code_of reg frobnicate)" -eq 2 ]
 # The cutover timestamp is one value, used by every Overwatch alias.
-cut="$(awk -F'\t' '!/^#/ { n = split($15, a, ","); for (i = 1; i <= n; i++) if (a[i] ~ /^Overwatch@/) { sub(/^Overwatch@/, "", a[i]); m = split(a[i], b, /\.\./); for (j = 1; j <= m; j++) if (b[j] != "-") print b[j] } }' "$real" | sort -u)"
+cut="$(awk -F'\t' '!/^#/ { n = split($14, a, ","); for (i = 1; i <= n; i++) if (a[i] ~ /^Overwatch@/) { sub(/^Overwatch@/, "", a[i]); m = split(a[i], b, /\.\./); for (j = 1; j <= m; j++) if (b[j] != "-") print b[j] } }' "$real" | sort -u)"
 t [ "$(printf '%s\n' "$cut" | wc -l | tr -d ' ')" -eq 1 ]
 t [ -n "$cut" ]
 # resolve: alias table with validity windows. Before the cutover Overwatch is report and dispatch.
@@ -87,43 +88,43 @@ awk '!/^#/ && !d && sub(/9999-12-31T00:00:00Z/, "2027-02-02T00:00:00Z") { d = 1 
 cp "$real" "$f"; t [ "$(code_of reg validate)" -eq 0 ]
 rm -f "$f"; bad                                                   # missing file
 : > "$f"; bad                                                     # empty file
-setf recon 6 build; bad                                           # duplicate role id
-setf recon 6 Bad_Id; bad                                          # malformed role id
-setf recon 6 ghost; bad                                           # role id outside the 11
-setf recon 6 ""; bad                                              # missing role id
-setf recon 6 "-"; bad
+setf recon 5 build; bad                                           # duplicate role id
+setf recon 5 Bad_Id; bad                                          # malformed role id
+setf recon 5 ghost; bad                                           # role id outside the 11
+setf recon 5 ""; bad                                              # missing role id
+setf recon 5 "-"; bad
 awk -F'\t' '$1 != "recon"' "$real" > "$f"; bad                    # a role row missing
-setf recon 8 robot; bad                                           # unknown kind
-setf recon 9 midnight; bad                                        # unknown stage
-setf recon 10 gpt; bad                                            # model outside opus|sonnet|haiku|-
-setf recon 10 Opus; bad                                           # case matters
-setf recon 11 gpt; bad                                            # escalate_model outside the set
-setf recon 13 ghost; bad                                          # reports_to is not a role id
-setf recon 13 research; bad                                       # reports to itself
-setf planner 13 research; bad                                     # reporting cycle (research reports to plan)
-setf recon 12 "a b"; bad                                          # whitespace in skills
-setf recon 12 "Bad_Skill"; bad                                    # malformed skill name
-setf recon 14 "Bad Profile"; bad
-setf recon 15 "Recon"; bad                                        # alias without @window
-setf recon 15 "Recon@2026-01-01..-"; bad                          # malformed time
-setf recon 15 "Recon@2027-01-01T00:00:00Z..2026-01-01T00:00:00Z"; bad   # window ends before it starts
-setf recon 15 "Recon@-..-,"; bad                                  # trailing comma
-setf recon 15 "Recon@2026-02-30T00:00:00Z..-"; bad               # not a real date
-setf recon 15 "Recon@-..2026-12-09T25:00:00Z"; bad
-setf recon 7 "Recon  Agent"; bad                                 # double space in display name
-setf recon 7 " Recon"; bad
+setf recon 7 robot; bad                                           # unknown kind
+setf recon 8 midnight; bad                                        # unknown stage
+setf recon 9 gpt; bad                                            # model outside opus|sonnet|haiku|-
+setf recon 9 Opus; bad                                           # case matters
+setf recon 10 gpt; bad                                            # escalate_model outside the set
+setf recon 12 ghost; bad                                          # reports_to is not a role id
+setf recon 12 research; bad                                       # reports to itself
+setf planner 12 research; bad                                     # reporting cycle (research reports to plan)
+setf recon 11 "a b"; bad                                          # whitespace in skills
+setf recon 11 "Bad_Skill"; bad                                    # malformed skill name
+setf recon 13 "Bad Profile"; bad
+setf recon 14 "Recon"; bad                                        # alias without @window
+setf recon 14 "Recon@2026-01-01..-"; bad                          # malformed time
+setf recon 14 "Recon@2027-01-01T00:00:00Z..2026-01-01T00:00:00Z"; bad   # window ends before it starts
+setf recon 14 "Recon@-..-,"; bad                                  # trailing comma
+setf recon 14 "Recon@2026-02-30T00:00:00Z..-"; bad               # not a real date
+setf recon 14 "Recon@-..2026-12-09T25:00:00Z"; bad
+setf recon 6 "Recon  Agent"; bad                                 # double space in display name
+setf recon 6 " Recon"; bad
 # secret-looking values, in any column
-setf recon 15 "ghp_abc@-..-"; bad
-setf recon 12 "key.pem"; bad
-setf recon 14 "sk-abc"; bad
-setf recon 7 "lin_api_abc"; bad
-setf recon 12 "secret"; bad
-setf recon 14 "BEGIN"; bad
-setf recon 12 "$(printf 'a%.0s' $(seq 1 40))"; bad               # long opaque string
-setf recon 15 "Recon@-..-,Key@-..-,github_pat_x@-..-"; bad
+setf recon 14 "ghp_abc@-..-"; bad
+setf recon 11 "key.pem"; bad
+setf recon 13 "sk-abc"; bad
+setf recon 6 "lin_api_abc"; bad
+setf recon 11 "secret"; bad
+setf recon 13 "BEGIN"; bad
+setf recon 11 "$(printf 'a%.0s' $(seq 1 40))"; bad               # long opaque string
+setf recon 14 "Recon@-..-,Key@-..-,github_pat_x@-..-"; bad
 # a row with the wrong number of columns
 awk -F'\t' -v OFS='\t' '$1 == "recon" && !/^#/ { print $0, "-"; next } { print }' "$real" > "$f"; bad
-awk -F'\t' -v OFS='\t' '$1 == "recon" && !/^#/ { NF = 14 } { print }' "$real" > "$f"; bad
+awk -F'\t' -v OFS='\t' '$1 == "recon" && !/^#/ { NF = 13 } { print }' "$real" > "$f"; bad
 # a NUL byte, CR
 { cat "$real"; printf 'x\0y\n'; } > "$f"; bad
 sed "s/\$/\r/" "$real" > "$f"; bad

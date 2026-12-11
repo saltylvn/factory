@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for ops/identities.tsv, scripts/identity.sh, scripts/app-token.sh and scripts/linear-token.sh (OPS-176).
+# Tests for ops/identities.tsv, scripts/identity.sh and scripts/app-token.sh (OPS-176). Phase 6 (the removal): the registry
+# holds GitHub ids only; the old tracker's id column and its token script are gone.
 # Fake keys, stub curl/openssl, throwaway factory root: no network, no real secrets.
 set -euo pipefail
 unset BASH_ENV ENV; export -n PS4 2>/dev/null || true
@@ -35,7 +36,7 @@ t [ "$(bash "$here/scripts/identity.sh" role-of github 367673249)" = "dispatch" 
 t [ "$(bash "$here/scripts/identity.sh" role-of github 'factory-dispatcher-agent[bot]')" = "dispatch" ]
 t [ "$(bash "$here/scripts/identity.sh" role-of github-app 6161954)" = "dispatch" ]
 t grep -qx 'ops/identities.tsv' "$here/ops/risky-paths.txt"
-for f in scripts/identity.sh scripts/app-token.sh scripts/linear-token.sh; do t grep -qx "$f" "$here/ops/risky-paths.txt"; done
+for f in scripts/identity.sh scripts/app-token.sh; do t grep -qx "$f" "$here/ops/risky-paths.txt"; done
 
 # ---- identity.sh against fixture registries
 root="$tmp/root"; mkdir -p "$root/ops"; export FACTORY_ROOT="$root"
@@ -43,20 +44,21 @@ idf="$root/ops/identities.tsv"; id="$here/scripts/identity.sh"
 rows() { # [role=value...] : good registry; "role=row" replaces a role's row, "drop=role" removes it
   local r line
   for r in commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch; do
-    line="$r${TAB}-${TAB}-${TAB}-${TAB}-"
+    line="$r${TAB}-${TAB}-${TAB}-"
     for o in "$@"; do [[ "$o" == "$r="* ]] && line="$r${TAB}${o#*=}"; [[ "$o" == "drop=$r" ]] && line=""; done
-    # the OPS-196 columns (6-15) come from the shipped registry, so a row differs only in the OPS-176 columns under test
-    [ -z "$line" ] || printf '%s\t%s\n' "$line" "$(awk -F'\t' -v r="$r" '$1 == r && !/^#/ { for (i = 6; i <= 15; i++) printf "%s%s", (i > 6 ? "\t" : ""), $i }' "$here/ops/identities.tsv")"
+    # the OPS-196 columns (5-14) come from the shipped registry, so a row differs only in the OPS-176 columns under test
+    [ -z "$line" ] || printf '%s\t%s\n' "$line" "$(awk -F'\t' -v r="$r" '$1 == r && !/^#/ { for (i = 5; i <= 14; i++) printf "%s%s", (i > 5 ? "\t" : ""), $i }' "$here/ops/identities.tsv")"
   done
 }
-{ echo "# header"; rows "sentinel=sentinel-bot${TAB}111${TAB}222${TAB}lin-abc" "commander=tyler${TAB}5${TAB}-${TAB}-"; } > "$idf"
+{ echo "# header"; rows "sentinel=sentinel-bot${TAB}111${TAB}222" "commander=tyler${TAB}5${TAB}-"; } > "$idf"
 t [ "$(code_of bash "$id" validate)" -eq 0 ]
 t [ "$(bash "$id" get sentinel github_login)" = "sentinel-bot" ]
 t [ "$(bash "$id" get sentinel github_app_id)" = "222" ]
 t [ "$(bash "$id" role-of github 111)" = "sentinel" ]
 t [ "$(bash "$id" role-of github sentinel-bot)" = "sentinel" ]
 t [ "$(bash "$id" role-of github-app 222)" = "sentinel" ]
-t [ "$(bash "$id" role-of linear lin-abc)" = "sentinel" ]
+t [ "$(code_of bash "$id" role-of linear lin-abc)" -eq 2 ]       # the old tracker is not an identity system any more
+t [ "$(code_of bash "$id" get sentinel linear_app_user_id)" -eq 2 ]   # and its column is gone (an unknown field)
 t [ "$(code_of bash "$id" role-of github 999)" -eq 1 ]          # unknown actor
 t [ "$(code_of bash "$id" role-of github -)" -eq 1 ]            # "-" is never an identity
 t [ "$(code_of bash "$id" get nobody github_login)" -eq 1 ]
@@ -71,13 +73,13 @@ bad() { # <label> <registry rows...> : validate, get and role-of all fail closed
 }
 bad rows "drop=recon"                                           # missing role
 bad rows "planner=a${TAB}b"                                     # too few columns
-bad rows "planner=-${TAB}-${TAB}-${TAB}-${TAB}-"                # too many columns
-bad rows "planner=bad login${TAB}-${TAB}-${TAB}-"               # malformed login
-bad rows "planner=-${TAB}12x${TAB}-${TAB}-"                     # malformed user id
-bad rows "planner=-${TAB}-${TAB}-${TAB}bad id!"                 # malformed linear id
-bad rows "planner=dup${TAB}7${TAB}-${TAB}-" "recon=dup2${TAB}7${TAB}-${TAB}-"   # same user id on two roles
-bad bash -c "$(declare -f rows); TAB=\$'\\t'; rows; printf 'recon\t-\t-\t-\t-\n'"  # duplicate role row
-bad bash -c "printf 'ghost\t-\t-\t-\t-\n'"                      # unknown role
+bad rows "planner=-${TAB}-${TAB}-${TAB}-"                       # too many columns (a leftover fourth id column)
+bad rows "planner=bad login${TAB}-${TAB}-"                      # malformed login
+bad rows "planner=-${TAB}12x${TAB}-"                            # malformed user id
+bad rows "planner=-${TAB}-${TAB}bad id!"                        # malformed app id
+bad rows "planner=dup${TAB}7${TAB}-" "recon=dup2${TAB}7${TAB}-" # same user id on two roles
+bad bash -c "$(declare -f rows); TAB=\$'\\t'; rows; printf 'recon\t-\t-\t-\n'"  # duplicate role row
+bad bash -c "printf 'ghost\t-\t-\t-\n'"                      # unknown role
 # Sentinel round 1: one parser for validate/get/role-of. A raw row replaces <drop...> roles; every command must exit 3.
 rawbad() { # <printf format of the bad row> <roles to drop...>
   local fmt="$1"; shift; local d=() r
@@ -90,7 +92,7 @@ rawbad() { # <printf format of the bad row> <roles to drop...>
   t [ "$(code_of bash "$id" role-of github 111)" -eq 3 ]
 }
 rawbad 'planner\t\t-\t-\t-\t-' planner                           # double tab (6 columns, empty second)
-rawbad 'sentinel\t\tbot\t111\t222\tlin' sentinel                 # the reviewer's exact example
+rawbad 'sentinel\t\tbot\t111\t222\t-' sentinel                 # the reviewer's exact example
 rawbad 'planner\t-\t\t-\t-' planner                              # empty middle field, 5 columns
 rawbad '\tplanner\t-\t-\t-\t-' planner                           # leading tab
 rawbad 'planner\t-\t-\t-\t-\t' planner                           # trailing tab
@@ -107,7 +109,7 @@ rm -f "$idf"; t [ "$(code_of bash "$id" validate)" -eq 3 ]      # missing file
 # ---- app-token.sh: stub openssl/curl, fake config, allowed callers only
 export FACTORY_ROOT="$tmp/fr"; fr="$FACTORY_ROOT"
 mkdir -p "$fr/scripts" "$fr/ops" "$fr/skills/breach/scripts" "$fr/skills/sentinel/scripts" "$fr/skills/dispatch/scripts" "$tmp/bin" "$tmp/cfg"
-cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$here/scripts/linear-token.sh" "$fr/scripts/"
+cp "$here/scripts/app-token.sh" "$here/scripts/identity.sh" "$fr/scripts/"
 cp "$here/scripts/trust-check.sh" "$fr/scripts/"   # OPS-236: the helper; the stub answers from $fr (FACTORY_ROOT)
 cp "$here/ops/identities.tsv" "$fr/ops/"
 TOKEN="tok-ROLE-0123456789"; export TOKEN
@@ -148,6 +150,8 @@ t grep -qF '{"repositories":["factory"],"permissions":{"contents":"write","pull_
 t grep -q '/app/installations/22/access_tokens$' "$fr/curl.log"
 t grep -q '^Authorization: Bearer [A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.c2ln$' "$fr/curl.log"
 t [ "$(head -1 "$fr/curl.argv")" = -q ]                                                    # OPS-244: curl ignores any .curlrc
+t [ -s "$tmp/jq.argv" ]; t bash -c '! grep -q "$TOKEN" "$1"' _ "$tmp/jq.argv"               # the minted token is never in any jq argv
+t bash -c '! grep -q "$TOKEN" "$1"' _ "$fr/curl.argv"                                        # nor curl's
 mint "$fr/skills/breach/scripts/breach-push.sh" breacher o/factory; t [ "$mrc" -eq 0 ]
 mint "$fr/skills/sentinel/scripts/review.sh" sentinel o/factory
 t [ "$mrc" -eq 0 ]; t grep -q '/app/installations/44/access_tokens$' "$fr/curl.log"
@@ -230,44 +234,4 @@ t [ "$mrc" -eq 0 ]; t [ "$(cat "$tmp/out")" = "$TOKEN" ]
 t grep -q '/app/installations/22/access_tokens$' "$fr/curl.log"
 t [ "$(wc -l < "$here/skills/breach/scripts/agent-token.sh")" -le 12 ]
 
-# ---- linear-token.sh
-lt="$fr/scripts/linear-token.sh"; rundir="$tmp/run"
-printf 'LINEAR_CLIENT_ID=cid\nLINEAR_CLIENT_SECRET=SECRET-xyz-987\n' > "$cfg/linear-sentinel.env"
-printf 'LINEAR_CLIENT_ID=cid2\nLINEAR_CLIENT_SECRET=a&b+c%%d=\n' > "$cfg/linear-recon.env"
-chmod 600 "$cfg"/linear-*.env; rm -f "$tmp/jq.argv"
-lin() { FACTORY_CONFIG_DIR="$cfg" FACTORY_RUN_DIR="$rundir" PATH="$tmp/bin:$PATH" bash "$lt" "$@"; }
-lmint() { rm -f "$fr/curl.log"; set +e; lin "$@" >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e; }
-lmint sentinel
-t [ "$mrc" -eq 0 ]
-t [ "$(head -1 "$fr/curl.argv")" = -q ]                                           # OPS-244: curl ignores any .curlrc
-t [ "$(jq -c . "$tmp/out")" = "{\"Authorization\":\"Bearer $TOKEN\"}" ]            # only the headers JSON
-t [ "$(jq -r 'keys | length' "$tmp/out")" -eq 1 ]
-t [ ! -s "$tmp/err" ]
-t grep -q 'api.linear.app/oauth/token' "$fr/curl.log"
-t grep -q 'grant_type=client_credentials' "$fr/curl.log"
-t bash -c '! grep -q "SECRET-xyz-987" "$1"' _ "$tmp/err"
-t [ -s "$tmp/jq.argv" ]; t bash -c '! grep -q "$TOKEN" "$1"' _ "$tmp/jq.argv"        # bearer token never in any jq argv
-t bash -c '! grep -q "$TOKEN" "$1"' _ "$fr/curl.argv"                                # nor curl's
-t bash -c '! grep -q "SECRET-xyz-987" "$1"' _ "$fr/curl.argv"
-t [ "$(ls -l "$rundir/linear-sentinel.token" | cut -c1-10)" = "-rw-------" ]       # cached mode 600
-lmint sentinel; t [ "$mrc" -eq 0 ]; t [ ! -e "$fr/curl.log" ]                       # second call uses the cache, no API
-touch -t 200001010000 "$rundir/linear-sentinel.token"                               # stale cache is not trusted
-lmint sentinel; t [ -e "$fr/curl.log" ]; t [ "$mrc" -eq 0 ]
-lmint sentinel --revoke
-t [ "$mrc" -eq 0 ]; t [ ! -e "$rundir/linear-sentinel.token" ]; t grep -q 'oauth/revoke' "$fr/curl.log"
-t [ ! -s "$tmp/out" ]; t bash -c '! grep -q "$TOKEN" "$1"' _ "$tmp/err"
-lmint sentinel --revoke; t [ "$mrc" -eq 0 ]; t [ ! -e "$fr/curl.log" ]              # nothing cached: no-op
-lmint nobody; t [ "$mrc" -eq 2 ]                                                     # not in the registry
-lmint planner; t [ "$mrc" -eq 8 ]; t grep -q 'config missing' "$tmp/err"             # no linear-planner.env
-STUB_API_FAIL=1 lmint sentinel; t [ "$mrc" -eq 8 ]; t [ ! -e "$rundir/linear-sentinel.token" ]
-t bash -c '! grep -q "SECRET-xyz-987" "$1" "$2"' _ "$tmp/out" "$tmp/err"
-lmint 'bad/role'; t [ "$mrc" -eq 2 ]
-lmint recon; t [ "$mrc" -eq 0 ]
-t grep -qF 'client_secret=a%26b%2Bc%25d%3D&' "$fr/curl.log"                           # form values are URL-encoded
-lmint recon --revoke; t [ "$mrc" -eq 0 ]
-mkdir -p "$rundir"; echo "decoy-$TOKEN" > "$tmp/decoy"; ln -s "$tmp/decoy" "$rundir/linear-recon.token"
-lmint recon --revoke
-t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t [ -f "$tmp/decoy" ]                  # symlinked cache: nothing sent, target kept
-rm -f "$rundir/linear-recon.token"
-chmod 644 "$cfg/linear-recon.env"; lmint recon; t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t grep -q 'permissions' "$tmp/err"
 echo "identities: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

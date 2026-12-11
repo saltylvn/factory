@@ -55,14 +55,10 @@ scripts/ci-check.sh
 scripts/with-check-slot.sh
 scripts/verify-actors.sh
 scripts/app-token.sh
-scripts/linear-token.sh
-# One-time Linear migration tools (phase 6): they write issues as the Dispatcher App; the Linear removal PR deletes them and these lines.
-scripts/migrate-linear-csv.py
-scripts/migrate-linear-apply.sh
 scripts/trust-check.sh
 ops/sprint.env
 ops/dispatch.env
-# The Factory settings (mode and per-repo settings; phase 6 moved them out of Linear into the repo).
+# The Factory settings (mode and per-repo settings): they live in the repo, so only a merged pull request changes them.
 ops/factory-settings.md
 # Static Factory config and the script that validates it (OPS-158).
 ops/factory.json

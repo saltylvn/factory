@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Trust check shared by app-token.sh and linear-token.sh (OPS-236): is each named file byte-identical to the copy merged
+# Trust check used by app-token.sh and the merge gate (OPS-236): is each named file byte-identical to the copy merged
 # on the Factory's remote default branch? Only reviewed code may mint a Sentinel or Merger token.
 # Usage: trust-check.sh <file>...      (absolute paths; each must sit under this script's own checkout)
 # Exit: 0 every file is trusted · 10 anything else (fails closed: gh missing, network down, 404, odd JSON)
@@ -12,7 +12,7 @@
 #   A copy of the scripts anywhere else works only if it is byte-identical to main's, which is harmless.
 # Also refused: a symlink, a path under _worktrees/, a path outside this checkout.
 # Limit: gh itself is found on the PATH this script inherits (as in settings-main.sh); jq and git come from fixed system
-#   dirs. app-token.sh and linear-token.sh (OPS-244) set a fixed PATH and scrub GH_*/proxy/SSL_* variables before calling
+#   dirs. app-token.sh (OPS-244) sets a fixed PATH and scrubs GH_*/proxy/SSL_* variables before calling
 #   this, unless FACTORY_TESTING=1; run directly, this script trusts the caller's PATH for gh.
 set -uo pipefail
 REMOTE_REPO=saltylvn/the-factory; REMOTE_REF=refs/heads/main; REMOTE_HOST=github.com

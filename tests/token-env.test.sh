@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for OPS-244: app-token.sh and linear-token.sh start from a fixed PATH and a scrubbed environment (no GH_*,
+# Tests for OPS-244: app-token.sh starts from a fixed PATH and a scrubbed environment (no GH_*,
 # proxy or CA-bundle variables that could redirect gh or curl) unless FACTORY_TESTING=1. The scripts are sourced
 # with bad arguments so they exit 2 right after the prelude; an EXIT trap dumps what the process then sees.
 set -euo pipefail
@@ -22,7 +22,7 @@ names=(); for kv in "${dirty[@]}"; do names+=("${kv%%=*}"); done
 seen() { local s="$1"; shift
   env -i HOME="$tmp" PATH="$tmp/shim:$fixed" "${dirty[@]}" FACTORY_KEEP=1 "$@" \
     bash -c 'trap "env > \"$0\"" EXIT; source "$1"' "$tmp/seen" "$here/scripts/$s" >/dev/null 2>&1 || true; }
-for s in app-token.sh linear-token.sh; do
+for s in app-token.sh; do
   seen "$s"
   t [ -s "$tmp/seen" ]
   t [ "$(sed -n 's/^PATH=//p' "$tmp/seen")" = "$fixed" ]                      # the shim dir is gone, the fixed PATH is set

@@ -72,7 +72,7 @@ reset() {
   printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "GH_HOST=${GH_HOST-unset} GH_TOKEN=${GH_TOKEN-unset} PATH=$PATH" >> "%s.env"\n[ "${TRUST_FAIL:-0}" = 1 ] && exit 10\nexit 0\n' "$tmp/trust.log" "$tmp/trust.log" > "$tmp/root/scripts/trust-check.sh"
   : > "$tmp/trust.log"; unset TRUST_FAIL
   printf '#!/usr/bin/env bash\n[ "${NO_TOKEN:-0}" = 1 ] && exit 8\n[ "$1" = merger ] && [ "$2" = "%s" ] || exit 2\necho tok-merger\n' "$R" > "$tmp/root/scripts/app-token.sh"
-  mkreg "commander=saltylvn,5,-,u-cmd" "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "merger=merge-bot[bot],$MID,142,-" "breacher=breach-bot[bot],$BID,152,lin-breach"
+  mkreg "commander=saltylvn,5,-" "sentinel=sentinel-bot[bot],$SID,222" "merger=merge-bot[bot],$MID,142" "breacher=breach-bot[bot],$BID,152"
   : > "$MERGE_TOKEN_LOG"; unset NO_TOKEN REST_FAIL
   rest_fix "$BID" "[$(rest_review "$SID" sentinel-bot[bot])]"
   cp "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/settings.sh"
@@ -132,9 +132,9 @@ ON=$'MERGE_GATE_REVIEWER=saltylvn\nMERGE_GATE_ENABLED=1\nIDENTITY_MODE=legacy'; 
 
 # SLTY-179/182: REST fixtures (user ids), and the registry with the three Apps' ids filled in.
 mkreg() { awk -F'\t' -v OFS='\t' -v spec="$(IFS=';'; echo "$*")" '
-    BEGIN { n = split(spec, s, ";"); for (i = 1; i <= n; i++) { split(s[i], kv, "="); split(kv[2], f, ","); m[kv[1]] = f[1] "\t" f[2] "\t" f[3] "\t" f[4] } }
+    BEGIN { n = split(spec, s, ";"); for (i = 1; i <= n; i++) { split(s[i], kv, "="); split(kv[2], f, ","); m[kv[1]] = f[1] "\t" f[2] "\t" f[3] } }
     /^#/ || $0 == "" { print; next }
-    $1 in m { split(m[$1], f, "\t"); $2 = f[1]; $3 = f[2]; $4 = f[3]; $5 = f[4] }
+    $1 in m { split(m[$1], f, "\t"); $2 = f[1]; $3 = f[2]; $4 = f[3] }
     { print }' "$here/ops/identities.tsv" > "$tmp/root/ops/identities.tsv"; }
 rest_review() { jq -cn --arg id "$1" --arg l "$2" --arg c "$HEAD" '{id: 1, user: {login: $l, id: ($id | tonumber)}, state: "COMMENTED", commit_id: $c,
   submitted_at: "2026-12-08T09:00:00Z", body: "[Sentinel] Round 1/3 · APPROVE\nHead: x"}'; }
@@ -502,8 +502,8 @@ test_strict_other_authors_reviews_are_not_claims() { reset; strict_on
 test_strict_pr_by_someone_else_holds() { reset; strict_on; rest_fix 5 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
 test_strict_pr_by_sentinel_holds() { reset; strict_on; rest_fix "$SID" "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
 # The shipped registry now holds the real App ids, so these tests blank the row they are about (SLTY-175).
-test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "sentinel=-,-,-,-" "breacher=breach-bot[bot],$BID,152,lin-breach"; gate; hold identity:review; }
-test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "breacher=-,-,-,-" "sentinel=sentinel-bot[bot],$SID,222,lin-sent"; gate; hold identity:author; }
+test_strict_registry_without_sentinel_login_holds() { reset; strict_on; mkreg "sentinel=-,-,-" "breacher=breach-bot[bot],$BID,152"; gate; hold identity:review; }
+test_strict_registry_without_breacher_id_holds() { reset; strict_on; mkreg "breacher=-,-,-" "sentinel=sentinel-bot[bot],$SID,222"; gate; hold identity:author; }
 # Fail closed (Sentinel on #106): strict mode needs the latest Sentinel verdict on the head, by the registry's
 # Sentinel user id, to be APPROVE; the registry and its readers must match main; id 0 is never an issued id.
 test_strict_empty_rest_review_list_holds() { reset; strict_on; rest_fix "$BID" '[]'; gate; hold identity:review; }
@@ -536,9 +536,9 @@ test_strict_trust_check_runs_with_a_fixed_path_and_no_gh_variables() { reset; st
   GH_HOST=evil.example GH_TOKEN=x gate; t [ -s "$tmp/trust.log.env" ]
   t grep -qx 'GH_HOST=unset GH_TOKEN=unset PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin' "$tmp/trust.log.env"; }
 test_strict_registry_not_on_main_hold_says_how_to_fix_it() { reset; strict_on; TRUST_FAIL=1 gate; hold identity:registry; t grep -q 'pull --ff-only' <<<"$out"; }
-test_strict_registry_sentinel_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],0,222,lin-sent" "breacher=breach-bot[bot],$BID,152,lin-breach"
+test_strict_registry_sentinel_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],0,222" "breacher=breach-bot[bot],$BID,152"
   gate; hold identity:review; }
-test_strict_registry_breacher_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222,lin-sent" "breacher=breach-bot[bot],0,152,lin-breach"
+test_strict_registry_breacher_id_zero_holds() { reset; strict_on; mkreg "sentinel=sentinel-bot[bot],$SID,222" "breacher=breach-bot[bot],0,152"
   rest_fix 0 "[$(rest_review "$SID" 'sentinel-bot[bot]')]"; gate; hold identity:author; }
 test_strict_registry_not_on_main_holds() { reset; strict_on; TRUST_FAIL=1 gate; hold identity:registry
   t grep -q "ops/identities.tsv .*scripts/identity.sh .*scripts/verify-actors.sh" "$tmp/trust.log"; }

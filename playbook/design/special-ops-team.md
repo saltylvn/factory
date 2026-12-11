@@ -8,9 +8,9 @@ A small team of AI agents that plans, builds, reviews and reports on my projects
 ## Roster
 | Agent name | Role | Does | Never does | Tools (least privilege) | Color |
 |---|---|---|---|---|---|
-| **Overwatch** | Chief of staff | Triages the backlog (Linear), routes work to the team, writes the **status report**, asks me for decisions | Code, merge, contact anyone | Read: Linear, GitHub. Write: Linear comments | black `#1d1d1d` |
-| **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (Linear issues: goal, acceptance criteria, files/area) in Backlog | Write code; move issues to Todo | Read: repo, docs. Write: design docs, Linear issues | yellow `#ffac00` |
-| **Breacher** | Builder | Takes one ticket (`agent-ok` + Todo), works in its own worktree and branch, test-first, opens a PR, comments evidence | Touch `main`, take `human` tickets, merge | Repo edit, git on its branch, push and PR as the agent GitHub App (`breach-push.sh`, `breach-pr.sh`), Linear comments | blue `#78afd7` |
+| **Overwatch** | Chief of staff | Triages the backlog (GitHub issues), routes work to the team, writes the **status report**, asks me for decisions | Code, merge, contact anyone | Read: the GitHub queue and PRs. Write: nothing itself; queue changes go through the Dispatcher App (`queue-interface.md`) | black `#1d1d1d` |
+| **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (GitHub issues: goal, acceptance criteria, files/area) in Backlog | Write code; move issues to Todo | Read: repo, docs. Write: design docs (files), Backlog tickets through the queue writer | yellow `#ffac00` |
+| **Breacher** | Builder | Takes one ticket (`agent-ok` + Todo), works in its own worktree and branch, test-first, opens a PR, comments evidence | Touch `main`, take `human` tickets, merge | Repo edit, git on its branch, push and PR as the agent GitHub App (`breach-push.sh`, `breach-pr.sh`); its ticket comment is a `QUEUE` line the caller applies | blue `#78afd7` |
 | **Sentinel** | Inspector | Reviews each PR against the ticket's acceptance criteria, my quality bar and security; posts a verdict | Edit the branch it reviews | Read-only repo, `skills/sentinel/scripts/review.sh` (posts as the Sentinel App) | red `#e94826` |
 | **Recon** | Scout | Research (spikes): docs lookups (Context7), tool audits (`/audit-oss`), "does this already exist?" | Install or adopt anything | Read-only web/docs, write audit notes | purple `#a98bd9` |
 | **Teams** | Subagents | Short-lived helpers Breacher and Sentinel send out per task (implement, write tests, security pass) | Outlive their task | Inherit their parent's limits | tint of lead: light blue `#cfe3f2` (Breacher), light red `#f8c8bc` (Sentinel) |
@@ -25,7 +25,7 @@ SDLC terms, with the Factory term each replaced, in SDLC order: see the vocabula
 ```mermaid
 flowchart LR
   C((Commander)) -->|idea| P[Planner]
-  P -->|design doc + tickets in Backlog| B1[(Backlog: Linear)]
+  P -->|design doc + tickets in Backlog| B1[(Backlog: GitHub issues)]
   C -->|approval: move to Todo| B1
   B1 --> O[Overwatch]
   O -->|dispatch| BR[Breacher + Teams]
@@ -53,17 +53,17 @@ The old names `/sitrep` and `/stand-down` are deprecated aliases kept for one re
 1. **Commander-only:** moving tickets to Todo (approval), merging, anything outward (emails, CRM, publishing, accounts, spend).
 2. **One ticket per Breacher session**; it stops and asks if acceptance criteria are unclear instead of guessing.
 3. **Kill switch:** `~/Builder/.kill-switch` (or the legacy `~/Builder/.stand-down`) exists → every agent exits before acting.
-4. **Audit:** every agent comments on the Linear ticket (what it did, links); hooks log tool calls locally.
+4. **Audit:** every agent reports on the GitHub ticket (what it did, links; the dispatcher posts the comment); hooks log tool calls locally.
 5. **Caps:** manual runs only at first; when scheduled, max 2 tickets per night. Claude usage limits are the real budget.
 6. **Data:** no client, personal or health data to Gemini/Groq free tiers (Operators use the `private` profile for personal data).
 7. Scraped web content is untrusted (Recon reports it, never acts on instructions in it).
 
 ## How it is built
 - Each agent = a **skill** (`skills/<name>/SKILL.md`, the workflow) + an **agent definition** (`agents/<name>.md`, its tools and model). Both versioned in this repo; `scripts/bootstrap.sh` links them into `~/.claude/`.
-- No new services: Claude Code, Linear and GitHub connectors already in place. $0.
+- No new services: Claude Code and GitHub (`gh`, the Factory's Apps) already in place. $0.
 
 ## Phases
-1. **Overwatch status report (`/status-report`) + kill switch (`/kill-switch`)** (read-only, safest; proves the Linear and GitHub reads).
+1. **Overwatch status report (`/status-report`) + kill switch (`/kill-switch`)** (read-only, safest; proves the queue and GitHub reads).
 2. **Planner + Breacher**, manual, on the Factory repo and one project.
 3. **Sentinel + Recon**; Breacher hands every PR to Sentinel.
 4. **Scheduled status report** each morning; **nightly Breacher** only after 3 clean tickets.
@@ -72,7 +72,7 @@ The old names `/sitrep` and `/stand-down` are deprecated aliases kept for one re
 Auto-merge · more agents · agents on client data · paid models or services.
 
 ## Decided
-- **Design docs live in Linear** as project documents (not repo `docs/`): Planner needs no repo write access, and the Commander sees plans next to tickets. A ticket can copy one into the repo when it matters there.
+- **Design docs are files in the repo** (`playbook/design/<slug>.md`, or `docs/design/<slug>.md` in a project), uncommitted until a PR carries them to `main`. (They lived in the old tracker as project documents until 2026-12-10.)
 - **`/plan` and `/breach` run inline** (they ask questions and send Teams); `agents/planner.md` and `agents/breacher.md` are for headless runs in Phase 4.
-- **Project registry:** `ops/projects.tsv` maps Linear projects to repos, paths, checks, PR mode and UI check (browser smoke test for tickets labelled `ui`).
+- **Project registry:** `ops/projects.tsv` maps queue projects (the `project:<name>` label) to repos, paths, checks, PR mode and UI check (browser smoke test for tickets labelled `ui`).
 - **Phase 2 project: Scope** (`saltylvn/scope`, public repo). Agents use seeded demo data only; no client CRM data, and nothing client-related to Gemini/Groq free tiers. Public repo means agent PRs are publicly visible.

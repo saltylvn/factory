@@ -28,10 +28,10 @@ How it is held, one habit per stage and the reason for each:
 | 6 | **Builder cold start.** Each builder searches the repo for its scripts and re-reads the design doc. | Median 13 tool calls and 83 seconds before the first edit (30 runs); 32 calls per run. | Preloaded procedure, generated code map, compiled mission brief, one-call start. | SLTY-269 |
 | 7 | **One hot file serializes work.** | 13 open tickets titled `Guard:` target `scripts/agent-guard.sh`, one file, so they queue instead of running in parallel. | Split the guard into modules; dispatch never runs two builders on overlapping files. | SLTY-261, 266 |
 | 8 | **Serial test suite.** | CI takes 326 to 358 seconds; step 6 runs 52 test files one after another (55 on main on Dec 9 evening). | Run them in parallel with a bounded job count. | SLTY-270 |
-| 9 | **The orchestrator session's own overhead.** | Before any work, tool definitions and server instructions took about 68k tokens (17% of the window) in this session, and it has already compacted once. | Scope connectors per project (only Linear, GitHub, Notion for Factory sessions); keep state in a file, not in the conversation. | SLTY-200 (STATUS.md) |
+| 9 | **The orchestrator session's own overhead.** | Before any work, tool definitions and server instructions took about 68k tokens (17% of the window) in this session, and it has already compacted once. | Scope connectors per project (only GitHub and Notion for Factory sessions); keep state in a file, not in the conversation. | SLTY-200 (STATUS.md) |
 | 10 | **Interrupted builds restart from zero.** | The OPS-254 and OPS-256 builders were interrupted on Dec 9 and resumed by re-briefing them by hand. | Builder lease and automatic resume. | SLTY-271 |
 | 11 | **Stale worktrees.** | 47 finished worktrees removed by hand on Dec 9; 27 entries remain in `git worktree list` (including the main checkout). | `worktree-gc.sh`. | SLTY-272 |
-| 12 | **The v1 exit criteria gate on everything in the milestone.** | The "Factory v1 ready" milestone says every ticket in it must be Done. It holds 7 speed and docs tickets added after the cut line, plus SLTY-247, a log issue its own config says to never close. Linear shows 51.7% (counts 20 already-finished tickets); of the 14 cut-line tickets (13 plus the drill) only 2 are Done. | Keep the milestone to the cut line plus the drill, and put the speed work in its own milestone that runs in parallel; take the never-closed log issue out. Commander's call. | none yet |
+| 12 | **The v1 exit criteria gate on everything in the milestone.** | The "Factory v1 ready" milestone says every ticket in it must be Done. It holds 7 speed and docs tickets added after the cut line, plus SLTY-247, a log issue its own config says to never close. the old tracker showed 51.7% (counts 20 already-finished tickets); of the 14 cut-line tickets (13 plus the drill) only 2 are Done. | Keep the milestone to the cut line plus the drill, and put the speed work in its own milestone that runs in parallel; take the never-closed log issue out. Commander's call. | none yet |
 
 ## Build setup change, 2026-12-09: build directly in Claude Code
 
@@ -59,12 +59,12 @@ First read-only audit, 2026-12-09:
 
 - **Dispatch schedule.** The README says dispatch runs every 20 minutes, but the app's scheduled-task list on the Mac shows only four finished one-time tasks. It may be a cloud routine (not visible from here). If it does not exist, builds only move when a session drives them.
 - **Mac sleep.** A sleeping Mac stops every builder. Not measured; keep it awake and plugged in during runs.
-- **Linear free-tier issue cap.** Tickets are being filed fast; check the plan's limit before it surprises the queue.
+- **GitHub API rate limits.** Tickets are filed fast and each dispatch run reads the queue; the old tracker's free issue cap is why the queue moved to GitHub, so the limit to watch now is the API's, not an issue count.
 - **Actions minutes remaining.** Read it in GitHub billing; the number above is an estimate from run history.
 
 ## What only the Commander can unblock
 
-- The human tickets on the critical path: SLTY-175 (Linear app sign-ins), SLTY-73 (label rename), SLTY-71 (scheduled tasks to the new command names), and the human steps of the OPS-77 drill.
+- The human tickets on the critical path: SLTY-175 (the old tracker's app sign-ins, no longer needed), SLTY-73 (label rename), SLTY-71 (scheduled tasks to the new command names), and the human steps of the OPS-77 drill.
 - Open GitHub billing and read the Actions minutes left; confirm the dispatch schedule exists.
 - Trim connectors for Factory sessions in Claude settings.
 
@@ -79,10 +79,10 @@ Commander order 2026-12-09: show build metrics inside the Factory, never slow a 
 | Per dispatch run: duration, tokens, fix rounds, per agent | `dispatch.log` written by `budget.sh log`, summarized by `metrics.sh summary`, mirrored to the dispatch log issue; War Room reads it | live |
 | Per session: tool calls by tool, milliseconds | one line at session stop (SLTY-212) to the activity log (SLTY-262) | planned |
 | Per build cold start: calls and seconds before the first edit | `agent-metrics.sh` over saved transcripts (SLTY-269) | planned |
-| Per ticket: time in each stage, first-pass approval rate, review rounds | Linear state history and the signed `[Sentinel] Round n/3` comments (SLTY-268) | design waits for Commander approval |
+| Per ticket: time in each stage, first-pass approval rate, review rounds | the issue timeline (state labels) and the signed `[Sentinel] Round n/3` comments (SLTY-268) | design waits for Commander approval |
 | CI: minutes and run time against the free quota | `gh run list` (new ticket) | planned |
 
-**Where it shows:** a "Build metrics" panel in War Room (live, Vercel) and a dated snapshot in `STATUS.md` (SLTY-200) for the README and Notion. War Room has no access to local files, so everything it shows travels through a Linear log issue, the same pattern as the dispatch log.
+**Where it shows:** a "Build metrics" panel in War Room (live, Vercel) and a dated snapshot in `STATUS.md` (SLTY-200) for the README and Notion. War Room has no access to local files, so everything it shows travels through a GitHub log issue (GH-188 for dispatch), the same pattern as the dispatch log.
 
 **Cost to build speed:** none on the build path. The only runtime cost is one comment per dispatch run, which already happens; a failed mirror never blocks a build.
 
