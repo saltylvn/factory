@@ -199,6 +199,10 @@ case "$op" in
   comment)
     n="${2#GH-}"; key="$3"
     mk="$(marker "$key")"
+    issue="$(get_obj "repos/$REPO/issues/$n")" || exit 8       # read first: a pull request shares the number space and takes no comment
+    issue_ok "$issue" "$n" || die "unexpected issue data for GH-$n"
+    ispr="$(jq -r 'has("pull_request")' <<<"$issue")" || exit 8
+    [ "$ispr" = false ] || bad "GH-$n is a pull request, not a ticket"
     existing="$(get_list "repos/$REPO/issues/$n/comments?per_page=100")" || exit 8
     found="$(jq -r --arg m "$mk" 'any(.[]; ((.body // "") | type == "string") and ((.body // "") | contains($m)))' <<<"$existing")" || die "unexpected comment data"
     if [ "$found" = true ]; then echo exists; exit 0; fi
@@ -251,12 +255,18 @@ case "$op" in
     ;;
   block)
     a="${2#GH-}"; b="${3#GH-}"
+    ai="$(get_obj "repos/$REPO/issues/$a")" || exit 8
+    issue_ok "$ai" "$a" || die "unexpected issue data for GH-$a"
+    ispr="$(jq -r 'has("pull_request")' <<<"$ai")" || exit 8
+    [ "$ispr" = false ] || bad "GH-$a is a pull request, not a ticket"
     bi="$(get_obj "repos/$REPO/issues/$b")" || exit 8
     issue_ok "$bi" "$b" || die "unexpected issue data for GH-$b"
     ispr="$(jq -r 'has("pull_request")' <<<"$bi")" || exit 8
     [ "$ispr" = false ] || bad "GH-$b is a pull request, not a ticket"
+    # The list can hold issues of OTHER repositories whose numbers equal $b: compare the global numeric id, not the number.
+    bid="$(jq -er '.id | select(type == "number" and . >= 1 and . == floor)' <<<"$bi" 2>/dev/null)" || die "unexpected issue data for GH-$b"
     deps="$(get_list "repos/$REPO/issues/$a/dependencies/blocked_by?per_page=100")" || exit 8
-    found="$(jq -r --argjson b "$b" 'if all(.[]; type == "object") then any(.[]; .number == $b) else error("bad") end' <<<"$deps" 2>/dev/null)" \
+    found="$(jq -r --argjson bid "$bid" 'if all(.[]; type == "object") then any(.[]; .id == $bid) else error("bad") end' <<<"$deps" 2>/dev/null)" \
       || die "unexpected dependency data"
     if [ "$found" = true ]; then echo exists; exit 0; fi
     body="$(jq -c '{issue_id: .id}' <<<"$bi")" || exit 8

@@ -122,6 +122,7 @@ outempty() { [ ! -s "$tmp/out" ]; }
 iss() { local n="$1" st="$2" rs="$3" bd="$4"; shift 4
   jq -c --argjson n "$n" --arg st "$st" --arg rs "$rs" --arg bd "$bd" --args '. + [{number: $n, id: ($n + 5000), title: "t", body: $bd, state: $st,
     state_reason: (if $rs == "-" then null else $rs end), labels: ($ARGS.positional | map({name: .})), milestone: null}]' "$@" < "$S/issues.json" > "$S/.t" && mv "$S/.t" "$S/issues.json"; }
+pr() { jq -c --argjson n "$1" '. + [{number: $n, id: ($n + 5000), title: "pr", body: "", state: "open", state_reason: null, labels: [], pull_request: {}}]' "$S/issues.json" > "$S/.t" && mv "$S/.t" "$S/issues.json"; }   # pr <n>: seed a pull request
 issue() { jq -c ".[] | select(.number == $1)" "$S/issues.json"; }
 labels_of() { jq -c "[.[] | select(.number == $1) | .labels[].name]" "$S/issues.json"; }
 field() { jq -r ".[] | select(.number == $1) | .$2" "$S/issues.json"; }
@@ -183,7 +184,7 @@ echo 'PUT *' > "$S/fail-on"; w move GH-9 done; t [ "$rc" -eq 8 ]; t outempty; t 
 rm -f "$S/fail-on"; w move GH-9 done; t [ "$rc" -eq 0 ]; t out ok; t [ "$(labels_of 9)" = '["project:frame"]' ]
 
 # ===================================================================== comment
-fresh; BODY=$'Verdict "x" `y` $HOME\n  indented \\ back\nlast line'
+fresh; iss 5 open - x state:todo project:frame; BODY=$'Verdict "x" `y` $HOME\n  indented \\ back\nlast line'
 IN="$BODY"; wraw comment GH-5 round-1:a
 t [ "$rc" -eq 0 ]; t out posted; t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/5/comments"
 t [ "$(jq -r '.[0].body' "$S/comments-5.json"; echo x)" = "$(printf '%s\n\n<!-- factory-key: round-1:a -->\nx' "$BODY")" ]
@@ -192,14 +193,21 @@ IN="$BODY"; wraw comment GH-5 round-1:b; t out posted                           
 IN="$BODY"; wraw comment GH-5 round-1; t out posted                                                            # a key that prefixes another is not that key
 t [ "$(jq length "$S/comments-5.json")" -eq 3 ]
 # the marker on a later page is found; trailing blank lines are dropped
-fresh; touch "$S/pages"; echo '[{"body":"a"},{"body":null},{"body":"b\n\n<!-- factory-key: k9 -->"}]' > "$S/comments-5.json"
+fresh; iss 5 open - x state:todo project:frame; touch "$S/pages"; echo '[{"body":"a"},{"body":null},{"body":"b\n\n<!-- factory-key: k9 -->"}]' > "$S/comments-5.json"
 IN="x"; w comment GH-5 k9; t out exists; t nowrites
 IN=$'hello\n\n\n'; wraw comment GH-5 k10; t out posted; t [ "$(jq -r '.[3].body' "$S/comments-5.json")" = $'hello\n\n<!-- factory-key: k10 -->' ]
 # bad input: nothing minted, nothing written
-fresh
+fresh; iss 5 open - x state:todo project:frame
 for bad in "" "   " $'\n\n'; do IN="$bad"; wraw comment GH-5 k1; t [ "$rc" -eq 2 ]; t nomint; t nocalls; done
 IN="$(head -c 60001 /dev/zero | tr '\0' a)"; wraw comment GH-5 k1; t [ "$rc" -eq 2 ]; t nomint; t nocalls
 IN="$(head -c 60000 /dev/zero | tr '\0' a)"; wraw comment GH-5 k1; t [ "$rc" -eq 0 ]; t out posted
+# a pull request is not a ticket: exit 2, the issue is read and nothing else (no comment list, no POST), nothing printed;
+# a missing issue fails closed (exit 8); a closed ticket takes a comment
+pr 8; rm -f "$S/writes.log" "$S/calls.log"; IN="$BODY"; wraw comment GH-8 pr-1
+t [ "$rc" -eq 2 ]; t nowrites; t outempty; t grep -q 'GH-8 is a pull request' "$tmp/err"
+t [ "$(cat "$S/calls.log")" = "GET repos/saltylvn/the-factory/issues/8" ]; t [ ! -e "$S/comments-8.json" ]
+IN="$BODY"; wraw comment GH-99 k1; t [ "$rc" -eq 8 ]; t nowrites; t outempty
+iss 12 closed completed x project:frame; IN="$BODY"; wraw comment GH-12 closed-1; t [ "$rc" -eq 0 ]; t out posted
 
 # ===================================================================== create
 fresh_q; IN="$GOOD"; w create plan-1:t1
@@ -286,6 +294,21 @@ w block GH-3 GH-3; t [ "$rc" -eq 2 ]; t outempty
 w block GH-3 GH-99; t [ "$rc" -eq 8 ]; t outempty
 jq -c '. + [{number: 8, id: 5008, title: "pr", body: "", state: "open", state_reason: null, labels: [], pull_request: {}}]' "$S/issues.json" > "$S/.t" && mv "$S/.t" "$S/issues.json"
 rm -f "$S/writes.log"; w block GH-3 GH-8; t [ "$rc" -eq 2 ]; t nowrites
+# GH-<a> must be a ticket too: a pull request there is refused (exit 2, no POST, nothing printed); a missing one fails closed
+rm -f "$S/writes.log" "$S/calls.log"; w block GH-8 GH-3; t [ "$rc" -eq 2 ]; t nowrites; t outempty; t grep -q 'GH-8 is a pull request' "$tmp/err"
+w block GH-99 GH-3; t [ "$rc" -eq 8 ]; t nowrites; t outempty
+# an issue cannot block itself: a usage error (exit 2) before the kill switch, the token and any gh call
+fresh; iss 5 open - x state:todo project:frame; w block GH-5 GH-5
+t [ "$rc" -eq 2 ]; t nomint; t nocalls; t outempty; t grep -q 'cannot block itself' "$tmp/err"
+# the link is looked up by the global id, not the number: another repository's issue can carry the same number
+fresh; iss 3 open - x state:todo project:frame; iss 4 open - x state:todo project:frame
+echo '[{"number":4,"id":9999,"state":"open","repository_url":"https://api.github.com/repos/saltylvn/other"}]' > "$S/deps-3.json"
+w block GH-3 GH-4
+t [ "$rc" -eq 0 ]; t out linked; t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/3/dependencies/blocked_by"; t [ "$(tail -1 "$S/bodies.log")" = '{"issue_id":5004}' ]
+rm -f "$S/writes.log"; w block GH-3 GH-4; t [ "$rc" -eq 0 ]; t out exists; t nowrites                              # now the list holds the right id
+fresh; iss 3 open - x state:todo project:frame; iss 4 open - x state:todo project:frame
+echo '[{"number":4,"id":9999},{"number":77,"id":5004}]' > "$S/deps-3.json"; w block GH-3 GH-4; t [ "$rc" -eq 0 ]; t out exists; t nowrites   # the id decides, whatever number the list shows
+echo '[{"number":4,"id":9999},"x"]' > "$S/deps-3.json"; w block GH-3 GH-4; t [ "$rc" -eq 8 ]; t nowrites; t outempty; t grep -q 'unexpected dependency data' "$tmp/err"   # a non-object fails closed
 
 # ===================================================================== usage
 fresh
