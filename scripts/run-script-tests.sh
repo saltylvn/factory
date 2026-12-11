@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs every <dir>/*.test.sh concurrently and prints the results in file order (SLTY-270, Speed 7).
-# Usage: run-script-tests.sh [tests-dir]            (default: tests)
+# Usage: run-script-tests.sh [tests-dir [test-file...]]   (default dir: tests; default files: every <dir>/*.test.sh)
+#        With files, only those run (GH-178, check.sh --changed), in the order given, each once. A name that is not an
+#        existing <dir>/*.test.sh fails closed with exit 2 before anything runs.
 # Jobs:  CHECK_JOBS (positive integer). Default: the CPU count when CI is set, half the CPU count (minimum 2) locally,
 #        so a shared Mac keeps headroom. CI runners are dedicated.
 # Output: one line per test (its last line, as the serial loop printed); a failed test also prints "  failed: <file>"
@@ -16,8 +18,17 @@ if [[ -n "${CI:-}" ]]; then default_jobs=$cpus; else default_jobs=$((cpus / 2));
 jobs="${CHECK_JOBS:-$default_jobs}"
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "run-script-tests: CHECK_JOBS must be a positive integer, got '$jobs'" >&2; exit 2; }
 
-shopt -s nullglob; tests=("$dir"/*.test.sh); shopt -u nullglob
-(( ${#tests[@]} > 0 )) || { echo "  no tests in $dir"; exit 0; }
+if (( $# > 1 )); then
+  shift; tests=()
+  for f in "$@"; do
+    [[ "$f" == "$dir"/*.test.sh && "$f" != *..* && -f "$f" ]] || { echo "run-script-tests: not a test file in $dir: '$f'" >&2; exit 2; }
+    dup=0; for have in ${tests[@]+"${tests[@]}"}; do [[ "$have" == "$f" ]] && dup=1; done
+    (( dup )) || tests+=("$f")
+  done
+else
+  shopt -s nullglob; tests=("$dir"/*.test.sh); shopt -u nullglob
+  (( ${#tests[@]} > 0 )) || { echo "  no tests in $dir"; exit 0; }
+fi
 
 out="$(mktemp -d "${TMPDIR:-/tmp}/check-tests.XXXXXX")"
 trap 'rm -rf "$out"' EXIT

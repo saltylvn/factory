@@ -1,0 +1,386 @@
+# Test map (GH-178, Speed 4): which paths each script test covers. Read by scripts/affected-tests.sh, so
+# `bash scripts/check.sh --changed <base>` and CI run only the tests a change can affect. The full suite still runs on main and on risky PRs.
+#
+# Format: one row per path, two columns separated by a TAB, no spaces around it:
+#   <test file><TAB><path or glob it covers>
+#   tests/foo.test.sh<TAB>scripts/foo.sh
+# - The test file is a tests/*.test.sh file that exists. Add a new test with at least one row for its own file, then a row per path
+#   it reads, runs, copies or scans (scripts, skills, agents, ops, playbook, fixtures). tests/test-map.test.sh fails and names the
+#   missing test and this format when a row is missing.
+# - The path is repo-relative. A glob that ends in "/" covers the whole folder. Otherwise it is a shell glob where "*" also matches "/":
+#   "skills/*/SKILL.md", "tests/*.test.sh". An exact path is a glob too. No absolute paths, no "..".
+# - Be generous. When in doubt, cover more: a wrong row costs a few seconds of test time; a missing row costs coverage.
+# - A glob made only of "*" means the test scans the whole repo: it runs on every change and maps no path (so it never hides a path
+#   nobody covers).
+# - A test file of "-" means "reviewed: no script test covers this path; the lint steps of check.sh do". Use it sparingly, only for
+#   docs and data no test reads. It may not cover a test, scripts/check.sh, scripts/run-script-tests.sh, scripts/affected-tests.sh,
+#   scripts/ci-check.sh, ops/test-map.tsv or .github/ (affected-tests.sh rejects such a row).
+#
+# What always runs every test, whatever the rows say (scripts/affected-tests.sh): a change to scripts/check.sh,
+# scripts/run-script-tests.sh, scripts/affected-tests.sh, scripts/ci-check.sh, this file or anything under .github/; a changed path
+# that no row covers; a diff that cannot be read; a test file missing from this map.
+#
+# Reading guide: a test covers what it executes, copies into a temp tree, or greps in the real repo, not paths that only appear
+# in a command string it feeds a script (tests/agent-guard.test.sh names many skills scripts that it never reads).
+# Where a test only repeats a lint step that check.sh always runs on the real repo (lint-skills, lint-frontmatter, lessons-format,
+# alias-refs, factory-config), the real content is not mapped: the lint step covers it on every run.
+
+# ---- guard, agents, skills, hooks
+tests/agent-guard.test.sh	tests/agent-guard.test.sh
+tests/agent-guard.test.sh	scripts/agent-guard.sh
+tests/agent-guard.test.sh	agents/
+tests/agent-guard.test.sh	skills/sentinel/SKILL.md
+tests/agent-models.test.sh	tests/agent-models.test.sh
+tests/agent-models.test.sh	agents/
+tests/agent-tools.test.sh	tests/agent-tools.test.sh
+tests/agent-tools.test.sh	agents/
+tests/agent-tools.test.sh	skills/*/SKILL.md
+tests/duties.test.sh	tests/duties.test.sh
+tests/duties.test.sh	agents/
+tests/duties.test.sh	scripts/agent-guard.sh
+tests/duties.test.sh	playbook/patterns/separation-of-duties.md
+tests/escalation-reason.test.sh	tests/escalation-reason.test.sh
+tests/escalation-reason.test.sh	skills/*/SKILL.md
+tests/escalation-reason.test.sh	skills/*/scripts/*
+tests/escalation-reason.test.sh	playbook/patterns/agent-comms.md
+tests/express-subagents.test.sh	tests/express-subagents.test.sh
+tests/express-subagents.test.sh	agents/README.md
+tests/express-subagents.test.sh	agents/breacher.md
+tests/express-subagents.test.sh	skills/README.md
+tests/express-subagents.test.sh	skills/breach/SKILL.md
+tests/express-subagents.test.sh	skills/dispatch/SKILL.md
+tests/express-subagents.test.sh	playbook/patterns/modes.md
+tests/express-subagents.test.sh	skills/dispatch/scripts/settings.sh
+tests/express-subagents.test.sh	scripts/agent-guard.sh
+tests/hooks-lib.test.sh	tests/hooks-lib.test.sh
+tests/hooks-lib.test.sh	scripts/hooks/
+tests/roster-decision.test.sh	tests/roster-decision.test.sh
+tests/roster-decision.test.sh	agents/README.md
+tests/roster-decision.test.sh	playbook/lessons.md
+tests/roster-decision.test.sh	playbook/decisions/2026-12-09-agent-roster-and-role-ids.md
+
+# ---- lint scripts and the playbook files they read
+tests/alias-refs.test.sh	tests/alias-refs.test.sh
+tests/alias-refs.test.sh	scripts/alias-refs.sh
+tests/alias-refs.test.sh	skills/sitrep/
+tests/alias-refs.test.sh	skills/stand-down/
+tests/frontmatter.test.sh	tests/frontmatter.test.sh
+tests/frontmatter.test.sh	scripts/lint-frontmatter.sh
+tests/frontmatter.test.sh	agents/README.md
+tests/frontmatter.test.sh	agents/
+tests/lessons-format.test.sh	tests/lessons-format.test.sh
+tests/lessons-format.test.sh	scripts/lessons-format.sh
+tests/lessons-format.test.sh	playbook/lessons.md
+tests/lessons-format.test.sh	agents/README.md
+tests/lint-skills.test.sh	tests/lint-skills.test.sh
+tests/lint-skills.test.sh	scripts/lint-skills.sh
+tests/lint-skills.test.sh	scripts/lint-frontmatter.sh
+tests/lint-skills.test.sh	tests/fixtures/lint-skills/
+tests/lint-skills.test.sh	playbook/patterns/agent-comms.md
+tests/lint-skills.test.sh	playbook/patterns/review-categories.md
+tests/lint-skills.test.sh	skills/sentinel/scripts/findings.sh
+tests/lint-skills.test.sh	skills/kill-switch/scripts/kill-switch.sh
+tests/factory-config.test.sh	tests/factory-config.test.sh
+tests/factory-config.test.sh	scripts/factory-config.sh
+tests/factory-config.test.sh	ops/factory.json
+tests/factory-config.test.sh	agents/
+tests/factory-config.test.sh	skills/dispatch/scripts/caps.sh
+tests/templates.test.sh	tests/templates.test.sh
+tests/templates.test.sh	playbook/methods/
+tests/templates.test.sh	playbook/decisions/
+tests/templates.test.sh	playbook/lessons.md
+tests/usage-doc.test.sh	tests/usage-doc.test.sh
+tests/usage-doc.test.sh	CLAUDE.md
+tests/usage-doc.test.sh	ops/identities.tsv
+tests/usage-doc.test.sh	playbook/README.md
+tests/usage-doc.test.sh	playbook/patterns/usage-efficiency.md
+tests/usage-doc.test.sh	playbook/lessons.md
+tests/system-design-skill.test.sh	tests/system-design-skill.test.sh
+tests/system-design-skill.test.sh	skills/system-design/
+tests/system-design-skill.test.sh	playbook/system-design.md
+tests/system-design-skill.test.sh	scripts/lint-skills.sh
+tests/system-design-skill.test.sh	scripts/bootstrap.sh
+tests/bootstrap.test.sh	tests/bootstrap.test.sh
+tests/bootstrap.test.sh	scripts/bootstrap.sh
+tests/bootstrap.test.sh	skills/*/SKILL.md
+tests/bootstrap.test.sh	skills/kill-switch/
+
+# ---- check.sh machinery (the runner, slots, selector and CI entry are also "always full" paths)
+tests/check-parallel.test.sh	tests/check-parallel.test.sh
+tests/check-parallel.test.sh	scripts/check.sh
+tests/check-parallel.test.sh	scripts/run-script-tests.sh
+tests/check-parallel.test.sh	scripts/with-check-slot.sh
+tests/affected-tests.test.sh	tests/affected-tests.test.sh
+tests/affected-tests.test.sh	scripts/affected-tests.sh
+tests/affected-tests.test.sh	scripts/ci-check.sh
+tests/affected-tests.test.sh	scripts/check.sh
+tests/affected-tests.test.sh	scripts/run-script-tests.sh
+tests/affected-tests.test.sh	scripts/with-check-slot.sh
+tests/affected-tests.test.sh	.github/workflows/ci.yml
+tests/affected-tests.test.sh	skills/dispatch/scripts/risk-check.sh
+tests/affected-tests.test.sh	ops/risky-paths.txt
+tests/test-map.test.sh	tests/test-map.test.sh
+tests/test-map.test.sh	tests/*.test.sh
+tests/test-map.test.sh	scripts/affected-tests.sh
+tests/test-map.test.sh	ops/test-map.tsv
+tests/risk-check.test.sh	tests/risk-check.test.sh
+tests/risk-check.test.sh	ops/risky-paths.txt
+tests/risk-check.test.sh	scripts/
+tests/risk-check.test.sh	skills/kill-switch/
+tests/risk-check.test.sh	skills/approve/
+tests/risk-check.test.sh	skills/dispatch/
+tests/risk-check.test.sh	skills/sentinel/
+tests/risk-check.test.sh	skills/breach/
+tests/eval-record.test.sh	tests/eval-record.test.sh
+tests/eval-record.test.sh	evals/lib/
+tests/eval-record.test.sh	evals/README.md
+tests/eval-record.test.sh	scripts/test-counts.sh
+tests/breacher-eval-cases.test.sh	tests/breacher-eval-cases.test.sh
+tests/breacher-eval-cases.test.sh	evals/breacher/
+tests/breacher-eval-cases.test.sh	evals/lib/
+tests/breacher-eval-cases.test.sh	ops/projects.tsv
+tests/sentinel-eval-cases.test.sh	tests/sentinel-eval-cases.test.sh
+tests/sentinel-eval-cases.test.sh	evals/sentinel/
+tests/sentinel-eval-cases.test.sh	evals/lib/
+tests/sentinel-eval-cases.test.sh	playbook/patterns/review-categories.md
+# These two grep every tracked file (the old repo name; planted secret values), so they run on every change.
+tests/repo-name.test.sh	tests/repo-name.test.sh
+tests/repo-name.test.sh	*
+tests/sentinel-eval-cases.test.sh	*
+
+# ---- identity registry, tokens and the trust check
+tests/identities.test.sh	tests/identities.test.sh
+tests/identities.test.sh	ops/identities.tsv
+tests/identities.test.sh	ops/risky-paths.txt
+tests/identities.test.sh	scripts/identity.sh
+tests/identities.test.sh	scripts/app-token.sh
+tests/identities.test.sh	scripts/linear-token.sh
+tests/identities.test.sh	scripts/trust-check.sh
+tests/identities.test.sh	scripts/verify-actors.sh
+tests/identities.test.sh	skills/breach/scripts/
+tests/identities.test.sh	skills/dispatch/scripts/merge-gate.sh
+tests/identities.test.sh	skills/dispatch/scripts/queue-github-write.sh
+tests/identities.test.sh	skills/sentinel/scripts/review.sh
+tests/identities.test.sh	tests/fixtures/gh-trust.sh
+tests/identities-trust.test.sh	tests/identities-trust.test.sh
+tests/identities-trust.test.sh	ops/identities.tsv
+tests/identities-trust.test.sh	scripts/identity.sh
+tests/identities-trust.test.sh	scripts/app-token.sh
+tests/identities-trust.test.sh	scripts/linear-token.sh
+tests/identities-trust.test.sh	scripts/trust-check.sh
+tests/identities-trust.test.sh	scripts/verify-actors.sh
+tests/identities-trust.test.sh	skills/breach/scripts/
+tests/identities-trust.test.sh	skills/dispatch/scripts/merge-gate.sh
+tests/identities-trust.test.sh	skills/sentinel/scripts/review.sh
+tests/identities-trust.test.sh	tests/fixtures/gh-trust.sh
+tests/linear-token-scopes.test.sh	tests/linear-token-scopes.test.sh
+tests/linear-token-scopes.test.sh	ops/identities.tsv
+tests/linear-token-scopes.test.sh	scripts/identity.sh
+tests/linear-token-scopes.test.sh	scripts/app-token.sh
+tests/linear-token-scopes.test.sh	scripts/linear-token.sh
+tests/linear-token-scopes.test.sh	scripts/trust-check.sh
+tests/linear-token-scopes.test.sh	tests/fixtures/gh-trust.sh
+tests/registry.test.sh	tests/registry.test.sh
+tests/registry.test.sh	ops/identities.tsv
+tests/registry.test.sh	scripts/identity.sh
+tests/registry.test.sh	scripts/linear-token.sh
+tests/token-env.test.sh	tests/token-env.test.sh
+tests/token-env.test.sh	scripts/identity.sh
+tests/token-env.test.sh	scripts/app-token.sh
+tests/token-env.test.sh	scripts/linear-token.sh
+tests/token-env.test.sh	scripts/trust-check.sh
+tests/verify-actors.test.sh	tests/verify-actors.test.sh
+tests/verify-actors.test.sh	ops/identities.tsv
+tests/verify-actors.test.sh	scripts/identity.sh
+tests/verify-actors.test.sh	scripts/verify-actors.sh
+tests/attest.test.sh	tests/attest.test.sh
+tests/attest.test.sh	scripts/attest.sh
+tests/attest.test.sh	scripts/identity.sh
+tests/attest.test.sh	skills/dispatch/scripts/decision.sh
+tests/attest.test.sh	.github/workflows/attest.yml
+
+# ---- breach (the Breacher's scripts) and the kill switch
+tests/breach.test.sh	tests/breach.test.sh
+tests/breach.test.sh	skills/breach/
+tests/breach.test.sh	skills/kill-switch/
+tests/breach.test.sh	skills/dispatch/scripts/settings-main.sh
+tests/breach.test.sh	scripts/app-token.sh
+tests/breach.test.sh	scripts/identity.sh
+tests/breach.test.sh	scripts/trust-check.sh
+tests/breach.test.sh	ops/dispatch.env
+tests/breach.test.sh	ops/projects.tsv
+tests/breach.test.sh	tests/fixtures/gh-trust.sh
+tests/breach-identity.test.sh	tests/breach-identity.test.sh
+tests/breach-identity.test.sh	skills/breach/
+tests/breach-identity.test.sh	skills/kill-switch/
+tests/breach-identity.test.sh	skills/dispatch/scripts/settings-main.sh
+tests/breach-identity.test.sh	ops/dispatch.env
+tests/breach-identity.test.sh	ops/projects.tsv
+tests/breach-identity.test.sh	ops/risky-paths.txt
+tests/breach-identity.test.sh	playbook/patterns/accountability.md
+tests/kill-switch.test.sh	tests/kill-switch.test.sh
+tests/kill-switch.test.sh	skills/kill-switch/
+tests/kill-switch.test.sh	skills/stand-down/
+tests/reason.test.sh	tests/reason.test.sh
+tests/reason.test.sh	skills/reason/
+tests/reason.test.sh	playbook/patterns/accountability.md
+tests/recon-credits.test.sh	tests/recon-credits.test.sh
+tests/recon-credits.test.sh	skills/recon/
+
+# ---- dispatch, approval, the merge gate and the work queue (skills/dispatch/scripts call each other: the folder is the unit)
+tests/dispatch.test.sh	tests/dispatch.test.sh
+tests/dispatch.test.sh	skills/dispatch/scripts/
+tests/dispatch.test.sh	ops/projects.tsv
+tests/dispatch-budget.test.sh	tests/dispatch-budget.test.sh
+tests/dispatch-budget.test.sh	skills/dispatch/scripts/
+tests/dispatch-budget.test.sh	ops/dispatch.env
+tests/dispatch-budget.test.sh	ops/sprint.env
+tests/dispatch-caps.test.sh	tests/dispatch-caps.test.sh
+tests/dispatch-caps.test.sh	skills/dispatch/scripts/
+tests/dispatch-caps.test.sh	ops/dispatch.env
+tests/dispatch-caps.test.sh	ops/sprint.env
+tests/dispatch-fix-loop.test.sh	tests/dispatch-fix-loop.test.sh
+tests/dispatch-fix-loop.test.sh	skills/dispatch/scripts/
+tests/dispatch-fix-loop.test.sh	ops/projects.tsv
+tests/dispatch-metrics.test.sh	tests/dispatch-metrics.test.sh
+tests/dispatch-metrics.test.sh	skills/dispatch/scripts/
+tests/dispatch-mode.test.sh	tests/dispatch-mode.test.sh
+tests/dispatch-mode.test.sh	skills/dispatch/scripts/
+tests/dispatch-mode.test.sh	skills/approve/
+tests/dispatch-mode.test.sh	ops/dispatch.env
+tests/dispatch-mode.test.sh	ops/projects.tsv
+tests/dispatch-mode.test.sh	ops/sprint.env
+tests/dispatch-mode.test.sh	tests/fixtures/gh-contents.sh
+tests/dispatch-order.test.sh	tests/dispatch-order.test.sh
+tests/dispatch-order.test.sh	skills/dispatch/scripts/
+tests/dispatch-order.test.sh	ops/projects.tsv
+tests/eval-budget.test.sh	tests/eval-budget.test.sh
+tests/eval-budget.test.sh	skills/dispatch/scripts/
+tests/eval-budget.test.sh	ops/dispatch.env
+tests/eval-budget.test.sh	ops/sprint.env
+tests/eval-budget.test.sh	evals/lib/
+tests/decision.test.sh	tests/decision.test.sh
+tests/decision.test.sh	skills/dispatch/scripts/decision.sh
+tests/decision.test.sh	tests/fixtures/decisions/
+tests/decision.test.sh	evals/lib/record.sh
+tests/decision.test.sh	playbook/patterns/decision-record.md
+tests/approve.test.sh	tests/approve.test.sh
+tests/approve.test.sh	skills/approve/
+tests/approve.test.sh	skills/dispatch/SKILL.md
+tests/approve.test.sh	skills/dispatch/scripts/route.sh
+tests/approve.test.sh	skills/sentinel/scripts/round.sh
+tests/approve.test.sh	playbook/patterns/accountability.md
+tests/scope-hash.test.sh	tests/scope-hash.test.sh
+tests/scope-hash.test.sh	skills/approve/scripts/scope-hash.sh
+tests/scope-hash.test.sh	skills/dispatch/scripts/route.sh
+tests/scope-hash.test.sh	tests/fixtures/scope-hash/
+tests/merge-gate.test.sh	tests/merge-gate.test.sh
+tests/merge-gate.test.sh	skills/dispatch/scripts/
+tests/merge-gate.test.sh	skills/reason/scripts/
+tests/merge-gate.test.sh	skills/approve/scripts/
+tests/merge-gate.test.sh	scripts/identity.sh
+tests/merge-gate.test.sh	scripts/verify-actors.sh
+tests/merge-gate.test.sh	scripts/attest.sh
+tests/merge-gate.test.sh	scripts/app-token.sh
+tests/merge-gate.test.sh	scripts/trust-check.sh
+tests/merge-gate.test.sh	ops/dispatch.env
+tests/merge-gate.test.sh	ops/identities.tsv
+tests/merge-gate.test.sh	ops/projects.tsv
+tests/merge-gate.test.sh	playbook/patterns/accountability.md
+tests/merge-gate.test.sh	tests/fixtures/gh-contents.sh
+tests/settings.test.sh	tests/settings.test.sh
+tests/settings.test.sh	skills/dispatch/scripts/
+tests/settings.test.sh	ops/projects.tsv
+tests/settings.test.sh	ops/factory-settings.md
+tests/settings.test.sh	playbook/patterns/modes.md
+tests/settings-audit.test.sh	tests/settings-audit.test.sh
+tests/settings-audit.test.sh	skills/dispatch/
+tests/settings-audit.test.sh	playbook/patterns/modes.md
+tests/settings-main.test.sh	tests/settings-main.test.sh
+tests/settings-main.test.sh	skills/dispatch/scripts/
+tests/settings-main.test.sh	ops/factory-settings.md
+tests/settings-main.test.sh	ops/dispatch.env
+tests/settings-main.test.sh	ops/projects.tsv
+tests/settings-main.test.sh	tests/fixtures/gh-contents.sh
+tests/projects-registry.test.sh	tests/projects-registry.test.sh
+tests/projects-registry.test.sh	ops/projects.tsv
+tests/queue-github.test.sh	tests/queue-github.test.sh
+tests/queue-github.test.sh	skills/dispatch/scripts/
+tests/queue-github.test.sh	ops/projects.tsv
+tests/queue-github.test.sh	playbook/patterns/queue-interface.md
+tests/queue-github-write.test.sh	tests/queue-github-write.test.sh
+tests/queue-github-write.test.sh	skills/dispatch/scripts/
+tests/queue-github-write.test.sh	skills/kill-switch/
+tests/queue-github-write.test.sh	scripts/app-token.sh
+tests/queue-github-write.test.sh	scripts/identity.sh
+tests/queue-github-write.test.sh	scripts/trust-check.sh
+tests/queue-github-write.test.sh	ops/projects.tsv
+tests/queue-github-write.test.sh	playbook/patterns/queue-interface.md
+tests/queue-github-write.test.sh	tests/fixtures/gh-trust.sh
+tests/migrate-linear-csv.test.sh	tests/migrate-linear-csv.test.sh
+tests/migrate-linear-csv.test.sh	scripts/migrate-linear-csv.py
+tests/migrate-linear-csv.test.sh	skills/dispatch/scripts/queue-github-write.sh
+tests/migrate-linear-csv.test.sh	ops/projects.tsv
+tests/migrate-linear-csv.test.sh	playbook/decisions/2026-12-10-github-system-of-record.md
+tests/migrate-linear-apply.test.sh	tests/migrate-linear-apply.test.sh
+tests/migrate-linear-apply.test.sh	scripts/migrate-linear-apply.sh
+tests/migrate-linear-apply.test.sh	scripts/migrate-linear-csv.py
+tests/migrate-linear-apply.test.sh	skills/dispatch/scripts/queue-github-write.sh
+tests/migrate-linear-apply.test.sh	ops/projects.tsv
+tests/migrate-linear-apply.test.sh	playbook/decisions/2026-12-10-github-system-of-record.md
+
+# ---- Sentinel (the reviewer) and the status report
+tests/sentinel-ac-lines.test.sh	tests/sentinel-ac-lines.test.sh
+tests/sentinel-ac-lines.test.sh	skills/sentinel/
+tests/sentinel-ac-lines.test.sh	skills/breach/SKILL.md
+tests/sentinel-findings.test.sh	tests/sentinel-findings.test.sh
+tests/sentinel-findings.test.sh	skills/sentinel/scripts/findings.sh
+tests/sentinel-findings.test.sh	playbook/patterns/review-categories.md
+tests/sentinel-review.test.sh	tests/sentinel-review.test.sh
+tests/sentinel-review.test.sh	skills/sentinel/
+tests/sentinel-review.test.sh	skills/kill-switch/
+tests/sentinel-review.test.sh	scripts/app-token.sh
+tests/sentinel-review.test.sh	scripts/identity.sh
+tests/sentinel-review.test.sh	scripts/trust-check.sh
+tests/sentinel-review.test.sh	ops/risky-paths.txt
+tests/sentinel-review.test.sh	tests/fixtures/gh-trust.sh
+tests/sentinel-round.test.sh	tests/sentinel-round.test.sh
+tests/sentinel-round.test.sh	skills/sentinel/scripts/round.sh
+tests/sentinel-teams.test.sh	tests/sentinel-teams.test.sh
+tests/sentinel-teams.test.sh	skills/sentinel/
+tests/sentinel-teams.test.sh	playbook/patterns/review-categories.md
+tests/status-report-digest.test.sh	tests/status-report-digest.test.sh
+tests/status-report-digest.test.sh	skills/status-report/
+tests/status-report-digest.test.sh	tests/fixtures/status-report/
+tests/status-report-github.test.sh	tests/status-report-github.test.sh
+tests/status-report-github.test.sh	skills/status-report/
+tests/status-report-github.test.sh	ops/projects.tsv
+tests/status-report-repeats.test.sh	tests/status-report-repeats.test.sh
+tests/status-report-repeats.test.sh	skills/status-report/
+tests/status-report-repeats.test.sh	skills/sentinel/scripts/findings.sh
+tests/status-report-repeats.test.sh	ops/projects.tsv
+tests/sitrep-alias.test.sh	tests/sitrep-alias.test.sh
+tests/sitrep-alias.test.sh	skills/sitrep/
+tests/sitrep-alias.test.sh	skills/status-report/
+tests/sitrep-alias.test.sh	tests/fixtures/status-report/
+tests/sitrep-alias.test.sh	ops/projects.tsv
+
+# ---- reviewed: no script test reads these (the lint steps of check.sh cover what they can)
+-	README.md
+-	.gitignore
+-	toolbox/
+-	plugins/
+-	projects/
+-	playbook/
+tests/skills-queue.test.sh	tests/skills-queue.test.sh
+tests/skills-queue.test.sh	skills/
+tests/skills-queue.test.sh	agents/
+tests/skills-queue.test.sh	ops/factory-settings.md
+tests/skills-queue.test.sh	playbook/patterns/agent-comms.md
+tests/skills-queue.test.sh	playbook/patterns/modes.md
+tests/skills-queue.test.sh	scripts/lint-skills.sh
+tests/breach.test.sh	skills/recon/scripts/
+tests/breach.test.sh	skills/sentinel/scripts/
+tests/dispatch.test.sh	skills/dispatch/SKILL.md
+tests/bootstrap.test.sh	skills/sitrep/
+tests/bootstrap.test.sh	skills/status-report/
