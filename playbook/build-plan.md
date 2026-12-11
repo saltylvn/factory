@@ -1,6 +1,6 @@
 # The Factory: Build Plan
 
-Status: v1 in progress, 35 of 42 milestone tickets done (83%), as of 2026-12-10. Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
+Status: v1 is built and waiting on three proofs (cutover, drill, one strict-mode PR), all blocked by Actions minutes until the monthly reset (2026-12-11). Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
 
 The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is GitHub Issues in this repo (one label per state, one per project), moved there in phase 6.
 
@@ -188,6 +188,7 @@ The strategic bet behind all of them: trust the boundaries, not the agents. Mode
 | --- | --- |
 | Milestone "Factory v1 ready" | 35 of 42 tickets done (SLTY-180 parked; SLTY-73 and 74 cancelled with the old tracker) |
 | Switches on main | Identity mode legacy, attest job report-only, merge gate off |
+| GitHub Actions | **Out of free minutes on 2026-12-11**: jobs fail in about 3 seconds with a billing message. The spending limit stays at $0 by the Commander's choice, so CI is paused until the reset. Nothing merges on green CI until then; the drill (#211/#212), the cutover and the strict-mode proof PR all need the attest job, which runs only on GitHub |
 
 Live PR and ticket status: the GitHub milestone, the queue (open issues in the queue repo) and the pull request list. This page holds the plan, not the daily status.
 
@@ -301,6 +302,7 @@ Consider before approving: GitHub API rate limits (5,000 requests an hour per Ap
 
 ## Changelog
 
+- 2026-12-11 (wrap-up): Risk 3 happened: Actions minutes ran out and the $0 limit stays, so v1 is built but not proven. Left for v1, in order, after the reset: (1) run the drill (GH-144; fixes #210 and #213 first, since a red CI that never ran must read as no CI), (2) the Commander's cutover decision, (3) one strict-mode PR. Until then, work is built on branches and checked with `bash scripts/check.sh`; the Commander allowed one docs merge on local-check evidence.
 - 2026-12-11: Phase 6 step 7 (removal): the Linear connector code is gone from the repo (the token script, the settings-doc audit, the Linear identity column in `ops/identities.tsv`, the Linear-only guard rules, the `linear:` skill key, the log-issue pointers now name GitHub issues GH-188, GH-189, GH-190), and `tests/no-linear.test.sh` keeps it out. The last commit with the Linear code is tagged `linear-adapter-last`; bringing Linear back is one adapter plus its contract test (`playbook/patterns/queue-interface.md`). Next: the drill (phase 4).
 - 2026-12-10 (close): War Room watched repos renamed in code (the-war-room#45, e98ef2a); there was no Vercel setting for them. The Linear settings doc keeps its pre-rename repo key on purpose: nothing reads it with the connector off, and the phase 6 settings file starts with the current names.
 - 2026-12-10 (late): Phase 6 approved by the Commander, with five differences from the draft (decision record `2026-12-10-github-system-of-record.md`): state in labels (Apps cannot write user-owned Projects), one queue repo, ids `GH-<n>`, a CSV-based migration, no project priority. Done by the Commander: Linear connector disconnected; the War Room's `LINEAR_*` Vercel variables removed and redeployed. Built: the queue interface and `queue-github.sh` (read side, not wired). Next: settings file, migration, the Dispatcher App, then the switch and the removal.
