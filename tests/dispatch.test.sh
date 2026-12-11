@@ -238,7 +238,9 @@ test_skill_keeps_the_safety_rules() { local w
            'hooked subagent' 'Never put a raw description in a command' 'MERGE_GATE_ENABLED=1' 'append-only'; do
     t grep -qiF -- "$w" "$D"; done; }
 # The comment keys the prompt builds fit the writer's key rule (^[A-Za-z0-9._:-]{1,80}$) and are stable for one text.
-test_skill_keys_fit_the_writer_rule() { local text='[Overwatch] Auto-merged saltylvn/frame#7 (squash abcdef0, head 1234567).' k1 k2 expr
+test_skill_keys_fit_the_writer_rule() { local text='[Overwatch] Auto-merged saltylvn/frame#7 (squash abcdef0, head 1234567).' line k1 k2 expr
+  # shellcheck disable=SC2034  # read by the key expressions eval'd below (they name $line)
+  line="$text"
   for expr in "$(grep -o '"overwatch-gate-\$(.*cut -c1-12)"' "$D" | head -1)" "$(grep -o '"overwatch-run-\$(.*cut -c1-16)"' "$D" | head -1)"; do
     t [ -n "$expr" ]
     k1="$(eval "printf '%s' $expr")"; k2="$(eval "printf '%s' $expr")"
