@@ -33,14 +33,32 @@ test_no_linear_tools_in_docs() {
   done
 }
 
-# Only the inline, Commander-run skills name the writer; the read-only ones never do.
+# Only the inline, Commander-run skills name the writer; the read-only ones never do. One exception since phase 7 (S4): the
+# kill-switch SCRIPT (not its SKILL.md, which says "queue writer") posts the on/off report on the decision log issue through it.
 test_only_inline_skills_name_the_writer() {
   local s f
   for s in $skills; do
     case " $writers " in
       *" $s "*) t grep -qF 'queue-github-write.sh' "$here/skills/$s/SKILL.md" ;;
-      *) for f in "$here/skills/$s/SKILL.md" "$here"/skills/"$s"/scripts/*; do [ -f "$f" ] && t no grep -qF 'queue-github-write' "$f"; done ;;
+      *) for f in "$here/skills/$s/SKILL.md" "$here"/skills/"$s"/scripts/*; do
+           [ -f "$f" ] || continue
+           [ "$s" = kill-switch ] && [ "$f" = "$here/skills/kill-switch/scripts/kill-switch.sh" ] && continue   # the one script that may (checked below)
+           t no grep -qF 'queue-github-write' "$f"
+         done ;;
     esac
+  done
+}
+test_only_the_kill_switch_script_posts_through_the_writer() {
+  local f n
+  t grep -qF 'queue-github-write.sh' "$here/skills/kill-switch/scripts/kill-switch.sh"
+  t grep -qF ' comment ' "$here/skills/kill-switch/scripts/kill-switch.sh"                       # it only comments; it never moves or creates
+  t no grep -qE 'queue-github-write[^ ]* +(move|create|block|setup)' "$here/skills/kill-switch/scripts/kill-switch.sh"
+  for f in "$here"/skills/*/scripts/*; do
+    [ -f "$f" ] || continue
+    case "$f" in "$here"/skills/dispatch/scripts/*|"$here"/skills/kill-switch/scripts/kill-switch.sh) continue ;; esac
+    n="$(basename "$(dirname "$(dirname "$f")")")"
+    case " $writers " in *" $n "*) continue ;; esac
+    t no grep -qF 'queue-github-write' "$f"
   done
 }
 test_declared_queue_use() {
@@ -65,7 +83,8 @@ test_sitrep_stays_an_alias() {
 test_stand_down_stays_an_alias() {
   t grep -qF 'skills/kill-switch/SKILL.md' "$here/skills/stand-down/SKILL.md"; t grep -qF 'exempt-from-kill-switch-check' "$here/skills/stand-down/SKILL.md"
   t grep -qF 'exempt-from-kill-switch-check' "$here/skills/kill-switch/SKILL.md"
-  t grep -qF 'no queue or GitHub changes' "$here/skills/kill-switch/SKILL.md"
+  t grep -qF 'What is mirrored to GitHub' "$here/skills/kill-switch/SKILL.md"      # S4: on/off post one report comment; nothing else on GitHub
+  t grep -qx '  queue: none' "$here/skills/kill-switch/SKILL.md"                      # the skill itself reads and writes no ticket
 }
 
 # /plan runs inline: it asks, waits for approval, then writes a file and Backlog tickets through the writer.
