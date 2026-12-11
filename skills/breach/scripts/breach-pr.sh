@@ -22,5 +22,8 @@ token="$(bash "$root/skills/breach/scripts/agent-token.sh" "$repo")" || token=""
 [[ -n "$token" ]] || { echo "agent token missing: refusing to open a PR" >&2; exit 8; }
 
 # GH_TOKEN wins over the stored gh login; GITHUB_TOKEN is dropped so nothing else is in play.
-env -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN GH_TOKEN="$token" GH_PROMPT_DISABLED=1 \
-  gh pr create --repo "$repo" "$@"
+# The token is set with the export builtin in a subshell that then becomes gh, so it is never an argument
+# of any process (`env GH_TOKEN=... gh` would show it in the process list until env becomes gh; issue #123).
+( unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN
+  export GH_TOKEN="$token" GH_PROMPT_DISABLED=1
+  exec gh pr create --repo "$repo" "$@" )

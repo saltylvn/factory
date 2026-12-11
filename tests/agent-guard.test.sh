@@ -282,9 +282,9 @@ test_logs_first_operand_blocked_every_role() {
     blocked "$r" "rm logs/dispatch.log"; blocked "$r" "tee logs/x"; blocked "$r" "mv logs/a /tmp/a"; blocked "$r" "cp logs/dispatch.log /tmp/x"
     blocked "$r" "truncate logs/dispatch.log"; blocked "$r" "echo hi | tee logs/x"; blocked "$r" "ls; rm logs/x; ls"
     blocked "$r" "rm \"logs/dispatch.log\""; blocked "$r" "cd ~/Builder && rm logs/decisions.log"
-  done
     # a quoted or spliced tool name is the same tool (the logs and key rules read the quote-stripped text too)
     blocked "$r" '"rm" logs/dispatch.log'; blocked "$r" "r''m -f logs/x"; blocked "$r" "'tee' logs/x"; blocked "$r" 'cat ~/.config/fac"tory"/app-sentinel.pem'
+  done
   allowed breacher "cat logs/dispatch.log"; allowed overwatch "tail -20 logs/dispatch.log"; allowed breacher "rm -f /tmp/catalogs.txt"
   allowed breacher "cp src/a.ts src/b.ts"; allowed breacher "rm dialogs/x.txt"
 }
