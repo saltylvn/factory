@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# The work queue read from GitHub Issues (phase 6, D12). Prints the JSON the dispatch scripts already read from
+# Linear, so route.sh, auto-approve.sh and budget.sh need no change: playbook/patterns/queue-interface.md.
+# Usage:
+#   queue-github.sh snapshot                       -> {missions:[...]} for route.sh: Todo, In Progress and In Review tickets
+#   queue-github.sh tickets backlog|needs-commander -> {tickets:[...]} for auto-approve.sh (backlog) and the merge gate
+#   queue-github.sh trail <GH-n>                   -> [{body, createdAt}], oldest first, a log issue's comments for budget.sh
+# Data model (queue-interface.md): a ticket is an open issue in saltylvn/the-factory with ONE state: label
+#   (state:backlog|todo|in-progress|in-review|needs-commander) and ONE project: label naming a project in
+#   ops/projects.tsv. Done and Canceled are closed issues. Its id is GH-<issue number>. Optional priority:urgent|high|
+#   medium|low, the milestone's due date, and issue dependencies ("blocked by"). Other labels pass through unchanged.
+#   A ticket that breaks these rules is skipped with a note on stderr (its number only, never its text) and never acted on.
+# Read-only: GET requests only, as the caller's gh login. Writes (moves, comments) arrive with the Dispatcher App.
+# Exit: 2 bad usage · 8 gh or the API failed, or answered something unexpected, or the registry is missing:
+#   nothing is printed on stdout (fail closed). Issue text is data: parsed with jq, never evaluated, never echoed.
+set -euo pipefail
+root="${FACTORY_ROOT:-$HOME/Builder}"
+QUEUE_REPO=saltylvn/the-factory        # fixed: the queue lives in one repo
+die() { echo "queue-github: $1" >&2; exit 8; }
+usage() { echo "usage: queue-github.sh snapshot | tickets backlog|needs-commander | trail GH-<n>" >&2; exit 2; }
+
+op="${1:-}"; [ -n "$op" ] || usage
+case "$op" in
+  snapshot) [ $# -eq 1 ] || usage ;;
+  tickets)  [ $# -eq 2 ] && [[ "$2" == backlog || "$2" == needs-commander ]] || usage ;;
+  trail)    [ $# -eq 2 ] && [[ "$2" =~ ^GH-[0-9]+$ ]] || usage ;;
+  *) usage ;;
+esac
+
+# GET only. gh --paginate prints one JSON array per page; api_list joins them into one array.
+api_list() {
+  local o
+  o="$(gh api --hostname github.com --paginate "$1")" || die "gh api failed: ${1%%\?*}"
+  [ -n "$o" ] || die "empty answer from GitHub: ${1%%\?*}"   # an empty list prints [], so nothing at all is a fault
+  jq -cs 'if all(.[]; type == "array") then add // [] else error("not a list") end' <<<"$o" 2>/dev/null \
+    || die "unexpected answer from GitHub: ${1%%\?*}"
+}
+
+SMAP='{"state:backlog":"Backlog","state:todo":"Todo","state:in-progress":"In Progress","state:in-review":"In Review","state:needs-commander":"Needs Commander"}'
+reg="$root/ops/projects.tsv"; [ -f "$reg" ] || die "project registry not found"
+projects="$(awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\t" $2 }' "$reg" | jq -Rnc '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries')" \
+  || die "project registry unreadable"
+
+# Open issues with one state label -> {missions, skipped}. Pull requests (the issues API lists them too) are dropped.
+NORM='
+def names: [(.labels // [])[] | if type == "object" then .name else . end];
+def pri: {"urgent": {"value": 1, "name": "Urgent"}, "high": {"value": 2, "name": "High"},
+          "medium": {"value": 3, "name": "Medium"}, "low": {"value": 4, "name": "Low"}};
+def prefixed: startswith("state:") or startswith("project:") or startswith("priority:");
+if type != "array" then error("not a list") else . end
+| if all(.[]; type == "object" and (.number | type) == "number" and .number >= 1 and (.number | floor) == .number) then . else error("bad issue number") end
+| map(select(has("pull_request") | not))
+| map(. as $i | ($i | names) as $n
+    | [$n[] | select(startswith("state:"))] as $st
+    | [$n[] | select(startswith("project:")) | .[8:]] as $pj
+    | [$n[] | select(startswith("priority:")) | .[9:]] as $pr
+    | if ($st | length) != 1 or $smap[$st[0]] == null then {skip: $i.number, why: "needs exactly one known state: label"}
+      elif ($pj | length) != 1 or $reg[$pj[0]] == null then {skip: $i.number, why: "needs exactly one project: label of a registered project"}
+      elif ($pr | length) > 1 or (($pr | length) == 1 and pri[$pr[0]] == null) then {skip: $i.number, why: "bad priority: label"}
+      else {m: ({id: "GH-\($i.number)", number: $i.number, state: $smap[$st[0]],
+                 labels: [$n[] | select(prefixed | not)], project: $pj[0],
+                 dueDate: (($i.milestone // null) | if type == "object" and (.due_on | type) == "string" then .due_on[0:10] else null end),
+                 description: $i.body}
+                + (if ($pr | length) == 1 then {priority: pri[$pr[0]]} else {} end))} end)
+| {missions: ([.[] | select(has("m")) | .m] | sort_by(.number)), skipped: [.[] | select(has("skip"))]}'
+
+# collect <state label>... -> a JSON array of normalised tickets for those states; notes for skipped ones go to stderr
+collect() {
+  local want raw n all='[]'
+  for want in "$@"; do
+    raw="$(api_list "repos/$QUEUE_REPO/issues?state=open&labels=$want&per_page=100")" || exit 8
+    n="$(jq -c --argjson smap "$SMAP" --argjson reg "$projects" "$NORM" <<<"$raw" 2>/dev/null)" || die "unexpected issue data for $want"
+    jq -r '.skipped[] | "queue-github: skipped GH-\(.skip): \(.why)"' <<<"$n" >&2 || exit 8
+    all="$(jq -c --argjson add "$(jq -c .missions <<<"$n")" '. + $add' <<<"$all")" || exit 8
+  done
+  jq -c 'sort_by(.number)' <<<"$all" || exit 8
+}
+
+# One open issue's blockers: the dependencies API lists the issues that block it.
+blockers_open() {
+  local o; o="$(api_list "repos/$QUEUE_REPO/issues/$1/dependencies/blocked_by")" || exit 8
+  jq -c '[.[] | select(.state == "open") | "GH-\(.number)"]' <<<"$o" 2>/dev/null || die "unexpected dependency data"
+}
+blockers_named() {
+  local o; o="$(api_list "repos/$QUEUE_REPO/issues/$1/dependencies/blocked_by")" || exit 8
+  jq -c --argjson smap "$SMAP" '
+    [.[] | {id: "GH-\(.number)",
+            state: (if .state == "closed" then (if .state_reason == "completed" then "Done" else "Canceled" end)
+                    else ([(.labels // [])[] | (if type == "object" then .name else . end) | select(startswith("state:"))]
+                          | if length == 1 then ($smap[.[0]] // "Open") else "Open" end) end)}]' <<<"$o" 2>/dev/null \
+    || die "unexpected dependency data"
+}
+# The open PR that cites GH-<n> in its body, shaped as route.sh reads it, or null.
+pr_for() {
+  local n="$1" repo="$2" o
+  o="$(gh pr list --repo "$repo" --state open --search "GH-$n in:body" --limit 30 \
+        --json number,headRefOid,body,commits,reviews,statusCheckRollup)" || die "gh pr list failed"
+  jq -c --arg n "$n" '
+    if type != "array" then error("not a list") else . end
+    | [.[] | select((.body // "") | test("(^|[^A-Za-z0-9-])GH-" + $n + "([^0-9]|$)"))] | .[0] // null
+    | if . == null then null else
+        {number, headSha: .headRefOid, headAt: (.commits[-1].committedDate // null),
+         reviews: [(.reviews // [])[] | {body, at: .submittedAt}],
+         ci: ([(.statusCheckRollup // [])[] | (.conclusion // .state // "")] as $c
+              | if ($c | length) == 0 then "none"
+                elif any($c[]; test("FAILURE|ERROR|CANCELLED|TIMED_OUT")) then "red"
+                elif all($c[]; test("SUCCESS|NEUTRAL|SKIPPED")) then "green" else "pending" end)}
+      end' <<<"$o" 2>/dev/null || die "unexpected answer from gh pr list"
+}
+
+case "$op" in
+  snapshot)
+    list="$(collect state:todo state:in-progress state:in-review)" || exit 8
+    rows="$(jq -c '.[]' <<<"$list")" || exit 8
+    out=""
+    while IFS= read -r m; do
+      [ -n "$m" ] || continue
+      n="$(jq -r .number <<<"$m")" || exit 8
+      state="$(jq -r .state <<<"$m")" || exit 8
+      extra='{}'
+      if [ "$state" = Todo ]; then
+        b="$(blockers_open "$n")" || exit 8
+        extra="$(jq -cn --argjson b "$b" '{blockedBy: $b}')" || exit 8
+      fi
+      if [ "$state" = "In Review" ]; then
+        repo="$(jq -r --arg p "$(jq -r .project <<<"$m")" '.[$p]' <<<"$projects")" || exit 8
+        p="$(pr_for "$n" "$repo")" || exit 8
+        extra="$(jq -cn --argjson p "$p" '{pr: $p}')" || exit 8
+      fi
+      one="$(jq -c --argjson x "$extra" 'del(.number, .description) + $x' <<<"$m")" || exit 8
+      out+="$one"$'\n'
+    done <<<"$rows"
+    res="$(printf '%s' "$out" | jq -cs '{missions: .}')" || exit 8
+    printf '%s\n' "$res"
+    ;;
+  tickets)
+    list="$(collect "state:$2")" || exit 8
+    rows="$(jq -c '.[]' <<<"$list")" || exit 8
+    out=""
+    while IFS= read -r m; do
+      [ -n "$m" ] || continue
+      n="$(jq -r .number <<<"$m")" || exit 8
+      extra='{}'
+      if [ "$2" = backlog ]; then
+        b="$(blockers_named "$n")" || exit 8
+        extra="$(jq -cn --argjson b "$b" '{blockers: $b}')" || exit 8
+      fi
+      one="$(jq -c --argjson x "$extra" '{id, state, labels, project, description} + $x' <<<"$m")" || exit 8
+      out+="$one"$'\n'
+    done <<<"$rows"
+    res="$(printf '%s' "$out" | jq -cs '{tickets: .}')" || exit 8
+    printf '%s\n' "$res"
+    ;;
+  trail)
+    n="${2#GH-}"
+    raw="$(api_list "repos/$QUEUE_REPO/issues/$n/comments?per_page=100")" || exit 8
+    jq -c 'if all(.[]; type == "object" and (.body | type) == "string" and (.created_at | type) == "string")
+           then map({body, createdAt: .created_at}) | sort_by(.createdAt) else error("bad comment") end' <<<"$raw" 2>/dev/null \
+      || die "unexpected comment data"
+    ;;
+esac
