@@ -214,6 +214,37 @@ bash "$ks" off >/dev/null
 touch "$tmp/.stand-down"; t [ "$(code_of bash "$prs" o/demo --title x)" -eq 3 ]   # legacy flag still stops
 rm -f "$tmp/.stand-down"
 
+# Issue #123: the token is never an argument of a process the ship scripts start. `env VAR=token cmd` holds it in
+# env's arguments, readable in the process list, until env becomes cmd. Recorders for env, gh and git sit first
+# on PATH: each logs its arguments, and gh and `git push` also log the environment the scripts promise them
+# (no other GitHub token, no SSH transport, no prompts) even when the caller sets the opposite.
+mkdir -p "$tmp/rec"; real_env="$(command -v env)"
+for tool in env gh git; do
+  next="$tmp/bin/$tool"; [ "$tool" != env ] || next="$real_env"
+  cat > "$tmp/rec/$tool" <<EOF
+#!/usr/bin/env bash
+{ printf '%s' "$tool"; [ \$# -eq 0 ] || printf ' %s' "\$@"; echo; } >> "$tmp/argv.log"
+facts() { echo "GITHUB_TOKEN=\${GITHUB_TOKEN-unset} GH_ENTERPRISE_TOKEN=\${GH_ENTERPRISE_TOKEN-unset} GH_PROMPT_DISABLED=\${GH_PROMPT_DISABLED-unset} GIT_SSH_COMMAND=\${GIT_SSH_COMMAND-unset} GIT_SSH=\${GIT_SSH-unset} GIT_TERMINAL_PROMPT=\${GIT_TERMINAL_PROMPT-unset} GCM_INTERACTIVE=\${GCM_INTERACTIVE-unset}"; }
+case "$tool \$* " in gh\ *|git\ *" push "*) facts > "$tmp/env.$tool" ;; esac
+exec "$next" "\$@"
+EOF
+done; chmod +x "$tmp/rec/"*
+hostile() { GITHUB_TOKEN=other GH_ENTERPRISE_TOKEN=other GIT_SSH_COMMAND=/usr/bin/false GIT_SSH=/usr/bin/false PATH="$tmp/rec:$PATH" "$@"; }
+: > "$tmp/argv.log"; : > "$tmp/gh.log"
+t [ "$(hostile code_of bash "$prs" o/demo --title argv)" -eq 0 ]
+t grep -qx 'gh pr create --repo o/demo --title argv' "$tmp/argv.log"                     # the recorder is live
+t grep -qx 'gh pr create --repo o/demo --title argv token=agent' "$tmp/gh.log"           # gh still gets the token, by environment
+t bash -c '! grep -q "$TOKEN" "$1"' _ "$tmp/argv.log"                                    # ...and no process got it as an argument
+t grep -q '^GITHUB_TOKEN=unset GH_ENTERPRISE_TOKEN=unset GH_PROMPT_DISABLED=1 ' "$tmp/env.gh"
+( cd "$wt" && echo a > argv.txt && git add argv.txt && git commit -qm "argv" )
+: > "$tmp/argv.log"; : > "$tmp/git.log"
+t [ "$(hostile code_of bash "$push" "$wt" o/demo)" -eq 0 ]
+t grep -qx 'push askpass=ok helper=cleared' "$tmp/git.log"                               # the askpass still hands the token over
+t grep -qE '^git -C .* push -q -u origin saltylvn/sal-1-thing$' "$tmp/argv.log"          # the recorder is live
+t bash -c '! grep -q "$TOKEN" "$1"' _ "$tmp/argv.log"
+t grep -q ' GIT_SSH_COMMAND=unset GIT_SSH=unset GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never$' "$tmp/env.git"
+t [ "$(git -C "$tmp/remote.git" rev-parse refs/heads/saltylvn/sal-1-thing)" = "$(git -C "$wt" rev-parse HEAD)" ]
+
 # agent-token: stub openssl + curl, fake config dir; fails closed with exit 8
 cfg="$tmp/cfg"; mkdir -p "$cfg" "$tmp/bin2"
 printf 'FACTORY_APP_ID=6107122\nFACTORY_APP_INSTALLATION_ID=190240277\n' > "$cfg/app.env"

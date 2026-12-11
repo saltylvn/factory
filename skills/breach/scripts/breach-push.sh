@@ -75,8 +75,11 @@ case "$1" in Username*) echo x-access-token ;; *) printf '%s\n' "$FACTORY_AGENT_
 EOF
 chmod 700 "$askdir/askpass"
 
-env -u GIT_SSH_COMMAND -u GIT_SSH FACTORY_AGENT_TOKEN="$token" GIT_ASKPASS="$askdir/askpass" GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never \
-  git -C "$wt" -c credential.helper= -c credential.https://github.com.helper= -c core.askPass="$askdir/askpass" \
-  -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.ext.allow=never \
-  push -q -u origin "$branch"
+# Set with the export builtin in a subshell that then becomes git: `env FACTORY_AGENT_TOKEN=... git` would hold
+# the token in env's arguments, readable in the process list, until env becomes git (issue #123).
+( unset GIT_SSH_COMMAND GIT_SSH
+  export FACTORY_AGENT_TOKEN="$token" GIT_ASKPASS="$askdir/askpass" GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+  exec git -C "$wt" -c credential.helper= -c credential.https://github.com.helper= -c core.askPass="$askdir/askpass" \
+    -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.ext.allow=never \
+    push -q -u origin "$branch" )
 echo "pushed $branch as the agent app"
