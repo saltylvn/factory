@@ -883,6 +883,40 @@ test_sentinel_review_body_words_allowed() {
   x_blocked sentinel "$(printf "git push origin HEAD; %s <<'MSG'\n[Sentinel] x\nMSG" "$h")" "$wt"
   x_blocked sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\nMSG\ngit push" "$h")" "$wt"
 }
+# Guard fix: a Sentinel verdict may NAME the main checkout's config files and the test-override variables. When the command
+# is one plain review.sh call plus one quoted heredoc (the OPS-239 shape), the body is inert text on stdin: the config-path scan
+# and the test-override scan read line 1 only, as the role rules and the scrubbed-variable scan already do. Anything that
+# is not that shape is still scanned whole, and a path or override on line 1 is still refused.
+test_sentinel_verdict_may_name_config_and_overrides() {
+  local h="$RV a/b 8 $RSHA" g1 o1
+  g1="1. ops/dispatch.env and ops/risky-paths.txt are rails; ~/Builder/ops/dispatch.env is read on main only; ops/dispatch*.env"
+  o1="2. Tests set FACTORY_TESTING=1 and export FACTORY_CONFIG_DIR=/x FACTORY_ROOT=/y; FACTORY_RUN_DIR=1 is refused by the guard"
+  for cw in "$main" "$wt"; do
+    x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] Round 1/3 · APPROVE\n%s\n%s\nMSG" "$h" "$g1" "$o1")" "$cw"
+    x_allowed sentinel "$(printf "gh pr comment 8 --body-file - <<'MSG'\n[Sentinel] x\n%s\n%s\nMSG" "$g1" "$o1")" "$cw"
+  done
+  # still refused: the same words anywhere but an inert body
+  x_blocked sentinel "$(printf "%s <<'MSG'\nx\nMSG\necho x >> ops/dispatch.env" "$h")" "$main"                   # a command after the heredoc
+  x_blocked sentinel "$(printf "%s <<MSG\n\$(echo x >> ops/dispatch.env)\nMSG" "$h")" "$main"                      # unquoted: the body would run
+  x_blocked sentinel "$(printf "%s <<'MSG'\nx\nMSG\nexport FACTORY_TESTING=1" "$h")" "$main"
+  x_blocked sentinel "$(printf "FACTORY_TESTING=1 %s <<'MSG'\nx\nMSG" "$h")" "$main"                              # line 1 is not the plain call
+  x_blocked sentinel "$(printf "%s ops/dispatch.env <<'MSG'\nx\nMSG" "$h")" "$main"                                # an extra argument on line 1
+  x_blocked sentinel "$(printf "bash /tmp/evil/skills/sentinel/scripts/review.sh a/b 8 %s <<'MSG'\nFACTORY_TESTING=1\nMSG" "$RSHA")" "$main"
+  x_blocked sentinel "$(printf "cat <<'MSG' | bash\necho x >> ops/dispatch.env\nMSG")" "$main"
+  # the git scans read the same text: a body may quote a hook key, GIT_DIR or a checkout; a real one is still refused
+  local gb="3. git -c core.hooksPath=/x log, GIT_DIR=/y git status, git checkout -- ops/dispatch.env, git config core.fsmonitor x, git init --template=/x r, cd ~/Builder && git switch x, git -C ~/Builder reset --hard"
+  x_allowed sentinel "$(printf "%s <<'MSG'\n[Sentinel] x\n%s\nMSG" "$h" "$gb")" "$main"
+  x_blocked sentinel "$(printf "%s <<MSG\n[Sentinel] x\n%s\nMSG" "$h" "$gb")" "$main"                           # unquoted: scanned whole
+  x_blocked sentinel "$(printf "%s <<'MSG'\nx\nMSG\ngit -c core.hooksPath=/x log" "$h")" "$main"
+  x_blocked sentinel "$(printf "git checkout -- ops/dispatch.env; %s <<'MSG'\nx\nMSG" "$h")" "$main"
+  for r in $NS; do x_blocked "$r" "$(printf "cat <<'MSG'\n%s\nMSG" "$gb")" "$main"; done
+  # every other role keeps whole-command scanning
+  for r in $NS; do
+    x_blocked "$r" "$(printf "cat <<'MSG'\nFACTORY_TESTING=1\nMSG")" "$main"
+    x_blocked "$r" "$(printf "cat <<'MSG'\necho x >> ops/dispatch.env\nMSG")" "$main"
+  done
+}
+
 # OPS-239 round 1: the exemption is only for one plain review/comment post (--body-file -, one heredoc, no #, backslash or odd quote).
 test_sentinel_exemption_only_for_plain_post() {
   local h="$RV a/b 8 $RSHA" push="git pu" api="gh a" mrg="gh pr mer"
