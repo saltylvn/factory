@@ -196,7 +196,7 @@ test_show_shape() { fresh; one 40 state:todo agent-ok,project:Factory,priority:h
   t [ "$(jq -c '[.id, .title, .state, .labels, .project]' "$tmp/o")" = '["GH-40","Fix the thing","Todo",["agent-ok","Feature"],"Factory"]' ]
   t [ "$(jq -r .description "$tmp/o")" = "$(printf 'Goal\n\n## Acceptance criteria\n- x')" ]
   t [ "$(jq -c .blockers "$tmp/o")" = '[{"id":"GH-9","state":"In Progress"},{"id":"GH-8","state":"Done"},{"id":"GH-7","state":"Canceled"},{"id":"GH-6","state":"Todo"}]' ]; }
-test_show_every_open_state() { fresh; local s name
+test_show_every_open_state() { fresh; local s
   for s in backlog:Backlog todo:Todo in-progress:"In Progress" in-review:"In Review" needs-commander:"Needs Commander"; do
     one 41 "state:${s%%:*}" project:Factory; t [ "$(show GH-41 | jq -r .state)" = "${s#*:}" ]; done; }
 test_show_closed_issue_is_done_or_canceled() { fresh

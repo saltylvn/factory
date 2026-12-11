@@ -46,7 +46,7 @@ test_only_inline_skills_name_the_writer() {
 test_declared_queue_use() {
   local s want
   for s in $skills; do
-    case "$s" in plan|approve|reason) want=write ;; status-report|sitrep) want=read ;; *) want=none ;; esac
+    case "$s" in plan|approve|reason) want='write' ;; status-report|sitrep) want='read' ;; *) want=none ;; esac
     t grep -qx "  queue: $want" "$here/skills/$s/SKILL.md"
   done
 }
