@@ -3,7 +3,7 @@
 # Deterministic (jq only), no model judgment. Implements the routing table in
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
-# Snapshot (queue-github.sh snapshot): {missions: [{id, state, labels[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
+# Snapshot (queue-github.sh snapshot): {missions: [{id, state, labels[], blockedBy[], project, pr: null | {ci: green|red|pending|none|unavailable,
 #            headAt, number, headSha, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
@@ -143,8 +143,8 @@ jq -ec --arg rl "$rl" --argjson off "$off" --argjson ledger "$ledger" --argjson 
       elif .state == "Todo" then act("breacher"; "build"; "human approval"; 4)
       elif .state == "In Review" and .pr != null then
         if .pr.ci == "red" then fix("ci"; "CI red")
-        elif .pr.ci != "green" then empty
-        elif $s == null or (.pr.headAt > $s.at) then review("CI green, no verdict on head")
+        elif (.pr.ci | IN("green", "unavailable") | not) then empty
+        elif $s == null or (.pr.headAt > $s.at) then review(if .pr.ci == "green" then "CI green, no verdict on head" else "CI unavailable (checks never ran), no verdict on head" end)
         elif $s.verdict == "CHANGES" then fix("changes"; "Sentinel round \($s.round)/3: changes")
         else empty end
       else empty end

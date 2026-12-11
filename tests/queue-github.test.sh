@@ -24,9 +24,10 @@ echo "$*" >> "$FIX/calls.log"
 if [ -n "${STUB_GH_FAIL_ON:-}" ]; then case "$*" in $STUB_GH_FAIL_ON) echo "gh: HTTP 502" >&2; exit 1 ;; esac; fi   # fail only the calls matching this glob
 case "${1:-}" in
   api)
-    shift; p=""
+    shift; p=""; jqf=""
     while [ $# -gt 0 ]; do
       case "$1" in
+        --jq) jqf="$2"; shift 2 ;;
         --hostname) [ "${2:-}" = github.com ] || exit 1; shift 2 ;;
         --paginate) shift ;;
         -X|--method|-f|-F|--field|--raw-field|--input) echo "gh stub: write refused: $*" >&2; exit 1 ;;
@@ -43,6 +44,10 @@ case "${1:-}" in
       repos/saltylvn/the-factory/issues/*/comments\?*)
         n="${p#repos/saltylvn/the-factory/issues/}"; n="${n%%/*}"
         f="$FIX/comments-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
+      repos/saltylvn/the-factory/actions/jobs/[0-9]*)   # a job (the drill: steps empty = the job never started)
+        n="${p#repos/saltylvn/the-factory/actions/jobs/}"
+        f="$FIX/job-$n.json"; [ -f "$f" ] || { echo "gh: HTTP 404" >&2; exit 1; }
+        if [ -n "$jqf" ]; then jq -r "$jqf" "$f"; else cat "$f"; fi ;;
       repos/saltylvn/the-factory/issues/[0-9]*)   # one issue (show); a missing fixture is a 404
         n="${p#repos/saltylvn/the-factory/issues/}"
         f="$FIX/issue-$n.json"; [ -f "$f" ] && cat "$f" || { echo "gh: HTTP 404" >&2; exit 1; } ;;
@@ -283,6 +288,22 @@ test_trail_failures_exit_8() { fresh; STUB_GH_FAIL_ON='*comments*' t closed bash
   jq -cn '[{body:"x"}]' > "$fix/comments-93.json"; t closed bash "$qg" trail GH-93; }                            # no created_at
 test_empty_answer_is_a_failure_exit_8() { board; : > "$fix/list-state_todo.json"; t closed bash "$qg" snapshot   # gh printed nothing, not even []
   : > "$fix/comments-93.json"; t closed bash "$qg" trail GH-93; }
+# Issue #213 (the drill): a check that failed without running a step (billing block) is "unavailable", never "red".
+ci_jobs() { # job-id... : PR 5 gets one failed check per id (url .../job/<id>); then pass job-<id>.json fixtures to the test
+  local ids=() i; for i in "$@"; do ids+=("{\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://github.com/saltylvn/the-factory/actions/runs/9/job/$i\"}"); done
+  local rollup; rollup="[{\"conclusion\":\"SUCCESS\"},$(IFS=,; echo "${ids[*]}")]"
+  jq -c --argjson r "$rollup" '.[0].statusCheckRollup = $r' "$fix/pr-5.json" > "$fix/pr-5.tmp" && mv "$fix/pr-5.tmp" "$fix/pr-5.json"; }
+test_snapshot_ci_unavailable_when_no_job_ran_a_step() { board; ci_jobs 501 502; echo '{"steps":[]}' > "$fix/job-501.json"; echo '{"steps":[]}' > "$fix/job-502.json"
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = unavailable ]; }
+test_snapshot_ci_red_when_a_failed_job_ran_steps() { board; ci_jobs 501; echo '{"steps":[{"name":"Checks"}]}' > "$fix/job-501.json"
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+test_snapshot_ci_red_when_one_failure_is_real() { board; ci_jobs 501 502; echo '{"steps":[]}' > "$fix/job-501.json"; echo '{"steps":[{"name":"x"}]}' > "$fix/job-502.json"
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+test_snapshot_ci_red_when_the_job_cannot_be_read() { board; ci_jobs 501   # no job fixture: the stub answers 404, so the failure stays a failure
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+test_snapshot_ci_red_when_the_check_has_no_job_url() { board   # the plain fixture: FAILURE with no detailsUrl
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+
 test_issue_text_never_reaches_stderr() { board
   iss 1 state:todo 'agent-ok,project:Factory' '' 'SECRET-BODY' | list state_todo; snap >/dev/null
   t [ "$(grep -c 'SECRET-BODY\|ignored' "$tmp/err")" -eq 0 ]; }
