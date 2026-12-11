@@ -1,4 +1,4 @@
-# Factory
+# The Factory
 
 My agentic software building system: the playbook, tools, skills and templates that every project I build starts from, plus the agent runtime my products use.
 

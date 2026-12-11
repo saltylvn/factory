@@ -1,4 +1,4 @@
-# Design: the Special Ops team (Factory build agents)
+# Design: the Special Ops team (The Factory's build agents)
 
 Status: **approved** by the Commander 2026-12-04 (naming and structure as-is) · Extends `../system-design.md` (Factory, roadmap 4 and 6)
 
