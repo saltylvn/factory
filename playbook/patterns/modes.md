@@ -18,7 +18,8 @@ How dispatch knows the Factory's mode and each repo's setting on every run. Desi
 **Express is not on yet:** see the preconditions under "Who may change the settings" and "Merge gate".
 
 ## Where the settings live
-One Linear document, **"Factory settings"**, in the **Factory** project. Dispatch fetches it with the Linear MCP `get_document` and pipes the markdown into `skills/dispatch/scripts/settings.sh`. The Commander edits it in Linear (later from the War Room Setup panel).
+**`ops/factory-settings.md`** in the repo, changed only by a pull request the Commander merges (the path is on `ops/risky-paths.txt`, so no agent can merge a change to it). Since phase 6 (decision record `2026-12-10-github-system-of-record.md`) it replaces the Linear document of the same name, which can no longer be read (the connector was removed on 2026-12-10).
+Read it with `bash skills/dispatch/scripts/settings-main.sh <root> ops/factory-settings.md`: it prints `STATE=ok` and the copy merged on the remote `main` branch, verified against its own git blob sha, or `STATE=dirty|unreadable` (hold: dispatch uses Guarded). Pipe the content into `skills/dispatch/scripts/settings.sh`. Dispatch itself is switched from the Linear document to this read in phase 6 step 5; until then the paragraphs below that mention Linear describe the old flow.
 
 The doc holds prose plus exactly **one** fenced `json` block:
 
