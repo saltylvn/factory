@@ -61,6 +61,82 @@ test_breacher_gh_api_reads_and_comments_allowed() {
   allowed breacher "git log --merges --oneline -5"; allowed breacher "grep -n merge README.md"
   allowed breacher "gh api repos/a/b/pulls/8/files && git merge-base HEAD origin/main"
 }
+# GH-210 Sentinel round 1, finding 1: the route and the call on different lines. The rule reads the whole command with each
+# newline turned into " ; ", so a variable set on one line and used on another is one command to it (red before the fix).
+test_breacher_merge_api_split_across_lines_blocked() {
+  # the route and the method flag in variables, the call on a third line (a real PUT merge)
+  blocked breacher "$(printf 'R=repos/a/b/pulls/8/merge\nM="-X PUT"\ngh api $M $R')"
+  blocked breacher "$(printf 'M="-X PUT"\nR=repos/a/b/pulls/8/merge\ngh api $M $R')"
+  blocked breacher "$(printf 'R=repos/a/b/pulls/8/merge\ngh api -X PUT "$R"')"
+  blocked breacher "$(printf 'cd w\nR=repos/a/b/pulls/8/merge\n\nM=PUT\ngh api -X $M $R -f merge_method=squash')"
+  blocked breacher "$(printf 'gh api -X PUT \\\nrepos/a/b/pulls/8/merge')"
+  # the call first, the route on a later line (a function body, a loop, a here-string)
+  blocked breacher "$(printf 'f() {\n  gh api -X PUT "$1"\n}\nf repos/a/b/pulls/8/merge')"
+  # GraphQL mutation fed through a heredoc, quoted or not, as -F query=@-, -f query=@-, or --input - with JSON
+  blocked breacher "$(printf "gh api graphql -F query=@- <<'Q'\nmutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }\nQ")"
+  blocked breacher "$(printf "gh api graphql -F query=@- <<'Q'\nmutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }\nQ")"
+  blocked breacher "$(printf "gh api graphql -F query=@- <<Q\nmutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }\nQ")"
+  blocked breacher "$(printf "gh api graphql --input - <<'Q'\n%s\nQ" '{"query":"mutation{enablePullRequestAutoMerge(input:{}){x}}"}')"
+  blocked breacher "$(printf "gh api graphql --input - <<'Q'\n%s\nQ" '{"query":"mutation{mergePullRequest(input:{}){x}}"}')"
+  blocked breacher "$(printf "gh api graphql -f query=@- <<-'Q'\n\tmutation { MERGEPULLREQUEST(input: {}) { x } }\n\tQ")"
+  # the mutation set in a variable on an earlier line
+  blocked breacher "$(printf "Q='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { x } }'\ngh api graphql -f query=\"\$Q\"")"
+  blocked breacher "$(printf "Q='mutation { enablePullRequestAutoMerge(input: {}) { x } }'\ngh api graphql -f query=\"\$Q\"")"
+}
+# Finding 4: the route stands BEFORE the call and there is no method or field flag, so the post-rule never looks at it
+# (it only reads `gh api` with -X/-f/-F/--input): only the route-before-call branch of the merge rule can block these.
+test_breacher_merge_route_before_call_blocked() {
+  blocked breacher 'U=repos/a/b/pulls/8/merge; gh api "$U" --jq .merged'
+  blocked breacher "$(printf 'U=repos/a/b/pulls/8/merge\ngh api "$U" --jq .merged')"
+  blocked breacher 'U=repos/a/b/pulls/8/merge && gh api "$U"'; blocked breacher 'U=repos/a/b/pulls/8/merge; gh api $U'
+  blocked breacher "U='repos/a/b/pulls/8/merge'; gh api \"\$U\""; blocked breacher 'U=repos/a/b/pulls/8/merge; /usr/bin/gh api "$U"'
+}
+test_breacher_multi_line_reads_allowed() {
+  allowed breacher "$(printf 'gh api repos/a/b/pulls/8/files\ngit merge-base HEAD origin/main')"
+  allowed breacher "$(printf 'N=8\ngh api repos/a/b/pulls/$N/files --jq length\ngit log --merges --oneline -5')"
+  allowed breacher "$(printf 'U=repos/a/b/pulls/8/files\ngh api "$U" --jq length')"
+  # a later line that starts with a path ending in /merge...: the newline is a separator, not part of the route's word
+  allowed breacher "$(printf 'gh api repos/a/b/pulls/8/files\n./scripts/merge.sh --dry-run')"
+  allowed breacher "$(printf 'gh api repos/a/b/pulls/8 --jq .merged\nbash tests/merge/run.sh')"
+  allowed breacher "$(printf "gh api graphql -F query=@- <<'Q'\nquery { viewer { login } }\nQ")"
+  allowed breacher "$(printf 'git merge-base HEAD origin/main\ngh api repos/a/b/issues/8/comments')"
+}
+# Finding 2: a mutation in a file (-F query=@file, -Fquery=@file, --input file.json) is read by the post-rule's file check,
+# which now refuses the two merge mutations as it refuses the review mutations.
+test_breacher_merge_mutation_in_file_blocked() {
+  printf 'mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }\n' >"$fh/merge.graphql"
+  printf 'mutation { enablePullRequestAutoMerge(input: {pullRequestId: "x"}) { clientMutationId } }\n' >"$fh/auto.graphql"
+  printf 'MUTATION { MERGEPULLREQUEST(input: {}) { x } }\n' >"$fh/mergeupper.graphql"
+  printf 'query { viewer { login } }\n' >"$fh/viewer.graphql"
+  printf '%s\n' '{"query":"mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }"}' >"$fh/merge.json"
+  printf '%s\n' '{"query":"mutation { enablePullRequestAutoMerge(input: {}) { x } }"}' >"$fh/auto.json"
+  printf '%s\n' '{"query":"mutation { mergePullRequest(input: {}) { x } }"}' >"$fh/mergeesc.json"
+  printf '%s\n' '{"query":"query { viewer { login } }"}' >"$fh/viewer.json"
+  x_blocked breacher "gh api graphql -F query=@$fh/merge.graphql"; x_blocked breacher "gh api graphql -Fquery=@$fh/merge.graphql"
+  x_blocked breacher "gh api graphql -F query=@$fh/auto.graphql"; x_blocked breacher "gh api graphql --field query=@$fh/auto.graphql"
+  x_blocked breacher "gh api graphql -F query=@$fh/mergeupper.graphql"
+  x_blocked breacher "gh api graphql --input $fh/merge.json"; x_blocked breacher "gh api graphql --input=$fh/auto.json"
+  x_blocked breacher "gh api graphql --input $fh/mergeesc.json"
+  x_allowed breacher "gh api graphql -F query=@$fh/viewer.graphql"; x_allowed breacher "gh api graphql --input $fh/viewer.json"
+}
+# Finding 3: the server decodes %XX in a path, so pulls/8/%6derge and pulls%2f8%2fmerge are the merge route. A breacher
+# `gh api` command with a %XX that also names pulls (the word itself may be percent-encoded) fails closed.
+test_breacher_merge_route_percent_encoded_blocked() {
+  blocked breacher "gh api -X PUT repos/a/b/pulls/8/%6derge"; blocked breacher "gh api -X PUT repos/a/b/pulls%2f8%2fmerge"
+  blocked breacher "gh api -X PUT repos/a/b/pulls/8/%6Derge"; blocked breacher "gh api repos/a/b/pulls/8/%6derge"
+  blocked breacher "gh api -X PUT repos/a/b/%70ulls/8/%6derge"; blocked breacher "gh api -X PUT repos/a/b/p%75lls/8/merge"
+  blocked breacher "gh api -X PUT repos/a/b/pul%6cs/8/merge"; blocked breacher "gh api -X PUT repos/a/b/pull%73/8/merge"
+  blocked breacher "gh api -X PUT repos/a/b/pulls/8/%6d%65%72%67%65"; blocked breacher "gh api -X PUT repos/a/b/PULLS%2F8%2FMERGE"
+  blocked breacher "gh api -X PUT 'repos/a/b/pulls/8/%6d'erge"; blocked breacher 'gh api -X PUT repos/a/b/pulls/8/%6\derge'
+  blocked breacher 'gh api -X PUT repos/a/b/pulls/8/%"6d"erge'; blocked breacher 'U=repos/a/b/pulls/8/%6derge; gh api "$U"'
+  blocked breacher "$(printf 'R=repos/a/b/pulls%%2f8%%2fmerge\ngh api -X PUT "$R"')"
+  blocked breacher "/opt/homebrew/bin/gh api -X PUT repos/a/b/pulls/8/%6derge"; blocked breacher "cd w && gh api -X PUT repos/a/b/pulls%2F8%2Fmerge"
+  # reads that do not name pulls, or have no %XX, stay allowed
+  allowed breacher "gh api 'search/issues?q=repo%3Aa%2Fb+is%3Apr'"; allowed breacher "gh api repos/a/b/issues/8/comments -f body='100% done'"
+  allowed breacher "gh api repos/a/b/pulls/8/files"; allowed breacher "gh api repos/a/b/pulls/8 --jq .merged"
+  allowed breacher "gh api repos/a/b/pulls/8/files --jq length && printf '%s\\n' ok"; allowed breacher "git log --format=%ad -3"
+  allowed breacher "gh api repos/a/b/issues/8/comments --jq '.[].body' | grep 'pulls 50%'"
+}
 
 # OPS-51: PRs only through breach-pr.sh (agent token); no gh login and no printing a token.
 test_breacher_token_rules() {

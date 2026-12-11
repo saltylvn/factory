@@ -54,6 +54,8 @@
 #   A target the guard cannot resolve ($VAR, glob, unknown folder) counts as the main checkout (fail closed).
 # GH-210: Breacher keeps `gh api` for reads and comment posts, so a merge through the API (REST pulls/<n>/merge with any
 #   method flag, GraphQL mergePullRequest / enablePullRequestAutoMerge) is blocked on the route, same as `gh pr merge`.
+#   The route is read across the whole command (newlines count as separators), a merge mutation in a body file is refused
+#   by the post-body file check, and a %XX in a `gh api` command that names pulls fails closed (percent-encoded route).
 # Text matching has limits (an escape or variable can dodge it): the merge gate's own checks are the second layer.
 # Only Bash, Write, Edit and NotebookEdit calls are judged; any other tool passes. Inline skill runs have no hook at all.
 set -euo pipefail
@@ -94,10 +96,15 @@ cwd="$(jq -r '.cwd | strings' <<<"$input")"
 SIG='[[:space:]*_>#`~-]*\[[[:space:]]*sentinel[[:space:]]*\]'
 # Cut to 4096 characters before any pipe: under pipefail a long body would make tr die of SIGPIPE (fail open).
 starts_sentinel() { local b="${1:0:4096}"; b="${b//[$'\n\r\t']/ }"; grep -Eiq "^${SIG}" <<<"$b"; }
-# text_forbidden <text> -> 0 if it names a review mutation, starts a body with [Sentinel] (also after a quote or =),
-# or carries an escape that could spell either (\uXXXX, \x5b, \133).
+# GH-210: the GraphQL merge mutations (mergePullRequest, enablePullRequestAutoMerge), any case. Breacher's route rule
+# (below) and the post-body file check share this one pattern.
+MERGE_MUT='(merge|enable)PullRequest(AutoMerge)?([^[:alnum:]_]|$)'
+# text_forbidden <text> -> 0 if it names a review mutation or a merge mutation (GH-210: a query read from a file never
+# shows in the command text), starts a body with [Sentinel] (also after a quote or =), or carries an escape that could
+# spell either (\uXXXX, \x5b, \133).
 text_forbidden() {
-  grep -q 'PullRequestReview' <<<"$1" || grep -Eiq -- "(^|[=@\"'({]|--body[[:space:]]+)${SIG}" <<<"$1" \
+  grep -q 'PullRequestReview' <<<"$1" || grep -Eiq -- "$MERGE_MUT" <<<"$1" \
+    || grep -Eiq -- "(^|[=@\"'({]|--body[[:space:]]+)${SIG}" <<<"$1" \
     || grep -Eq '\\([uU][0-9A-Fa-f]{4}|x5[bB]|133)' <<<"$1"
 }
 # file_forbidden <file> <json 0|1> -> 0 if a post body file must be refused. JSON (always for --input, else when it
@@ -370,16 +377,29 @@ done
 
 # GH-210 (found in the GH-144 drill): Breacher keeps `gh api` (reads, comment posts), so a merge through the API is
 # matched on the route itself: REST pulls/<n>/merge with any method flag, and the GraphQL mergePullRequest and
-# enablePullRequestAutoMerge mutations. Case-insensitive, as written and with quotes and backslashes removed; the route
-# may stand before `gh api` on the line (U=repos/a/b/pulls/8/merge; gh api -X PUT "$U"). Same block as `gh pr merge`.
-# One grep (a fork per guarded call), breacher only: every other role is refused `gh api` outright above. A route a
-# script file or a runtime-built word spells is not seen (the limit of a text match); the App token's scope and the
-# merge gate's checks cover that.
+# enablePullRequestAutoMerge mutations. Case-insensitive, as written and with quotes and backslashes removed. Same block
+# as `gh pr merge`.
+# Round 1 (Sentinel): the rule reads the WHOLE command, each newline turned into " ; ": the route may stand before the call
+# (U=repos/a/b/pulls/8/merge; gh api -X PUT "$U") or after it (a heredoc body), on the same line or on another one (a
+# variable set on line 1, the call on line 3). The separator has spaces so a word on the next line (./scripts/merge.sh)
+# is not glued to the route before it. A mutation read from a file (-F query=@file, --input file.json) is refused by
+# text_forbidden through the post-body file check below. A percent-encoded route (the server decodes pulls/8/%6derge to
+# pulls/8/merge, and pulls%2f8%2fmerge likewise) fails closed: a %XX in a `gh api` command that also names pulls (the
+# word itself may be encoded) is blocked, so a read with an encoded pulls query takes -f fields instead.
+# A fork per guarded call for the route grep, three more only when the command holds a %; breacher only: every other role
+# is refused `gh api` outright above. A route a script file or a runtime-built word spells is not seen (the limit of a text
+# match); the App token's scope and the merge gate's checks cover that.
 if [ "$role" = "breacher" ]; then
-  MROUTE="pulls/[^[:space:]]*/merge([^[:alnum:]_-]|$)|(merge|enable)PullRequest(AutoMerge)?([^[:alnum:]_]|$)"
+  MROUTE="pulls/[^[:space:]]*/merge([^[:alnum:]_-]|$)|${MERGE_MUT}"
   GAPI="${CMDW}gh(${S}[^;&|]*)?${S}api([^[:alnum:]_./-]|$)"
-  if grep -Eiq -e "${GAPI}.*(${MROUTE})" -e "(${MROUTE}).*${GAPI}" <<<"$rcmd"$'\n'"$rncmd"; then
+  flat="${rcmd//$'\n'/ ; }"; nflat="${rncmd//$'\n'/ ; }"
+  if grep -Eiq -e "${GAPI}.*(${MROUTE})" -e "(${MROUTE}).*${GAPI}" <<<"$flat"$'\n'"$nflat"; then
     block "$(head -c 80 <<<"$cmd")"
+  fi
+  PULLS='(p|%70)(u|%75)(l|%6c)(l|%6c)(s|%73)'
+  if [[ "$nflat" == *%* ]] && grep -Eiq -- "$GAPI" <<<"$nflat" && grep -Eiq -- '%[0-9a-f]{2}' <<<"$nflat" \
+     && grep -Eiq -- "$PULLS" <<<"$nflat"; then
+    block "percent-encoded gh api route: $(head -c 80 <<<"$cmd")"
   fi
 fi
 
@@ -428,7 +448,7 @@ if [ "$role" != "sentinel" ]; then
       bcontent="$(head -c 4096 "$bf")"
       if starts_sentinel "$bcontent" || grep -q 'PullRequestReview' "$bf"; then block "post: body file signed [Sentinel] or a review mutation"; fi
       isjson=0; [[ "$m" == *--input* ]] && isjson=1
-      if file_forbidden "$bf" "$isjson"; then block "post: body file signed [Sentinel], a review mutation, an escape or bad JSON"; fi
+      if file_forbidden "$bf" "$isjson"; then block "post: body file signed [Sentinel], a review or merge mutation, an escape or bad JSON"; fi
     done < <(grep -oE -- "(--body-file|--input|--field)(=|${S}+)[^[:space:]]+|(^|${S})-[[:alnum:]]*F${S}*[^[:space:]]+|=@[^[:space:]]+" <<<"$head1" || true)
   fi
 fi
