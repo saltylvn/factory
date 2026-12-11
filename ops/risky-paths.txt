@@ -52,6 +52,9 @@ scripts/with-check-slot.sh
 scripts/verify-actors.sh
 scripts/app-token.sh
 scripts/linear-token.sh
+# One-time Linear migration tools (phase 6): they write issues as the Dispatcher App; the Linear removal PR deletes them and these lines.
+scripts/migrate-linear-csv.py
+scripts/migrate-linear-apply.sh
 scripts/trust-check.sh
 ops/sprint.env
 ops/dispatch.env

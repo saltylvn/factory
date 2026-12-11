@@ -23,7 +23,7 @@ Option 3. The dispatch scripts keep reading the JSON shapes they read from Linea
 1. **State lives in labels, not a Projects Status field.** `saltylvn` is a personal account, and GitHub Apps cannot read or write user-owned Projects (v2); GitHub's own community threads (#46681, #192922) say only a classic personal token can. A label is written with an App token and each change is an attributed event on the issue. A Projects board can still list the issues, but it is a view, not the source of truth.
 2. **One queue repo, `saltylvn/the-factory`,** with a `project:<name>` label per ticket, instead of tickets in each product repo. One token scope, one list, ids stay unique. PRs still open in each product repo.
 3. **Ids are `GH-<issue number>`.** The shape matches the id checks in 10 scripts (`^[A-Z]+-[0-9]+$`; `git grep -F '[A-Z]+-[0-9]+'` outside `tests/` and `playbook/`), so none of them changes. Old `OPS-` and `SLTY-` ids remain in history and in a marker in each migrated issue.
-4. **The migration reads a Linear CSV export, not the API.** The connector is disconnected. The CSV has no comments and no issue relations, so blockers on open tickets are linked again by hand on GitHub.
+4. **The migration reads a Linear CSV export, not the API.** The connector is disconnected. The CSV has no comments, but its "Blocked by" column is read: the migration tools link blockers between open tickets on GitHub, and every other Linear blocker is listed in the issue footer.
 5. **Project priority is not carried over** (GitHub has no equivalent). Ticket priority (`priority:*` labels) and due date (the milestone's) are. It can come back as a column in `ops/projects.tsv`.
 
 ## Why
