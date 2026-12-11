@@ -13,7 +13,7 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 - The Factory turns a ticket into a reviewed, tested, merged pull request, with agents doing the work and tested scripts making every approve and merge decision.
 - The pipeline works today. What is left for v1 is the **trust layer**: every agent acts under its own identity, every claim is checked against that identity, and GitHub re-checks who did what. All of it is built and tested; none of it is switched on yet.
 - v1 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode.
-- Right after v1, the work queue moves from Linear to GitHub Issues and Projects, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
+- Right after v1, the work queue moves from Linear to GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
 
 ## 2. The value: what this brings a software engineer
 
@@ -50,7 +50,7 @@ Not doing:
 flowchart LR
   YOU(("You<br/>decide"))
   PL["Planner · Opus<br/>design doc + tickets"]
-  TP{{"Work queue<br/>Linear today → GitHub Issues + Projects"}}
+  TP{{"Work queue<br/>Linear today → GitHub Issues + labels"}}
   DS{{"Dispatch<br/>route.sh decides"}}
   BU["Builder · Sonnet<br/>one PR per ticket"]
   GH[("GitHub<br/>PR + CI")]
@@ -74,7 +74,7 @@ flowchart LR
 - **Shape:** orchestrator-worker. Dispatch is tested code that turns the board into actions; workers are subagents with a fresh context per ticket and one git worktree each.
 - **Models by stage:** Opus for judgment (plan, review), Sonnet for builds and checks, Haiku for research and status reports.
 - **Trust layer:** the guard enforces least privilege at the tool boundary; one GitHub App per role (builder, sentinel, merger) gives every action an issued identity; the attest job runs on GitHub's servers so the party that benefits never checks itself.
-- **Work queue:** moving from Linear to GitHub Issues and Projects (D12, Appendix A).
+- **Work queue:** moving from Linear to GitHub Issues with state labels (D12, Appendix A, decision record 2026-12-10).
 
 Principles, named (each explained in the decision that applies it): policy as code (D2), maker-checker and separation of duties (D3, D4), least privilege (D5), fail closed (D7), bounded loops (D3, D14), human on the loop (D8), one system of record (D12), no bottlenecks, ever (D14). Simple builds win: anything that does not serve the plan is cut, through a PR that is easy to reverse.
 
@@ -201,7 +201,7 @@ Live PR and ticket status: the Linear milestone and the GitHub pull request list
 | 3. Harden and rename | Close the gaps reviews found. A one-page threat model (a compromised agent, a prompt-injected ticket, a stolen key, a forged review), each threat mapped to its control and test. Runbooks: key rotation every 90 days and replacement in under 15 minutes; reverting a bad merge; rebuilding after losing the Mac. Alerts for four events only: main CI red, a hold that needs me, a free-tier limit near, the kill switch on. The repo name is `the-factory` everywhere | gate fail-closed fix, registry from remote main, threat model, runbooks, alerts, 277 | The strict gate holds on an empty review list; every threat has a control and a test; the rename has a test | Gate fix (#109), rename (#113), gate hardening (#115), threat model and runbooks (#125) and the guard follow-up (#127) merged. Alerts remain (the channel is my choice) |
 | 4. The drill | One throwaway ticket from plan to merge with every boundary tripped on purpose, plus a prompt-injected ticket and one end-to-end revert | 77 | Every item checked off with evidence on the ticket | Not started |
 | 5. Cutover | Identity strict and attest enforcing, together; then one PR through in strict mode | cutover PR | The strict-mode PR merges and its decision record shows verified actors | After the drill |
-| 6. Move the work queue to GitHub | Tickets, states, labels, milestones, settings and the decision log move from Linear to GitHub Issues, Projects and the repo; dispatch and the skills read and write GitHub; Linear is switched off (Appendix A) | to be filed in GitHub | One ticket runs from plan to merge with no Linear call, and the Projects board shows every stage | First after v1; design needs my approval first |
+| 6. Move the work queue to GitHub | Tickets, states, labels, milestones, settings and the decision log move from Linear to GitHub Issues, labels and the repo; dispatch and the skills read and write GitHub; Linear is switched off (Appendix A) | to be filed in GitHub | One ticket runs from plan to merge with no Linear call, and the issue's labels, comments and PR show every stage | First after v1; design needs my approval first |
 | Beside phases 2 to 5: speed lane | Parallel tests and check slots, no builder cold start, automatic resume, worktree cleanup, STATUS.md, the "no bottlenecks" rule in code | 270, 269, 271, 272, 200, 275, 71 | Each ticket's own measure is met | 270 merged; the rest queued |
 | After phase 6 | A repo onboarding checklist (registry row, check command, risky paths, App install, CI); an eval run before any agent's model changes, and the Claude Code version pinned to the one the guard was tested on; Claude usage per run in the metrics; speed 1 to 4 (self-review, risk-tiered review, no overlapping builds, affected tests only); Actions-minutes tracking; then the declutter | 212, 264 to 267, 274, 276, 75 | Each has a measure before it starts | Waits, by my order |
 | 7. the-war-room (last phase) | The oversight tool: one view of how the agents orchestrate the pipeline, built on GitHub as the single source. Live board of every ticket's stage and which agent holds it; each agent's actions under its App identity; review rounds, holds and escalations with their reasons; the metrics in section 11 (cycle time, CI time, first-pass approvals, Actions minutes, Claude usage); the kill switch state. Read-only: it shows, it never acts. Once it covers their reports, Overwatch and `/status-report` are retired (approved 2026-12-09) | 212, 268 (metrics design) and new GitHub issues | Design approved first; every metric in section 11 shows live from GitHub data; nothing in it can change the pipeline; Overwatch and `/status-report` removed | After phase 6, so it is built once, on GitHub data. Until then: the GitHub Projects board, PR timelines and Actions give the view |
@@ -292,12 +292,12 @@ How it gets built (one PR each, test first):
 
 1. **Design sign-off:** this appendix becomes a decision record; I approve it before any code.
 2. **Queue interface in dispatch** (`playbook/patterns/queue-interface.md`): list work, move work, sign a record, read the trail, read settings, with a contract test; Linear keeps working unchanged until the switch.
-3. **GitHub adapter:** the same contract test passes against GitHub Issues and Projects (with mocked API calls).
+3. **GitHub adapter:** the same contract test passes against GitHub Issues with state labels (with mocked API calls).
 4. **Migration script:** reads a Linear CSV export (the connector is disconnected; the CSV has no comments or relations, so blockers are linked again by hand), copies open and Backlog tickets to GitHub issues, idempotent (each issue carries its Linear id, so a re-run never duplicates), dry run first. Done and cancelled tickets stay in Linear as a read-only archive, with a CSV snapshot in the repo.
 5. **Switch:** dispatch, skills, agents and War Room read GitHub; one ticket runs plan to merge with no Linear call.
 6. **Remove** (approved 2026-12-09; not before step 5, so dispatch never runs without a replacement): the Linear MCP servers, `linear-token.sh`, the Linear apps, `settings-audit.sh` and the settings-doc audit, the dispatch-log and decision-log mirrors to Linear, and the log-issue pointers in `ops/dispatch.env` (they point at cancelled issues); close #108. Nothing in Linear is deleted. The current War Room is not extended on Linear data; it is rebuilt in phase 7 on GitHub.
 
-Consider before approving: GitHub API rate limits (5,000 requests an hour per App, enough for this pace), Projects field automation (built-in workflows on the free plan move items on PR open and merge), and keeping Overwatch read-only.
+Consider before approving: GitHub API rate limits (5,000 requests an hour per App, enough for this pace), how state labels get set (the Dispatcher App writes them; GitHub Apps cannot use user-owned Projects, so nothing moves items automatically and a board is only a view), and keeping Overwatch read-only.
 
 ## Changelog
 

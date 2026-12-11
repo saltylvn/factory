@@ -41,4 +41,6 @@ Linear's last working code is tagged `linear-adapter-last` before it is removed.
 ## Known gaps
 
 - No project priority (the draft's `projectPriority`): only ticket priority and due date steer the order.
+- A blocker in another repository shows as `GH-<its number>`, which can equal a queue id. It still blocks (fails safe), but the id can mislead.
+- `gh pr list` reads at most 30 open PRs per ticket search; the body must cite `GH-<n>`, so a wrong PR is never taken, but a right one beyond 30 would be missed.
 - The `trail` and `snapshot` reads use the caller's `gh` login; the write side uses the Dispatcher App.

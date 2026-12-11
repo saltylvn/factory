@@ -31,6 +31,7 @@ esac
 api_list() {
   local o
   o="$(gh api --hostname github.com --paginate "$1")" || die "gh api failed: ${1%%\?*}"
+  [ -n "$o" ] || die "empty answer from GitHub: ${1%%\?*}"   # an empty list prints [], so nothing at all is a fault
   jq -cs 'if all(.[]; type == "array") then add // [] else error("not a list") end' <<<"$o" 2>/dev/null \
     || die "unexpected answer from GitHub: ${1%%\?*}"
 }
@@ -92,10 +93,11 @@ blockers_named() {
 # The open PR that cites GH-<n> in its body, shaped as route.sh reads it, or null.
 pr_for() {
   local n="$1" repo="$2" o
-  o="$(gh pr list --repo "$repo" --state open --search "GH-$n in:body" --limit 5 \
+  o="$(gh pr list --repo "$repo" --state open --search "GH-$n in:body" --limit 30 \
         --json number,headRefOid,body,commits,reviews,statusCheckRollup)" || die "gh pr list failed"
   jq -c --arg n "$n" '
-    [.[] | select((.body // "") | test("(^|[^A-Za-z0-9-])GH-" + $n + "([^0-9]|$)"))] | .[0] // null
+    if type != "array" then error("not a list") else . end
+    | [.[] | select((.body // "") | test("(^|[^A-Za-z0-9-])GH-" + $n + "([^0-9]|$)"))] | .[0] // null
     | if . == null then null else
         {number, headSha: .headRefOid, headAt: (.commits[-1].committedDate // null),
          reviews: [(.reviews // [])[] | {body, at: .submittedAt}],
@@ -109,10 +111,12 @@ pr_for() {
 case "$op" in
   snapshot)
     list="$(collect state:todo state:in-progress state:in-review)" || exit 8
+    rows="$(jq -c '.[]' <<<"$list")" || exit 8
     out=""
     while IFS= read -r m; do
       [ -n "$m" ] || continue
-      n="$(jq -r .number <<<"$m")"; state="$(jq -r .state <<<"$m")"
+      n="$(jq -r .number <<<"$m")" || exit 8
+      state="$(jq -r .state <<<"$m")" || exit 8
       extra='{}'
       if [ "$state" = Todo ]; then
         b="$(blockers_open "$n")" || exit 8
@@ -125,15 +129,17 @@ case "$op" in
       fi
       one="$(jq -c --argjson x "$extra" 'del(.number, .description) + $x' <<<"$m")" || exit 8
       out+="$one"$'\n'
-    done <<<"$(jq -c '.[]' <<<"$list")"
-    printf '%s' "$out" | jq -cs '{missions: .}'
+    done <<<"$rows"
+    res="$(printf '%s' "$out" | jq -cs '{missions: .}')" || exit 8
+    printf '%s\n' "$res"
     ;;
   tickets)
     list="$(collect "state:$2")" || exit 8
+    rows="$(jq -c '.[]' <<<"$list")" || exit 8
     out=""
     while IFS= read -r m; do
       [ -n "$m" ] || continue
-      n="$(jq -r .number <<<"$m")"
+      n="$(jq -r .number <<<"$m")" || exit 8
       extra='{}'
       if [ "$2" = backlog ]; then
         b="$(blockers_named "$n")" || exit 8
@@ -141,8 +147,9 @@ case "$op" in
       fi
       one="$(jq -c --argjson x "$extra" '{id, state, labels, project, description} + $x' <<<"$m")" || exit 8
       out+="$one"$'\n'
-    done <<<"$(jq -c '.[]' <<<"$list")"
-    printf '%s' "$out" | jq -cs '{tickets: .}'
+    done <<<"$rows"
+    res="$(printf '%s' "$out" | jq -cs '{tickets: .}')" || exit 8
+    printf '%s\n' "$res"
     ;;
   trail)
     n="${2#GH-}"

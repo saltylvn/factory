@@ -2,7 +2,7 @@
 # Tests for skills/dispatch/scripts/queue-github.sh (phase 6, D12): the work queue read from GitHub Issues, printed as
 # the JSON the dispatch scripts already read from Linear. gh is a stub that serves fixtures and refuses anything it was
 # not told to serve, so a stray call fails the test. The contract tests pipe the adapter's output into the REAL
-# consumers (route.sh) and compare it with the same facts in the Linear shape. Usage: bash tests/queue-github.test.sh
+# consumers (route.sh, budget.sh, auto-approve.sh) and compare it with the same facts in the Linear shape. Usage: bash tests/queue-github.test.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 qg="$here/skills/dispatch/scripts/queue-github.sh"
@@ -21,6 +21,7 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FIX/calls.log"
 [ -z "${STUB_GH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+if [ -n "${STUB_GH_FAIL_ON:-}" ]; then case "$*" in $STUB_GH_FAIL_ON) echo "gh: HTTP 502" >&2; exit 1 ;; esac; fi   # fail only the calls matching this glob
 case "${1:-}" in
   api)
     shift; p=""
@@ -148,6 +149,12 @@ test_contract_priority_and_due_steer_the_order() { fresh
     iss 3 state:todo agent-ok,project:Factory 2026-12-10T00:00:00Z; } | list state_todo
   t [ "$(bash "$qg" snapshot 2>/dev/null | ROUTE_MAX_BREACHER=1 ROUTE_MAX_ACTIONS=1 route | jq -r '.actions[0].mission')" = GH-3 ]; }   # the nearest due date wins
 
+test_contract_auto_approve_accepts_the_tickets() { fresh   # the real input check: a bad shape is exit 2; no settings doc reads as guarded, exit 0
+  iss 20 state:backlog agent-ok,project:Factory '' $'Goal\n\n## Acceptance criteria\n- x' | list state_backlog
+  iss 9 state:in-progress '' | jq -cs '.' > "$fix/blocked-20.json"
+  local c; c="$(code bash -c "bash '$qg' tickets backlog | jq -c '. + {doc: \"no settings here\"}' | bash '$here/skills/dispatch/scripts/auto-approve.sh'")"
+  t [ "$c" -eq 0 ]; t [ "$(jq -r .mode "$tmp/out")" = guarded ]; }
+
 # ---- tickets: Backlog (auto-approve.sh) and Needs Commander (merge gate) ----
 test_tickets_backlog_shape() { fresh
   { iss 20 state:backlog agent-ok,project:Factory '' $'Goal\n\n## Acceptance criteria\n- x'; iss 21 state:backlog project:frame '' ''; } | list state_backlog
@@ -183,7 +190,31 @@ test_bad_issue_number_exit_8() { board; jq -cn '[{number: "1; rm", state:"open",
   local c; c="$(code bash "$qg" snapshot)"; t [ "$c" -eq 8 ]; t [ ! -s "$tmp/out" ]; }
 test_unknown_op_and_extra_args() { fresh; t [ "$(code bash "$qg")" -eq 2 ]; t [ "$(code bash "$qg" frobnicate)" -eq 2 ]; t [ "$(code bash "$qg" snapshot extra)" -eq 2 ]; }
 test_missing_registry_exit_8() { board; mv "$root/ops/projects.tsv" "$root/ops/projects.off"
-  local c; c="$(code bash "$qg" snapshot)"; mv "$root/ops/projects.off" "$root/ops/projects.tsv"; t [ "$c" -eq 8 ]; }
+  local c; c="$(code bash "$qg" snapshot)"; mv "$root/ops/projects.off" "$root/ops/projects.tsv"; t [ "$c" -eq 8 ]; t [ ! -s "$tmp/out" ]; }
+# closed <cmd>...: the command exits 8 and prints nothing on stdout. STUB_GH_FAIL_ON=<glob> fails only the gh calls whose
+# arguments match, so each call after the first list call is tested on its own (a dependency lookup that fails must
+# never read as "no blockers", a PR lookup that fails never as "no PR").
+closed() { local c; c="$(code "$@")"; [ "$c" -eq 8 ] && [ ! -s "$tmp/out" ]; }
+test_failing_blocked_by_call_exit_8() { board
+  STUB_GH_FAIL_ON='*dependencies*' t closed bash "$qg" snapshot
+  fresh; iss 20 state:backlog agent-ok,project:Factory | list state_backlog
+  STUB_GH_FAIL_ON='*dependencies*' t closed bash "$qg" tickets backlog; }
+test_malformed_blocked_by_exit_8() { board; echo '{"message":"Not Found"}' > "$fix/blocked-1.json"
+  t closed bash "$qg" snapshot
+  fresh; iss 20 state:backlog agent-ok,project:Factory | list state_backlog; echo '[1]' > "$fix/blocked-20.json"
+  t closed bash "$qg" tickets backlog; }
+test_failing_pr_list_exit_8() { board; STUB_GH_FAIL_ON='pr list*' t closed bash "$qg" snapshot; }
+test_malformed_pr_list_exit_8() { board; echo 'not json' > "$fix/pr-4.json"; t closed bash "$qg" snapshot
+  echo '{"x":{"body":"Closes GH-4","number":41,"headRefOid":"0123456789abcdef0123456789abcdef01234567","commits":[],"reviews":[],"statusCheckRollup":[]}}' > "$fix/pr-4.json"
+  t closed bash "$qg" snapshot; }        # an object, not a list of PRs
+test_failing_tickets_list_exit_8() { fresh; iss 20 state:backlog agent-ok,project:Factory | list state_backlog
+  STUB_GH_FAIL_ON='*labels=state:backlog*' t closed bash "$qg" tickets backlog
+  STUB_GH_FAIL_ON='*labels=state:needs-commander*' t closed bash "$qg" tickets needs-commander; }
+test_trail_failures_exit_8() { fresh; STUB_GH_FAIL_ON='*comments*' t closed bash "$qg" trail GH-93
+  jq -cn '[{created_at:"2026-12-10T17:00:00Z"}]' > "$fix/comments-93.json"; t closed bash "$qg" trail GH-93      # no body
+  jq -cn '[{body:"x"}]' > "$fix/comments-93.json"; t closed bash "$qg" trail GH-93; }                            # no created_at
+test_empty_answer_is_a_failure_exit_8() { board; : > "$fix/list-state_todo.json"; t closed bash "$qg" snapshot   # gh printed nothing, not even []
+  : > "$fix/comments-93.json"; t closed bash "$qg" trail GH-93; }
 test_issue_text_never_reaches_stderr() { board
   iss 1 state:todo 'agent-ok,project:Factory' '' 'SECRET-BODY' | list state_todo; snap >/dev/null
   t [ "$(grep -c 'SECRET-BODY\|ignored' "$tmp/err")" -eq 0 ]; }
