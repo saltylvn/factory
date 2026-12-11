@@ -52,6 +52,19 @@ test_agent_token_blocked_every_role() {
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-push.sh /w"
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-pr.sh o/r --title t"
 }
+# Dispatcher App: no role runs the queue writer (an agent that did would pass app-token.sh's caller check and write the queue).
+test_queue_writer_blocked_every_role() {
+  local r c
+  for r in breacher sentinel sentinel-team recon overwatch planner; do
+    for c in 'bash ~/Builder/skills/dispatch/scripts/queue-github-write.sh move GH-1 done' 'bash skills/dispatch/scripts/queue-github-write.sh setup' \
+             'bash ~/Builder/skills/dispatch/scripts/"queue-github-write.sh" move GH-1 done' "bash ~/Builder/skills/dispatch/scripts/'queue-github-write.sh' move GH-1 done" \
+             'cd skills/dispatch/scripts && ./queue-github-write.sh create k < /tmp/j' 'printf x | bash /x/queue-github-write.sh comment GH-1 k'; do
+      blocked "$r" "$c"
+    done
+    allowed "$r" "cat ~/Builder/skills/dispatch/scripts/queue-github.sh"      # the read side is a different script
+    allowed "$r" "bash tests/queue-github-write.test.sh"                       # its test is not the writer (an agent editing the writer must be able to run it)
+  done
+}
 # OPS-100: only Breacher opens PRs as the agent app; every read-only role is blocked from breach-pr.sh too.
 test_breach_pr_blocked_read_only_roles() {
   for r in sentinel sentinel-team recon overwatch planner; do

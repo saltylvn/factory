@@ -27,6 +27,13 @@ t [ "$(bash "$here/scripts/identity.sh" get merger github_login)" = "factory-mer
 t [ "$(bash "$here/scripts/identity.sh" get breacher github_user_id)" = "366234702" ]
 t [ "$(bash "$here/scripts/identity.sh" get sentinel github_user_id)" = "367144694" ]
 t [ "$(bash "$here/scripts/identity.sh" get merger github_user_id)" = "367145658" ]
+# The Dispatcher App (queue writer): its ids resolve to role dispatch and to no other role.
+t [ "$(bash "$here/scripts/identity.sh" get dispatch github_app_id)" = "6161954" ]
+t [ "$(bash "$here/scripts/identity.sh" get dispatch github_login)" = "factory-dispatcher-agent[bot]" ]
+t [ "$(bash "$here/scripts/identity.sh" get dispatch github_user_id)" = "367673249" ]
+t [ "$(bash "$here/scripts/identity.sh" role-of github 367673249)" = "dispatch" ]
+t [ "$(bash "$here/scripts/identity.sh" role-of github 'factory-dispatcher-agent[bot]')" = "dispatch" ]
+t [ "$(bash "$here/scripts/identity.sh" role-of github-app 6161954)" = "dispatch" ]
 t grep -qx 'ops/identities.tsv' "$here/ops/risky-paths.txt"
 for f in scripts/identity.sh scripts/app-token.sh scripts/linear-token.sh; do t grep -qx "$f" "$here/ops/risky-paths.txt"; done
 
@@ -125,12 +132,13 @@ cfg="$tmp/cfg"
 printf 'FACTORY_APP_ID=11\nFACTORY_APP_INSTALLATION_ID=22\n' > "$cfg/app.env"; echo "fake key" > "$cfg/agent-app.pem"
 printf 'FACTORY_APP_ID=33\nFACTORY_APP_INSTALLATION_ID=44\n' > "$cfg/app-sentinel.env"; echo "fake key" > "$cfg/app-sentinel.pem"
 printf 'FACTORY_APP_ID=55\nFACTORY_APP_INSTALLATION_ID=66\n' > "$cfg/app-merger.env"; echo "fake key" > "$cfg/app-merger.pem"
+printf 'FACTORY_APP_ID=77\nFACTORY_APP_INSTALLATION_ID=88\n' > "$cfg/app-dispatch.env"; echo "fake key" > "$cfg/app-dispatch.pem"
 chmod 600 "$cfg"/*
 # Allowed callers: a minimal script at the allowed path that prints the minted token.
 caller() { # <relpath> : makes $fr/<relpath> call app-token.sh with its own args
   printf '#!/usr/bin/env bash\nt="$(bash "%s/scripts/app-token.sh" "$@")" || exit $?\nprintf "%%s\\n" "$t"\n' "$fr" > "$fr/$1"
 }
-for p in skills/breach/scripts/breach-push.sh skills/breach/scripts/breach-pr.sh skills/sentinel/scripts/review.sh skills/dispatch/scripts/merge-gate.sh skills/dispatch/scripts/other.sh skills/breach/scripts/review.sh; do caller "$p"; done
+for p in skills/breach/scripts/breach-push.sh skills/breach/scripts/breach-pr.sh skills/sentinel/scripts/review.sh skills/dispatch/scripts/merge-gate.sh skills/dispatch/scripts/queue-github-write.sh skills/dispatch/scripts/other.sh skills/breach/scripts/review.sh; do caller "$p"; done
 run() { FACTORY_CONFIG_DIR="$cfg" PATH="$tmp/bin:$PATH" bash "$@"; }
 mint() { rm -f "$fr/curl.log"; set +e; run "$@" >"$tmp/out" 2>"$tmp/err"; mrc=$?; set -e; }
 
@@ -146,6 +154,9 @@ t [ "$mrc" -eq 0 ]; t grep -q '/app/installations/44/access_tokens$' "$fr/curl.l
 t grep -qF '"permissions":{"contents":"read","pull_requests":"write"}' "$fr/curl.log"      # least privilege for the reviewer
 mint "$fr/skills/dispatch/scripts/merge-gate.sh" merger o/factory
 t [ "$mrc" -eq 0 ]; t grep -q '/app/installations/66/access_tokens$' "$fr/curl.log"
+mint "$fr/skills/dispatch/scripts/queue-github-write.sh" dispatch o/factory
+t [ "$mrc" -eq 0 ]; t grep -q '/app/installations/88/access_tokens$' "$fr/curl.log"
+t grep -qF '"permissions":{"issues":"write"}' "$fr/curl.log"                                  # least privilege for the queue writer
 
 # wrong caller or wrong role/caller pair: exit 10, curl never runs, no token anywhere
 refused() { # <expected rc> <args...>
@@ -159,6 +170,10 @@ refused 10 "$fr/skills/breach/scripts/review.sh" sentinel o/factory             
 refused 10 "$fr/skills/breach/scripts/breach-pr.sh" merger o/factory                  # breacher's script, merger's role
 refused 10 "$fr/skills/sentinel/scripts/review.sh" breacher o/factory                 # sentinel's script, breacher's role
 refused 10 "$fr/skills/dispatch/scripts/merge-gate.sh" sentinel o/factory
+refused 10 "$fr/skills/dispatch/scripts/other.sh" dispatch o/factory                  # dispatch role, not the writer
+refused 10 "$fr/skills/dispatch/scripts/merge-gate.sh" dispatch o/factory
+refused 10 "$fr/skills/dispatch/scripts/queue-github-write.sh" merger o/factory       # the writer, another role
+refused 10 "$fr/skills/dispatch/scripts/queue-github-write.sh" breacher o/factory
 refused 2 "$fr/skills/breach/scripts/breach-pr.sh" planner o/factory                  # role with no App token
 refused 2 "$fr/skills/breach/scripts/breach-pr.sh" breacher no-slash
 refused 2 "$fr/skills/breach/scripts/breach-pr.sh" breacher other/factory              # owner is not the Factory's account
@@ -176,6 +191,8 @@ rm -f "$cfg/app-sentinel.pem"; mint "$fr/skills/sentinel/scripts/review.sh" sent
 t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]; t grep -q 'private key missing' "$tmp/err"
 echo "fake key" > "$cfg/app-sentinel.pem"; chmod 600 "$cfg/app-sentinel.pem"
 rm -f "$cfg/app-merger.env"; mint "$fr/skills/dispatch/scripts/merge-gate.sh" merger o/factory; t [ "$mrc" -eq 8 ]
+rm -f "$cfg/app-dispatch.env"; mint "$fr/skills/dispatch/scripts/queue-github-write.sh" dispatch o/factory; t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]
+printf 'FACTORY_APP_ID=77\nFACTORY_APP_INSTALLATION_ID=88\n' > "$cfg/app-dispatch.env"; chmod 600 "$cfg/app-dispatch.env"
 STUB_API_FAIL=1 mint "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory; t [ "$mrc" -eq 8 ]
 t bash -c '! grep -q "fake key" "$1" "$2"' _ "$tmp/out" "$tmp/err"
 

@@ -17,4 +17,4 @@ recon	-	-	-	-	research	Recon Agent	agent	plan	haiku	-	recon	plan	research	Recon@
 build-team	-	-	-	-	build-team	Strike Team	agent	build	sonnet	opus	-	build	build	-
 review-team	-	-	-	-	review-team	Overwatch Team	agent	review	sonnet	-	-	review	review-readonly	-
 complete	-	-	-	-	complete	Debrief Agent	agent	complete	haiku	-	-	commander	close	Debrief@-..-
-dispatch	-	-	-	-	dispatch	Dispatcher	script	all	-	-	dispatch	commander	dispatch	Overwatch@-..9999-12-31T00:00:00Z
+dispatch	factory-dispatcher-agent[bot]	367673249	6161954	-	dispatch	Dispatcher	script	all	-	-	dispatch	commander	dispatch	Overwatch@-..9999-12-31T00:00:00Z
