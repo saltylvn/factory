@@ -312,9 +312,9 @@ if grep -Eq "${kargs[@]}" <<<"$cmd"$'\n'"$kncmd"; then block "$(head -c 80 <<<"$
 # OPS-242 scope: no role may set the token scripts' test overrides (factory#79 depends on it): assignment prefix, export,
 # env, declare -x, inside sh -c / eval (any text), also with quotes spliced in. Reading the variable stays allowed.
 FOV='FACTORY_(TESTING|GH_OWNER|CONFIG_DIR|ROOT|RUN_DIR)'
-fo_ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"
+fo_ncmd="$(tr -d "\"'\\\\" <<<"$rcmd")"
 for r in "(^|[^[:alnum:]_])${FOV}([+:]?=)" "${B}(export|declare|typeset|readonly)${S}+([^;&|]*${S})?${FOV}([^[:alnum:]_]|$)"; do
-  if grep -Eq -- "$r" <<<"$cmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a Factory test override: $(head -c 80 <<<"$cmd")"; fi
+  if grep -Eq -- "$r" <<<"$rcmd" || grep -Eq -- "$r" <<<"$fo_ncmd"; then block "sets a Factory test override: $(head -c 80 <<<"$cmd")"; fi
 done
 
 # OPS-254 (every role): the token scripts scrub these names (GH_*, tokens, proxies, CA bundles, XDG_*, HOME) unless
@@ -363,6 +363,7 @@ fi
 
 # ---- OPS-165 ----
 ncmd="$(tr -d "\"'\\\\" <<<"$cmd")"   # quotes and backslashes removed: g''h, update''PullRequestReview
+rncmd="$(tr -d "\"'\\\\" <<<"$rcmd")"   # the same for rcmd (the OPS-239 shape keeps only line 1): config-path and git scans
 both() { grep -Eiq -- "$1" <<<"$cmd" || grep -Eiq -- "$1" <<<"$ncmd"; }
 
 # Every role, Sentinel included: no edit of an existing review or review comment; no alias that hides a command.
@@ -427,7 +428,7 @@ bases=("$cwd")
 while IFS= read -r m; do
   [ -n "$m" ] || continue
   b="$(sed -E 's/^.*(cd|pushd|-C)[[:space:]]*//' <<<"$m")"; b="$(xpath "$b" "$cwd")" || b=""; bases+=("$b")
-done < <(grep -oE -- "(${CMDW}(cd|pushd)${S}+|${S}-C${S}*)[^[:space:];&|)]+" <<<"$ncmd" || true)
+done < <(grep -oE -- "(${CMDW}(cd|pushd)${S}+|${S}-C${S}*)[^[:space:];&|)]+" <<<"$rncmd" || true)
 PNAME='dispatch\.env|risky-paths\.txt|(dispatch|risky)[^[:space:]/]*[*?[{]|ops/[^[:space:]]*[*?[{]|^(\./)?ops/?$'
 # OPS-193: the same scan for a main checkout's git hooks and config (gnamed / gunsafe).
 GNAME='\.git/(hooks|config)|\.git/[^[:space:]]*[*?[{]|config\.worktree'
@@ -447,7 +448,7 @@ while IFS= read -r tk; do
       [ "$named" = 1 ] && unsafe=1; [ "$gnamed" = 1 ] && gunsafe=1
     fi
   done
-done < <(tr ';&|<>()=,`' ' ' <<<"$ncmd" | tr -s '[:space:]' '\n')
+done < <(tr ';&|<>()=,`' ' ' <<<"$rncmd" | tr -s '[:space:]' '\n')
 plain_read() { [[ "$cmd" != *$'\n'* ]] && grep -Eq "^[[:space:]]*(cat|head|tail|grep|egrep|fgrep|wc|ls|stat|file|diff|cmp)([[:space:]][^;&|<>\$\`()]*)?$" <<<"$cmd"; }
 if [ "$unsafe" = 1 ]; then
   plain_read || block "main checkout config (ops/dispatch.env, ops/risky-paths.txt) changes only by a merged PR"
@@ -458,24 +459,24 @@ if [ "$gunsafe" = 1 ]; then plain_read || block "main checkout git hooks or .git
 # another config file. A worktree shares the main checkout's .git/config. --get, get, --list and -l are reads.
 GKEY="core\\.(hookspath|fsmonitor|sshcommand)|include\\.path|includeif\\.|init\\.templatedir"
 # git init / clone with a template folder copies hook files into the repo's hook folder (a re-init of the main repo).
-if grep -Eiq -- "GIT_TEMPLATE_DIR|${CMDW}git(${S}[^;&|]*)?${S}(init|clone)(${S}[^;&|]*)?${S}--t" <<<"$ncmd"; then block "git init/clone with a --t* option (--template or an abbreviation)"; fi
-if grep -Eiq -- "${CMDW}git(${S}[^;&|]*)?${S}-c${S}*(${GKEY})" <<<"$ncmd"; then block "git -c with a hook-running key"; fi
+if grep -Eiq -- "GIT_TEMPLATE_DIR|${CMDW}git(${S}[^;&|]*)?${S}(init|clone)(${S}[^;&|]*)?${S}--t" <<<"$rncmd"; then block "git init/clone with a --t* option (--template or an abbreviation)"; fi
+if grep -Eiq -- "${CMDW}git(${S}[^;&|]*)?${S}-c${S}*(${GKEY})" <<<"$rncmd"; then block "git -c with a hook-running key"; fi
 while IFS= read -r m; do
   [ -n "$m" ] || continue
   if grep -Eiq -- "${S}(--get[a-z-]*|get|--list|-l)(${S}|$)" <<<"$m" \
      && ! grep -Eiq -- "${S}(--unset[a-z-]*|unset|set|--add|--replace-all|--edit|-e|edit)(${S}|$)" <<<"$m"; then continue; fi
   block "git config change to a hook-running key: $(head -c 80 <<<"$m")"
-done < <(grep -Eio -- "${CMDW}git(${S}[^;&|]*)?${S}config(${S}[^;&|]*)?${S}(${GKEY})[^;&|]*" <<<"$ncmd" || true)
+done < <(grep -Eio -- "${CMDW}git(${S}[^;&|]*)?${S}config(${S}[^;&|]*)?${S}(${GKEY})[^;&|]*" <<<"$rncmd" || true)
 
 # Every role: no working-tree git change (or gh pr checkout / gh repo sync) in a main checkout.
 GITW="${CMDW}git(${S}[^;&|]*)?${S}(checkout|switch|restore|reset|merge|pull|rebase|stash|apply|am|cherry-pick|revert|read-tree|checkout-index|update-index|bisect|mv|rm|filter-branch|filter-repo)(${S}|$)"
 GHW="${CMDW}gh(${S}[^;&|]*)?${S}(pr${S}+checkout|repo${S}+sync)(${S}|$)"
-if grep -Eq -- "$GITW|$GHW" <<<"$ncmd"; then
-  if grep -Eq 'GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|--git-dir|--work-tree' <<<"$ncmd"; then block "git with a redirected work tree"; fi
-  if grep -Eq "[(){}\`]|${CMDW}(popd|eval|xargs|exec|source|builtin|command|CDPATH)(${S}|=|$)|${CMDW}(ba|z|da|k)?sh${S}+-" <<<"$ncmd"; then
+if grep -Eq -- "$GITW|$GHW" <<<"$rncmd"; then
+  if grep -Eq 'GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|--git-dir|--work-tree' <<<"$rncmd"; then block "git with a redirected work tree"; fi
+  if grep -Eq "[(){}\`]|${CMDW}(popd|eval|xargs|exec|source|builtin|command|CDPATH)(${S}|=|$)|${CMDW}(ba|z|da|k)?sh${S}+-" <<<"$rncmd"; then
     for b in "${bases[@]}"; do if is_main "$b"; then block "git working-tree change that may reach the main checkout"; fi; done
   else
-    segs="${ncmd//&&/$'\n'}"; segs="${segs//||/$'\n'}"; segs="${segs//;/$'\n'}"; segs="${segs//|/$'\n'}"; segs="${segs//&/$'\n'}"
+    segs="${rncmd//&&/$'\n'}"; segs="${segs//||/$'\n'}"; segs="${segs//;/$'\n'}"; segs="${segs//|/$'\n'}"; segs="${segs//&/$'\n'}"
     dir="$cwd"
     while IFS= read -r seg; do
       if [[ "$seg" =~ ^[[:space:]]*(cd|pushd)([[:space:]]+([^[:space:]]+))? ]]; then
