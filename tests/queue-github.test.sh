@@ -155,7 +155,7 @@ test_contract_priority_and_due_steer_the_order() { fresh
 test_contract_auto_approve_accepts_the_tickets() { fresh   # the real input check: a bad shape is exit 2; no settings doc reads as guarded, exit 0
   iss 20 state:backlog agent-ok,project:Factory '' $'Goal\n\n## Acceptance criteria\n- x' | list state_backlog
   iss 9 state:in-progress '' | jq -cs '.' > "$fix/blocked-20.json"
-  local c; c="$(code bash -c "bash '$qg' tickets backlog | jq -c '. + {doc: \"no settings here\"}' | bash '$here/skills/dispatch/scripts/auto-approve.sh'")"
+  local c; c="$(code bash -c "bash '$qg' tickets backlog | bash '$here/skills/dispatch/scripts/auto-approve.sh'")"
   t [ "$c" -eq 0 ]; t [ "$(jq -r .mode "$tmp/out")" = guarded ]; }
 
 # ---- tickets: Backlog (auto-approve.sh) and Needs Commander (merge gate) ----

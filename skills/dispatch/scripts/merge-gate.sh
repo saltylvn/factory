@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Merge gate (OPS-88): in Express, a PR merges only when this script proves every check below passes (the five numbered ones, plus identity and attest). No agent judges it.
 # Usage:
-#   merge-gate.sh <owner/repo> <pr>   stdin: {"doc": "<Factory settings markdown>", "ticket": {"id": "GH-N", "labels": [...]}}
+#   merge-gate.sh <owner/repo> <pr>   stdin: {"ticket": {"id": "GH-N", "labels": [...]}}   (an old "doc" key is accepted and never read)
 #   merge-gate.sh watch               the post-merge watch: main CI of every auto-merge not yet seen green or red
 # Checks, every time, in this order (the first failure is the REASON):
 #   1 ci        CI green on the head commit (gh statusCheckRollup: non-empty, all SUCCESS/NEUTRAL/SKIPPED)
@@ -16,8 +16,15 @@
 #               differs from the local HEAD holds REASON=settings-dirty before check 1. No git checkout or commit, an
 #               unreachable remote, a missing remote file or content that does not match its sha/size holds
 #               REASON=settings-unreadable. Fail closed.
-#   4 settings  MERGE_GATE_ENABLED=1 in the remote copy of ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
-#               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists
+#   (0) PR #138 finding: the Factory settings (mode, per-repo setting) are NOT taken from the caller. A "doc" key in the
+#               stdin JSON is still accepted (older callers send it) and is never read: a stale, local or made-up doc could
+#               otherwise say express while the verified copy says guarded. The settings are ops/factory-settings.md as
+#               merged on the remote main branch, read by settings-main.sh with the same checks as ops/dispatch.env
+#               (verified blob; a working copy that differs from the local HEAD holds REASON=settings-dirty, an unreadable
+#               copy REASON=settings-unreadable), before check 1.
+#   4 settings  MERGE_GATE_ENABLED=1 in the remote copy of ops/dispatch.env (unset until OPS-165 merges); settings.sh run on the
+#               verified remote copy of ops/factory-settings.md: repo is express (and MODE=express) or prototype (exempt
+#               from the mode); held while logs/express-paused exists
 #   5 risk      risk-check.sh <repo> <pr> [prototype] exits 0, and the head is unchanged after it
 # All pass -> gh pr merge --squash --match-head-commit <head> (a push after the checks makes the merge fail),
 #   body "Merged-by: merge-gate"; appends "<now>\t[Overwatch] Auto-merged <repo>#<n>" to logs/dispatch.log
@@ -84,14 +91,19 @@ fi
 # OPS-238: the settings are the copy merged on the remote default branch, the only one that went through review;
 # the local HEAD moves with any local commit, checkout or amend. The read is settings-main.sh (shared with
 # auto-approve.sh). States: ok | dirty (OPS-192 local tamper alarm) | unreadable.
-load_cfg() {
-  local o; o="$(bash "$here/settings-main.sh" "$root" 2>/dev/null || true)"
-  CFG_STATE="${o%%$'\n'*}"; CFG_STATE="${CFG_STATE#STATE=}"; CFG_TEXT=""
-  case "$CFG_STATE" in ok) [[ "$o" != *$'\n'* ]] || CFG_TEXT="${o#*$'\n'}" ;; dirty|unreadable) ;; *) CFG_STATE=unreadable ;; esac
+# main_read <file>: MAIN_STATE and MAIN_TEXT (the verified remote copy, empty unless ok). Any other output is unreadable.
+main_read() {
+  local o; o="$(bash "$here/settings-main.sh" "$root" "$1" 2>/dev/null || true)"
+  MAIN_STATE="${o%%$'\n'*}"; MAIN_STATE="${MAIN_STATE#STATE=}"; MAIN_TEXT=""
+  case "$MAIN_STATE" in ok) [[ "$o" != *$'\n'* ]] || MAIN_TEXT="${o#*$'\n'}" ;; dirty|unreadable) ;; *) MAIN_STATE=unreadable ;; esac
 }
+# load_cfg: ops/dispatch.env (KEY=VALUE lines). load_settings (PR #138 finding): ops/factory-settings.md, the Factory
+# settings text that settings.sh parses; the piped "doc" is never used.
+load_cfg() { main_read ops/dispatch.env; CFG_STATE="$MAIN_STATE"; CFG_TEXT="$MAIN_TEXT"; }
+load_settings() { main_read ops/factory-settings.md; SET_STATE="$MAIN_STATE"; SET_TEXT="$MAIN_TEXT"; }
 # cfg KEY: a KEY=VALUE line from the remote copy (never sourced); anything but a verified copy -> empty.
 cfg() { [ "$CFG_STATE" = ok ] || return 0; { grep -E "^$1=" <<<"$CFG_TEXT" || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]'; }
-CFG_STATE=unreadable; CFG_TEXT=""
+CFG_STATE=unreadable; CFG_TEXT=""; SET_STATE=unreadable; SET_TEXT=""
 
 # ---------- watch ----------
 if [ "${1:-}" = watch ]; then
@@ -138,10 +150,10 @@ fi
 # ---------- gate ----------
 repo="${1:-}"; pr="${2:-}"
 input="$(cat 2>/dev/null || true)"
-if ! [[ "$repo" =~ $RE_REPO && "$pr" =~ ^[0-9]+$ ]] || ! jq -e 'type == "object" and (.doc | type) == "string"
+if ! [[ "$repo" =~ $RE_REPO && "$pr" =~ ^[0-9]+$ ]] || ! jq -e 'type == "object"
     and (.ticket | type) == "object" and (.ticket.id | type) == "string" and (.ticket.id | test("^[A-Z]+-[0-9]+$"))
     and (.ticket.labels | type) == "array" and all(.ticket.labels[]; type == "string")' >/dev/null 2>&1 <<<"$input"; then
-  echo "GATE=hold REASON=input"; echo "DETAIL=usage: merge-gate.sh <owner/repo> <pr> with {doc, ticket: {id, labels}} on stdin"
+  echo "GATE=hold REASON=input"; echo "DETAIL=usage: merge-gate.sh <owner/repo> <pr> with {ticket: {id, labels}} on stdin"
   echo "merge-gate.sh: bad arguments or stdin" >&2; done_ '[]' 2
 fi
 ticket="$(jq -r .ticket.id <<<"$input")"
@@ -186,6 +198,9 @@ head="$(jq -r .headRefOid <<<"$pj")"; base="$(jq -r .baseRefName <<<"$pj")"
 load_cfg
 [ "$CFG_STATE" != dirty ] || hold settings-dirty "ops/dispatch.env on disk differs from the local HEAD (OPS-192): restore it; the gate reads only the copy merged on main"
 [ "$CFG_STATE" != unreadable ] || hold settings-unreadable "ops/dispatch.env could not be read and verified from the remote main branch, or the main checkout is not a git checkout (OPS-238)"
+load_settings
+[ "$SET_STATE" != dirty ] || hold settings-dirty "ops/factory-settings.md on disk differs from the local HEAD (OPS-192): restore it; the gate reads only the copy merged on main, never the doc piped in"
+[ "$SET_STATE" != unreadable ] || hold settings-unreadable "ops/factory-settings.md could not be read and verified from the remote main branch, or the main checkout is not a git checkout (PR #138 finding)"
 
 # 1. CI green on the head commit
 ci="$(jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
@@ -296,7 +311,8 @@ jq -e --arg t "$ticket" '.body | test("(?i)\\bcloses\\s+" + $t + "\\b")' >/dev/n
 # 4. settings (the gate stays off until MERGE_GATE_ENABLED=1: OPS-165 must merge first)
 [ "$(cfg MERGE_GATE_ENABLED)" = 1 ] || hold settings "merge gate disabled: MERGE_GATE_ENABLED=1 is not set in ops/dispatch.env (not before OPS-165 merges)"
 [ ! -e "$pause" ] || hold settings "express paused after a red main CI (delete logs/express-paused to resume)"
-settings="$(jq -r .doc <<<"$input" | bash "$here/settings.sh" 2>/dev/null)" || hold settings "settings.sh failed"
+# The settings text is the verified remote copy of ops/factory-settings.md (load_settings above), never the piped "doc".
+settings="$(printf '%s\n' "$SET_TEXT" | bash "$here/settings.sh" 2>/dev/null)" || hold settings "settings.sh failed"
 mode="$({ grep -E '^MODE=' <<<"$settings" || true; } | head -1 | cut -d= -f2)"
 lc_repo="$(tr '[:upper:]' '[:lower:]' <<<"$repo")"
 set_="$(awk -v r="$lc_repo" '$1 == "REPO" && tolower($2) == r { s = $3 } END { print s }' <<<"$settings")"

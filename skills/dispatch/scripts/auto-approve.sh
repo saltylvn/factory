@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 # Express auto-approval (OPS-85): decides which Backlog tickets dispatch moves to Todo on its own.
 # Deterministic (jq only), no model judgment. Reuses approve-check.sh for the state/label gate.
-# Stdin: {doc: "<Factory settings markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}], description}]}
-#        (queue-github.sh tickets backlog, plus doc) project = the project name; blockers = every blocking issue with its
+# Stdin: {tickets: [{id, state, labels[], project, blockers: [{id, state}], description}]}
+#        (queue-github.sh tickets backlog) project = the project name; blockers = every blocking issue with its
 #        state name; description = the ticket description exactly as the queue returns it (string or null; the key is
 #        required, a missing key is bad input, exit 2, never scope=none).
+#        A "doc" key is still accepted (older callers send it) and is NEVER read: the settings are not taken from the
+#        caller. PR #138 finding: a stale, local or made-up doc piped in could say express while the verified copy on
+#        main says guarded. The settings are ops/factory-settings.md as merged on the remote main branch, read here with
+#        settings-main.sh (verified against its own git blob sha and size), the same read as the merge gate.
 # Out:   {mode, approve: [ids], skip: [{id, reason}], comment: "[Overwatch] Auto-approved (Express)",
 #         comments: {<approved id>: "<comment> scope=<hash|none>"}} (scope revision, OPS-140: hash by
 #        skills/approve/scripts/scope-hash.sh --json; none when there is no description or no Acceptance criteria heading).
 #        A ticket is approved only when ALL hold: mode is express; Backlog, agent-ok, not human (approve-check.sh);
 #        every blocker is Done; its project's repo (ops/projects.tsv) is set to express or prototype (settings.sh,
 #        so the locked rules apply). Unlisted repo = guarded. Reasons: not-backlog|human|no-agent-ok|blocked|
-#        unknown-project|repo-<guarded|off>. Guarded or unreadable settings -> approve nothing.
+#        unknown-project|repo-<guarded|off>. Guarded or invalid settings -> approve nothing.
+#        ops/factory-settings.md on disk differs from the local HEAD (OPS-192 tamper alarm) -> approve nothing, held
+#        "settings-dirty"; the copy merged on the remote main branch cannot be read and verified (unreachable, missing,
+#        sha/size mismatch; or no local git checkout) -> held "settings-unreadable". Either hold prints mode guarded (the
+#        mode is unknown) and holds in every mode, before the mode is looked at.
 #        Express but ops/dispatch.env on disk differs from the local HEAD (OPS-192) -> approve nothing, held
 #        "settings-dirty". Express but the copy merged on the remote main branch cannot be read and verified (OPS-238:
-#        unreachable, missing, sha/size mismatch; or no local git checkout) -> held "settings-unreadable".
+#        unreachable, missing, sha/size mismatch; or no local git checkout) -> held "settings-unreadable". These holds
+#        print mode express.
 # Root (OPS-238): the checkout this script lives in, never FACTORY_ROOT, except under FACTORY_TEST=1 (tests);
 #   exported to the child scripts.
 # Exit 3 = kill switch on (approves nothing), 2 = bad input.
@@ -28,25 +37,37 @@ if [ -e "$root/.kill-switch" ] || [ -e "$root/.stand-down" ]; then none guarded;
 die() { echo "auto-approve.sh: $*" >&2; exit 2; }
 
 input="$(cat)"
-jq -e 'type == "object" and (.doc | type) == "string" and (.tickets | type) == "array"
+jq -e 'type == "object" and (.tickets | type) == "array"
   and all(.tickets[]; type == "object" and (.project | type) == "string" and (.blockers | type) == "array"
     and has("description") and ((.description | type) | IN("string", "null"))
     and all(.blockers[]; type == "object" and (.id | type) == "string" and (.state | type) == "string"))' \
-  >/dev/null 2>&1 <<<"$input" || die "input must be {doc, tickets: [{id, state, labels, project, blockers: [{id, state}]}]}"
+  >/dev/null 2>&1 <<<"$input" || die "input must be {tickets: [{id, state, labels, project, blockers: [{id, state}]}]}"
 
-settings="$(jq -r .doc <<<"$input" | bash "$here/settings.sh")"
+# PR #138 finding: the settings are ops/factory-settings.md as merged on the remote main branch, never the piped "doc".
+# A working copy that differs from the local HEAD -> approve nothing, held "settings-dirty" (OPS-192 tamper alarm); a
+# remote copy that cannot be read and verified -> held "settings-unreadable". Fail closed. The mode is unknown then, so
+# a settings hold prints mode guarded. Same read as merge-gate.sh: skills/dispatch/scripts/settings-main.sh.
+held() { # held <reason> <mode>
+  jq -cn --arg c "$C" --arg h "$1" --arg m "$2" '{mode: $m, approve: [], skip: [], comment: $c, comments: {}, held: $h}'
+  echo "auto-approve.sh: $1; approving nothing" >&2; exit 0; }
+set_out="$(bash "$here/settings-main.sh" "$root" ops/factory-settings.md 2>/dev/null || true)"
+case "${set_out%%$'\n'*}" in
+  STATE=ok) ;;
+  STATE=dirty) held settings-dirty guarded ;;
+  *) held settings-unreadable guarded ;;   # unreadable or any unexpected output
+esac
+set_text=""; [[ "$set_out" != *$'\n'* ]] || set_text="${set_out#*$'\n'}"
+settings="$(printf '%s\n' "$set_text" | bash "$here/settings.sh")"
 grep -qx 'MODE=express' <<<"$settings" || { none guarded; exit 0; }
 # OPS-238: ops/dispatch.env is the copy merged on the remote main branch, never the local HEAD or working copy.
 # A working copy that differs from the local HEAD -> approve nothing, held "settings-dirty" (OPS-192 tamper alarm);
 # a remote copy that cannot be read and verified -> held "settings-unreadable". Fail closed. Same read as
-# merge-gate.sh (load_cfg): skills/dispatch/scripts/settings-main.sh.
-held() { jq -cn --arg c "$C" --arg h "$1" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: $h}'
-  echo "auto-approve.sh: $1; approving nothing" >&2; exit 0; }
-main_state="$(bash "$here/settings-main.sh" "$root" 2>/dev/null | head -1 || true)"
+# merge-gate.sh (load_cfg).
+main_state="$(bash "$here/settings-main.sh" "$root" ops/dispatch.env 2>/dev/null | head -1 || true)"
 case "$main_state" in
   STATE=ok) ;;
-  STATE=dirty) held settings-dirty ;;
-  *) held settings-unreadable ;;   # unreadable or any unexpected output
+  STATE=dirty) held settings-dirty express ;;
+  *) held settings-unreadable express ;;   # unreadable or any unexpected output
 esac
 repos="$({ grep -E '^REPO ' <<<"$settings" || true; } | jq -Rn '[inputs | split(" ") | {key: (.[1] | ascii_downcase), value: .[2]}] | from_entries')"
 registry="$({ grep -v '^#' "$root/ops/projects.tsv" 2>/dev/null || true; } \

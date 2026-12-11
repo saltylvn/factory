@@ -33,7 +33,7 @@ bash ~/Builder/skills/dispatch/scripts/settings-main.sh ~/Builder ops/factory-se
   | bash ~/Builder/skills/dispatch/scripts/mode.sh
 ```
 It logs `MODE=<guarded|express>` to `logs/dispatch.log`, saves the repo settings for `route.sh` (a repo set to `off` gets no actions) and prints them. Exit 5 (`RUN=skip`: Express, under 18 minutes since the last run: a 20-minute cadence with 2 minutes of tolerance) → stop silently: no budget, no run line, no queue writes. Report `MODE` in the run summary. Guarded is today's behavior; Express raises the caps (Step 1b) and adds Step 1c.
-The settings change only by PR (a risky path), so there is no audit step. `ops/dispatch.env` is read only from the remote `main` branch (`settings-main.sh`, never the local `HEAD`) by auto-approve (Step 1c) and the merge gate (Step 4c), which hold with `settings-dirty` when the copy on disk differs from the local `HEAD` and `settings-unreadable` when the remote copy cannot be read and verified: report it in the run summary.
+The settings change only by PR (a risky path), so there is no audit step. `ops/dispatch.env` and `ops/factory-settings.md` are read only from the remote `main` branch (`settings-main.sh`, never the local `HEAD` and never text passed in by the caller) by auto-approve (Step 1c) and the merge gate (Step 4c) themselves, which hold with `settings-dirty` when the copy on disk differs from the local `HEAD` and `settings-unreadable` when the remote copy cannot be read and verified: report it in the run summary.
 
 ## Step 1b: daily budget
 The budget counts runs in the local log **and** on the log issue, and uses the higher count, so a lost or truncated `logs/dispatch.log` can never raise it. The log issue is append-only: comment on it, never move, close or label it.
@@ -48,13 +48,11 @@ It prints `run_breacher`, `run_actions` (this run's caps, from the daily limits:
 - Exit 2: the run log, the comments JSON or a run comment is malformed (or `issue` is not a `GH-<n>`); report it and stop (never guess the budget).
 
 ## Step 1c: Express auto-approval (only when `MODE=express`)
-1. Never put a raw description in a command: one pipeline carries it from the queue into the script. `doc` is the Step 1a text, read again the same way:
+1. Never put a raw description in a command: one pipeline carries it from the queue into the script. `auto-approve.sh` reads the Factory settings itself (`ops/factory-settings.md` as merged on `main`, verified by `settings-main.sh`) and ignores any `doc`: send no settings text.
    ```bash
-   doc=$(bash ~/Builder/skills/dispatch/scripts/settings-main.sh ~/Builder ops/factory-settings.md | { IFS= read -r st; [ "$st" = STATE=ok ] && cat; true; })
-   set -o pipefail; bash ~/Builder/skills/dispatch/scripts/queue-github.sh tickets backlog \
-     | jq -c --arg doc "$doc" '. + {doc: $doc}' | bash ~/Builder/skills/dispatch/scripts/auto-approve.sh
+   set -o pipefail; bash ~/Builder/skills/dispatch/scripts/queue-github.sh tickets backlog | bash ~/Builder/skills/dispatch/scripts/auto-approve.sh
    ```
-   `tickets backlog` is the open Backlog tickets of registry projects, each with its blockers' states and its description.
+   `tickets backlog` is the open Backlog tickets of registry projects, each with its blockers' states and its description. A `held` key in the output (`settings-dirty` or `settings-unreadable`, with `mode` guarded) means nothing was approved: report it in Step 6.
 2. For each id under `approve`, in order: `move` it to `todo` (nothing else), then `comment` exactly the printed `comments[<id>]` (`[Overwatch] Auto-approved (Express) scope=<hash|none>`, the approved scope revision: `skills/approve/SKILL.md`) under the key `overwatch-auto-approve-<hash|none>`. Never touch ids under `skip`. Exit 3 → kill switch on, stop. Exit 2 or a failed queue call → report it and continue without auto-approval.
 
 ## Step 1d: post-merge watch (every run, any mode)
@@ -118,14 +116,14 @@ Both passes share one run: Step 5 logs every action from both, every wave and ev
 An `escalate` action has `dur` from the writer calls and `tok=-:fix=-:round=-`. A Team `check` action has its own `dur` and `tok` and always `fix=-:round=-` (Teams only report; Sentinel owns the round).
 
 ## Step 4c: merge gate (only when `MODE=express` or a repo is `prototype`)
-1. `bash ~/Builder/skills/dispatch/scripts/queue-github.sh tickets needs-commander` lists the **Needs Commander** tickets (where Sentinel's APPROVE puts a ticket). Keep the ones in registry projects whose repo `logs/dispatch-settings` lists as `express` (with `MODE=express`) or `prototype`, labeled `agent-ok`. Find each one's open PR on the project's `github_repo` (`~/Builder/ops/projects.tsv`), matching the id exactly (none → skip it):
+1. `bash ~/Builder/skills/dispatch/scripts/queue-github.sh tickets needs-commander` lists the **Needs Commander** tickets (where Sentinel's APPROVE puts a ticket). Keep the ones in registry projects whose repo `logs/dispatch-settings` lists as `express` (with `MODE=express`) or `prototype`, labeled `agent-ok` (`logs/dispatch-settings` is only a pre-filter: the gate decides from `main`). Find each one's open PR on the project's `github_repo` (`~/Builder/ops/projects.tsv`), matching the id exactly (none → skip it):
    ```bash
    gh pr list --repo REPO --state open --search "GH-N in:body" --json number,body --jq '[.[] | select(.body | test("(^|[^A-Za-z0-9-])GH-N([^0-9]|$)"))][0].number'
    ```
-2. Once per ticket per run, build the input by pipe (the labels never touch a command line): `doc` is the Step 1a text, read again as in Step 1c:
+2. Once per ticket per run, build the input by pipe (the labels never touch a command line); the gate reads `ops/factory-settings.md` from `main` itself, so send no settings text:
    ```bash
    set -o pipefail; bash ~/Builder/skills/dispatch/scripts/queue-github.sh tickets needs-commander \
-     | jq -c --arg doc "$doc" --arg id GH-N '.tickets[] | select(.id == $id) | {doc: $doc, ticket: {id, labels}}' \
+     | jq -c --arg id GH-N '.tickets[] | select(.id == $id) | {ticket: {id, labels}}' \
      | bash ~/Builder/skills/dispatch/scripts/merge-gate.sh <owner/repo> <pr>
    ```
 3. It prints `GATE=merge|hold|skip REASON=<check>`, `DETAIL=`, and last `ACTIONS=[{id, state, comment}]`. Apply `ACTIONS` as in Queue writes (`Done` after a merge, `Needs Commander` with the reason on a new hold, `[]` = nothing). The script merges only when all 5 checks pass (CI and Sentinel APPROVE on the head commit, labels, settings, `risk-check.sh`) and `MERGE_GATE_ENABLED=1` is set in `ops/dispatch.env` (unset until OPS-165 merges, so today every PR is held); a hold already reported for the same head commit prints `ACTIONS=[]`. Never retry a hold in the same run. Exit 3 → kill switch on, stop. Exit 2 → report it and go on.
