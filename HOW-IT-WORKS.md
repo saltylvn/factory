@@ -241,6 +241,136 @@ sequenceDiagram
 - **Not switched on yet:** Express and the merge gate stay **off** until the v2.0 proofs pass (January 2027). Until then every repo is effectively Guarded: I approve and merge everything.
 - **Not built yet:** the scheduled checks that *find* maintenance work on their own (outdated libraries, docs drift). Today a person or the Planner writes those tickets. That is the natural next step once product repos are connected to The Factory in 2027.
 
+## Where it runs: my computer and the cloud
+
+Software can run **locally** (on your own computer) or **in the cloud** (on someone else's computers, reached over the internet). The Factory uses both, on purpose, and each part runs where it fits best.
+
+```mermaid
+flowchart LR
+  subgraph LOCAL["My computer (local)"]
+    direction TB
+    CC["Claude Code<br/>runs the agents"]
+    SC["The Factory's scripts<br/>dispatch, guard, gates"]
+    WT["Private copies of the code<br/>one per ticket"]
+    KEYS["Keys for each agent identity<br/>never leave this machine"]
+  end
+  subgraph AI["Anthropic's cloud"]
+    MODEL["Claude models<br/>the agents' thinking"]
+  end
+  subgraph GH["GitHub's cloud"]
+    direction TB
+    REPO["The code, tickets,<br/>pull requests, reviews"]
+    CI["CI: automatic tests"]
+    ATT["Attest: the outside auditor"]
+  end
+  subgraph WEB["Vercel's cloud"]
+    WR["The War Room<br/>read-only dashboard"]
+  end
+  CC <-->|"questions and answers"| MODEL
+  SC -->|"short-lived keys"| REPO
+  WT -->|"pull requests"| REPO
+  REPO --> CI
+  REPO --> ATT
+  REPO -->|"read only"| WR
+```
+
+| Part | Where it runs | Why there |
+|---|---|---|
+| **The agents' actions** (reading files, running tests, writing code) | My computer | The guard can check every action before it happens, and the code never has to be uploaded to a build service |
+| **The agents' thinking** (the Claude models) | Anthropic's cloud | The models are far too large to run on a laptop; this is the one paid part (the Claude Code subscription) |
+| **The Factory's scripts** (dispatch, guard, gates, kill switch) | My computer | Plain scripts need no server, cost nothing and start instantly |
+| **Identity keys** | My computer only, in a locked folder | A key that never leaves the machine cannot leak from a cloud service |
+| **Code, tickets, pull requests, reviews** | GitHub | One shared record that survives if my computer is lost |
+| **Automatic tests (CI)** | GitHub | A clean, neutral machine: "it works on my computer" is not proof |
+| **The outside auditor (attest)** | GitHub | The check must run where the agents cannot reach it |
+| **The War Room dashboard** | Vercel | So I can look at it from any device; it can only read, never change anything |
+
+### Why mostly local
+
+| Benefit | What it means |
+|---|---|
+| **$0 to run** | No servers to rent. My computer and free tiers do the work |
+| **Privacy** | Keys and work in progress stay on my machine |
+| **Speed** | No waiting for a remote build machine to start; tests run right where the code is |
+| **Control** | One kill switch on one machine stops everything |
+| **Simple to understand** | Everything is a file in a folder I can open and read |
+
+### What local costs (the honest trade-offs)
+
+| Cost | What it means | How The Factory handles it |
+|---|---|---|
+| **One machine is the limit** | Too many agents at once slow everything down | A cap of 4 to 5 builders and shared slots for test runs |
+| **My computer must be on** | Agents only work while it is awake and connected | Fine for one engineer; a cloud runner is the upgrade path |
+| **One machine can be lost** | A broken or stolen laptop stops work | Everything important is on GitHub; a runbook rebuilds the setup on a new machine |
+| **Agents share my user account** | On one computer, agents are separated by rules, not by walls | The scoped, short-lived keys are the real boundary; a known limit, written down in the threat model |
+
+**The rule of thumb:** *work* happens locally, *proof* happens in the cloud. Agents build on my machine, but the record of who did what, and the checks that decide whether it counts, live on GitHub where no agent can edit them.
+
+## How an engineer uses it, and how to run it on another computer
+
+### Using it day to day
+
+The Factory is used from inside **Claude Code** (Anthropic's coding tool) by typing short commands:
+
+| Step | Command | What happens |
+|---|---|---|
+| 1 | `/plan <project> <idea>` | The Planner writes a design and tickets |
+| 2 | `/approve GH-12` | I approve ticket 12 |
+| 3 | `/breach GH-12` | The Builder writes tests and code, and opens a pull request |
+| 4 | `/sentinel GH-12` | Sentinel reviews it |
+| 5 | (on GitHub) | I merge |
+| any time | `/status-report` | What moved, what is stuck, what needs me |
+| any time | `/kill-switch` | Stop everything |
+
+It can also run on a schedule (`/dispatch`), where a script looks at the to-do list and starts the next jobs on its own.
+
+### What it can be used for
+
+- **Building features** in any repo connected to it, one ticket at a time, with tests and a review every time.
+- **Maintaining several repos at once:** fixes, library updates and docs, without me holding every detail in my head.
+- **Parallel work:** several tickets built at the same time, each in its own copy of the code.
+- **Research before building:** Recon checks whether a tool or library already solves the problem.
+- **A record of decisions:** every approval, review and merge is on GitHub with who did it and why.
+- **Learning:** every change shows the same senior habits (tests first, independent review, least privilege), so they become routine.
+
+### Setting it up on another computer
+
+The whole Factory is one folder in a GitHub repo, so moving it is a copy plus a short setup. Nothing is installed as a background service.
+
+```mermaid
+flowchart TB
+  A["1 · Install the tools<br/>git, gh, jq, node,<br/>Claude Code"] --> B["2 · Sign in<br/>gh auth login"]
+  B --> C["3 · Copy the repo<br/>git clone ... ~/Builder"]
+  C --> D["4 · Run the setup script<br/>bash scripts/bootstrap.sh"]
+  D --> E["5 · Add the identity keys<br/>new keys in ~/.config/factory"]
+  E --> F["6 · Copy the project repos<br/>into ~/Builder/projects"]
+  F --> G["7 · Prove it works<br/>bash scripts/check.sh"]
+```
+
+| Step | What to do | Why |
+|---|---|---|
+| 1 | Install `git`, `gh` (GitHub's command-line tool), `jq`, `node` and Claude Code | The tools the scripts call |
+| 2 | `gh auth login` | Lets the computer talk to GitHub as you |
+| 3 | `git clone https://github.com/saltylvn/the-factory ~/Builder` | Copies the whole Factory. The scripts expect the folder to be `~/Builder` |
+| 4 | `bash ~/Builder/scripts/bootstrap.sh` | Links the skills and agents into Claude Code. Safe to run again; it only adds what is missing |
+| 5 | Create a new key for each agent identity on GitHub and save it in `~/.config/factory/` (locked so only you can read it) | Keys are never stored in the repo, so each computer gets its own. Old keys are deleted |
+| 6 | Clone each project repo listed in `ops/projects.tsv` into `~/Builder/projects/` | The Factory works on repos that are on this machine |
+| 7 | `bash ~/Builder/scripts/check.sh` | Runs the full test suite; "All checks passed" means the setup is good |
+
+The step-by-step version, including replacing a lost machine, is runbook R3 in [`playbook/runbooks.md`](playbook/runbooks.md).
+
+### If someone else wants to run their own copy
+
+The Factory was built for one engineer, so a few things are tied to my GitHub account. Another engineer would:
+
+1. **Copy (fork) the repo** to their own GitHub account.
+2. **Create their own agent identities:** four GitHub Apps (builder, reviewer, merger, dispatcher), each with only the rights its job needs. The ids go in `ops/identities.tsv`.
+3. **Change the account and repo names** where the scripts name mine (the registry files in `ops/` and two scripts that pin the repo they trust).
+4. **List their own projects** in `ops/projects.tsv`, each with its test command.
+5. **Have a Claude Code subscription.** That is the only paid part.
+
+It is not a one-click install yet. Making that easier is a possible later step, and only worth doing once The Factory has proven itself on real product work.
+
 ## The four limits that shaped everything
 
 Every part of The Factory exists because of four facts. A design choice wins only if it holds under all four.

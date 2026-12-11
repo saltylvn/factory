@@ -13,7 +13,7 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is i
 | **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 64 test files with negative controls; `bash scripts/check.sh` |
 | **Not proven yet (v2.0)** | The end-to-end drill's last items, the cutover, one pull request merged in strict mode | Needs GitHub Actions, out of free minutes until 2027-01-01 ([reset-day runbook](playbook/runbooks.md)) |
 
-**New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams: the pipeline, the safety layers, when I am in the loop and when agents work alone, how time is saved, and what was left out on purpose.
+**New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams: the pipeline, the safety layers, when I am in the loop and when agents work alone, what runs on my computer and what runs in the cloud, how to set it up on another machine, how time is saved, and what was left out on purpose.
 
 **Reading this repo in 10 minutes:** this page (architecture and team), then the [build plan](playbook/build-plan.md) (decisions D1 to D14 with alternatives and trade-offs), the [threat model](playbook/threat-model.md), the [runbooks](playbook/runbooks.md), and [lessons](playbook/lessons.md).
 
