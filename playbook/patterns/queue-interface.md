@@ -11,7 +11,7 @@ Pattern: **ports and adapters** with a **consumer-driven contract**. Dispatch as
 | tickets needs-commander | the same without `blockers` | the merge gate | `queue-github.sh tickets needs-commander` |
 | show | `{id, title, state, labels[], project, description, blockers:[{id, state}]}`: one ticket | the agent working on it | `queue-github.sh show GH-<n>` |
 | trail | `[{body, createdAt}]`, oldest first | `budget.sh check` | `queue-github.sh trail GH-<n>` |
-| move, comment, create, block, setup | `ok` · `posted`/`exists` · `GH-<n>` · `linked`/`exists` · `ok` | dispatch only (agents are blocked by the guard) | `queue-github-write.sh`, as the Dispatcher App (`issues:write`) |
+| move, comment, create, block, setup | `ok` · `posted`/`exists` · `GH-<n>` · `linked`/`exists` · `ok` | dispatch only (agents are blocked by the guard); also `kill-switch.sh on/off`, which posts one fixed-format comment on GH-189 (phase 7) | `queue-github-write.sh`, as the Dispatcher App (`issues:write`) |
 | settings | the settings markdown | `mode.sh` | arrives with the settings file in the repo |
 
 Field rules are the consumers' own (header of `skills/dispatch/scripts/route.sh`). State names are the Factory's vocabulary: Backlog, Todo, In Progress, In Review, Needs Commander, Done, Canceled.
