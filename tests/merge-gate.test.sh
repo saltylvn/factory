@@ -7,7 +7,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/scripts"
-cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/settings-audit.sh" "$here/skills/dispatch/scripts/decision.sh" "$tmp/scripts/"
+cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/decision.sh" "$tmp/scripts/"
 script="$tmp/scripts/merge-gate.sh"
 
 cat > "$tmp/scripts/risk-check.sh" <<'STUB'
@@ -21,7 +21,9 @@ STUB
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 # Stub: "pr view" prints $FIX_PR (as merged once "pr merge" ran), "pr merge" succeeds unless MERGE_FAIL=1,
-# "run list" prints $FIX_RUNS. GH_FAIL=1 fails every call. Every call is logged.
+# "run list" prints $FIX_RUNS. GH_FAIL=1 fails every call. Every call is logged. The two contents reads (ops/dispatch.env
+# and ops/factory-settings.md on the remote main branch) are served from $REMOTE_ENV and $REMOTE_SETTINGS; REMOTE_MODE
+# breaks the first, REMOTE_SETTINGS_MODE the second (tests/fixtures/gh-contents.sh modes).
 echo "$*" >> "$GH_LOG"
 [ "${GH_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }
 case "$1 $2" in
@@ -33,9 +35,11 @@ case "$1 $2" in
       *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
   "api --paginate") case "$*" in "api --paginate repos/saltylvn/the-factory/pulls/7/reviews") [ "${REST_FAIL:-0}" = 1 ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FIX_REST_REVIEWS" ;;
       *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
-  "api --hostname") [ "$*" = "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \
-      || { echo "unexpected gh api call: $*" >&2; exit 1; }
-    bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
+  "api --hostname") case "$*" in
+      "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main") bash "$GH_CONTENTS" "$REMOTE_ENV" ;;
+      "api --hostname github.com repos/saltylvn/the-factory/contents/ops/factory-settings.md?ref=refs/heads/main")
+        REMOTE_MODE="${REMOTE_SETTINGS_MODE:-ok}" REMOTE_PATH=ops/factory-settings.md bash "$GH_CONTENTS" "$REMOTE_SETTINGS" ;;
+      *) echo "unexpected gh api call: $*" >&2; exit 1 ;; esac ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -46,9 +50,9 @@ chmod +x "$tmp/bin/gh" "$tmp/scripts/risk-check.sh"
 export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" RISK_LOG="$tmp/risk.log" FIX_PR="$tmp/pr.json" FIX_RUNS="$tmp/runs.json"
 export MERGED_MARK="$tmp/merged" MERGE_TOKEN_LOG="$tmp/merge-tokens.log" DISPATCH_NOW=2026-12-08T10:00:00-0800
 export FIX_REST_PR="$tmp/rest-pr.json" FIX_REST_REVIEWS="$tmp/rest-reviews.json"
-# OPS-238: the settings come from the remote default branch ($REMOTE_ENV stands in for it, served by the gh stub);
-# FACTORY_TEST=1 is the only way FACTORY_ROOT may point the scripts at a test root.
-export REMOTE_ENV="$tmp/remote/dispatch.env" GH_CONTENTS="$here/tests/fixtures/gh-contents.sh" FACTORY_TEST=1
+# OPS-238: the settings come from the remote default branch ($REMOTE_ENV and $REMOTE_SETTINGS stand in for it, served by
+# the gh stub); FACTORY_TEST=1 is the only way FACTORY_ROOT may point the scripts at a test root.
+export REMOTE_ENV="$tmp/remote/dispatch.env" REMOTE_SETTINGS="$tmp/remote/factory-settings.md" GH_CONTENTS="$here/tests/fixtures/gh-contents.sh" FACTORY_TEST=1
 mkdir -p "$tmp/remote"
 
 pass=0; fail=0
@@ -72,7 +76,7 @@ reset() {
   : > "$MERGE_TOKEN_LOG"; unset NO_TOKEN REST_FAIL
   rest_fix "$BID" "[$(rest_review "$SID" sentinel-bot[bot])]"
   cp "$here/skills/dispatch/scripts/settings.sh" "$tmp/scripts/settings.sh"
-  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL RISK_MOVE_HEAD REMOTE_MODE
+  : > "$GH_LOG"; : > "$RISK_LOG"; unset RISK_EXIT MERGE_FAIL GH_FAIL RISK_MOVE_HEAD REMOTE_MODE REMOTE_SETTINGS_MODE PIPED_DOC MAIN_DOC INPUT_JQ
   MODE=express; REPOS="{\"$R\": \"express\"}"; LABELS='["agent-ok","Feature"]'
   pr_fix '[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"factory-attest","workflowName":"Attest","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","state":"SUCCESS"}]' \
     "[$(review APPROVE "$HEAD" 2026-12-08T09:00:00Z)]" '[]'
@@ -85,12 +89,11 @@ pr_fix() { jq -n --arg h "$HEAD" --argjson ci "$1" --argjson rv "$2" --argjson l
   '{state: "OPEN", headRefOid: $h, baseRefName: "main", body: "What and why\n\nCloses OPS-7\n", labels: $lb, reviews: $rv, statusCheckRollup: $ci, mergeCommit: null}' > "$FIX_PR"; }
 set_pr() { jq "$1" "$FIX_PR" > "$tmp/x" && mv "$tmp/x" "$FIX_PR"; }
 doc() { printf 'Factory settings\n\n```json\n%s\n```\n' "$(jq -cn --arg m "$MODE" --argjson r "$REPOS" '{version: 1, mode: $m, repos: $r, updatedAt: "2026-12-08T00:00:00Z"}')"; }
-input() { jq -cn --arg d "$(doc)" --argjson l "$LABELS" '{doc: $d, ticket: {id: "OPS-7", labels: $l}}'; }
+# PR #138 finding: the piped doc is never read (the settings are ops/factory-settings.md on main). PIPED_DOC overrides what
+# is piped, INPUT_JQ edits the input (for example 'del(.doc)'); by default the piped doc equals the main copy (headsync).
+input() { jq -cn --arg d "${PIPED_DOC-$(doc)}" --argjson l "$LABELS" --arg id "${TICKET:-OPS-7}" '{doc: $d, ticket: {id: $id, labels: $l}}' | jq -c "${INPUT_JQ:-.}"; }
 automerged() { [ -e "$DISPATCH_LOG" ] && grep -c 'Auto-merged' "$DISPATCH_LOG" || echo 0; }
-# audited: the stamp settings-audit.sh writes for the audited doc (OPS-170); NOAUDIT=1 leaves it out.
-audited() { jq -rn --arg d "$(doc)" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/root/logs/settings-audited"; }
-gate() { if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/root/logs/settings-audited"; else audited; fi
-  m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
+gate() { m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
 watch() { out="$(bash "$script" watch </dev/null 2>"$tmp/err")" && code=0 || code=$?; }
 actions() { grep '^ACTIONS=' <<<"$out" | cut -d= -f2-; }
 merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
@@ -98,7 +101,7 @@ merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
 slug_for() { case "$1" in ci|sentinel|merge|identity*|attest*) echo failed-verification ;; *) echo deliberate-approval ;; esac; }
 hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs Commander with the reason
   t [ "$code" -eq 1 ]; t grep -qx "GATE=hold REASON=$1" <<<"$out"; t [ "$(merged_calls)" -eq "$m0" ]
-  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = "${TICKET:-OPS-7}" ]
   t grep -q "^\[Overwatch\] Needs Commander: merge gate held $R#7: $1" < <(actions | jq -r '.[0].comment')
   t [ "$(actions | jq -r '.[0].comment' | tail -1)" = "Suggested reason: $(slug_for "$1")" ]   # OPS-171: the last line
   t [ "$(automerged)" -eq "$a0" ]; }
@@ -109,8 +112,14 @@ hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs C
 cp "$here/skills/dispatch/scripts/settings-main.sh" "$tmp/scripts/"   # a new line: the file list at the top is not edited
 git_() { git -C "$tmp/root" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 # OPS-238: headsync also makes the remote copy match the disk (absent on disk -> absent on the remote).
-remotesync() { if [ -e "$tmp/root/ops/dispatch.env" ]; then cp "$tmp/root/ops/dispatch.env" "$REMOTE_ENV"; else rm -f "$REMOTE_ENV"; fi; }
-headsync() { [ -d "$tmp/root/.git" ] || git_ init -q; git_ add -A -- ops/dispatch.env; git_ commit -q --allow-empty -m sync; remotesync; }
+# PR #138 finding: the settings are the file ops/factory-settings.md, written from doc() (the test's MODE and REPOS; MAIN_DOC
+# overrides the text) and committed and served as the remote copy like ops/dispatch.env. A fixture change: the older tests
+# still get the settings they name, now as the main copy; the doc on stdin carries the same text and is not read.
+syncone() { if [ -e "$1" ]; then cp "$1" "$2"; else rm -f "$2"; fi; }
+remotesync() { syncone "$tmp/root/ops/dispatch.env" "$REMOTE_ENV"; syncone "$tmp/root/ops/factory-settings.md" "$REMOTE_SETTINGS"; }
+headsync() { [ -d "$tmp/root/.git" ] || git_ init -q
+  if [ -n "${MAIN_DOC+x}" ]; then printf '%s' "$MAIN_DOC"; else doc; fi > "$tmp/root/ops/factory-settings.md"
+  git_ add -A -- ops/dispatch.env ops/factory-settings.md; git_ commit -q --allow-empty -m sync; remotesync; }
 # OPS-171: the gate validates its slugs with reason.sh from <root>/skills/reason/scripts and the list in <root>/playbook
 eval "$(declare -f reset | sed '1s/^reset /reset_base /')"; reset() { reset_base; headsync
   mkdir -p "$tmp/root/skills/reason/scripts" "$tmp/root/playbook/patterns"
@@ -158,6 +167,11 @@ test_latest_verdict_wins() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD"
 test_stale_approval_after_push() { reset; set_pr ".reviews = [$(review APPROVE "$OLD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel
   t grep -q "latest Sentinel verdict is on 0000000, head is 1111111" < <(actions | jq -r '.[0].comment'); }
 test_non_sentinel_review_ignored() { reset; set_pr '.reviews = [{body: "LGTM, APPROVE", submittedAt: "2026-12-08T09:00:00Z", commit: {oid: "'"$HEAD"'"}}]'; gate; hold sentinel; }
+# GitHub ticket ids (GH-<n>): the gate closes them on "Closes GH-<n>" at a word boundary, and ACTIONS name them.
+test_gh_ticket_merges_and_is_done() { reset; TICKET=GH-7; set_pr '.body = "What and why\n\nCloses GH-7\n"'; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"
+  t [ "$(actions | jq -c '[.[0].id, .[0].state]')" = '["GH-7","Done"]' ]; TICKET=; }
+test_gh_ticket_prefix_of_another_does_not_close() { reset; TICKET=GH-7; set_pr '.body = "Closes GH-70\n"'; gate; hold labels; TICKET=; }
+test_gh_ticket_hold_names_the_ticket() { reset; TICKET=GH-7; set_pr '.body = "Closes GH-7\n"'; LABELS='["Feature"]'; gate; hold labels; TICKET=; }
 test_ticket_not_agent_ok() { reset; LABELS='["Feature"]'; gate; hold labels; }
 test_ticket_human()   { reset; LABELS='["agent-ok","human"]'; gate; hold labels; }
 test_pr_customer_facing() { reset; set_pr '.labels = [{name: "customer-facing"}]'; gate; hold labels; }
@@ -165,10 +179,9 @@ test_mode_guarded()   { reset; MODE=guarded; gate; hold settings; }
 test_repo_guarded()   { reset; REPOS="{\"$R\": \"guarded\"}"; gate; hold settings; }
 test_repo_unlisted()  { reset; REPOS='{}'; gate; hold settings; }
 test_repo_off()       { reset; REPOS="{\"$R\": \"off\"}"; gate; hold settings; }
-test_bad_settings_doc() { reset; out="$(jq -cn --argjson l "$LABELS" '{doc: "no json here", ticket: {id: "OPS-7", labels: $l}}' | bash "$script" "$R" 7 2>/dev/null)" && code=0 || code=$?; hold settings; }
-test_settings_unaudited() { reset; NOAUDIT=1 gate; hold settings-changed-unaudited; }
-test_settings_edited_after_audit() { reset; audited; REPOS="{\"$R\": \"express\", \"saltylvn/proto-p1\": \"prototype\"}"
-  m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; hold settings-changed-unaudited; }
+test_bad_settings_doc() { reset; MAIN_DOC='no json here' gate; hold settings; }   # PR #138: the bad text is the main copy now, not the piped doc
+# No per-run audit: the settings are the file on main (changed only by PR); a leftover stamp is ignored.
+test_settings_audit_stamp_is_not_read() { reset; echo stale > "$tmp/root/logs/settings-audited"; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_express_paused() { reset; echo "main CI red" > "$tmp/root/logs/express-paused"; gate; hold settings; }
 test_risky()          { reset; export RISK_EXIT=1; gate; hold risk; t grep -q 'scripts/check.sh matches' < <(actions | jq -r '.[0].comment'); }
 test_risk_error()     { reset; export RISK_EXIT=2; gate; hold risk; }
@@ -351,28 +364,88 @@ test_ops238_replace_ref_holds() { reset; remote_off; commit_env "$OFF"; printf '
 test_ops238_remote_on_local_off_merges() { reset; commit_env "$OFF"; printf '%s\n' "$OFF" > "$tmp/root/ops/dispatch.env"; gate_base
   t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_ops238_reads_main_on_github() { reset; GH_HOST=evil.example GH_REPO=evil/repo gate; t [ "$code" -eq 0 ]
-  t grep -qxF 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
+  t grep -qxF 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"
+  t grep -qxF 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/factory-settings.md?ref=refs/heads/main' "$GH_LOG"
+  t [ "$(grep -c '^api --hostname' "$GH_LOG")" -eq 2 ]; }
 # Fail closed: unreachable, missing, not a file, not JSON, no content, or content that does not match its sha or size.
 test_ops238_remote_unreachable_holds() { reset; REMOTE_MODE=fail gate; hold settings-unreadable; t grep -q '^DETAIL=.*remote' <<<"$out"; }
 test_ops238_remote_missing_holds() { reset; rm -f "$REMOTE_ENV"; gate_base; hold settings-unreadable; }
 test_ops238_remote_malformed_holds() { local m; for m in dir badjson nocontent badsha badsize; do reset; REMOTE_MODE=$m gate; hold settings-unreadable; done; }
 test_ops238_remote_unreadable_reported_once() { reset; REMOTE_MODE=fail gate; REMOTE_MODE=fail gate; t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }
+# --- PR #138 finding: the doc piped in on stdin is never read ---
+# The settings are ops/factory-settings.md as merged on the remote main branch (settings-main.sh, verified blob). Before
+# phase 6 the settings audit pinned the piped doc to the audited one; now a stale, local or made-up doc must change nothing.
+SETF="$tmp/root/ops/factory-settings.md"
+# shellcheck disable=SC2034  # MODE and REPOS are read by doc() through bash's dynamic scope, not by this function
+doc_with() { local MODE="$1" REPOS="$2"; doc; }                 # a settings doc for another mode/repos than the globals
+DEX="$(doc_with express "{\"$R\": \"express\"}")"; DGU="$(doc_with guarded "{\"$R\": \"guarded\"}")"
+# (a) the piped doc says express, the verified main copy says guarded (mode, repo, or no entry): the repo is not express: hold
+test_piped_express_main_mode_guarded_holds() { reset; PIPED_DOC="$DEX" MAIN_DOC="$(doc_with guarded "{\"$R\": \"express\"}")" gate
+  hold settings; t grep -q '^DETAIL=repo is express but the mode is guarded' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+test_piped_express_main_repo_guarded_holds() { reset; PIPED_DOC="$DEX" MAIN_DOC="$(doc_with express "{\"$R\": \"guarded\"}")" gate
+  hold settings; t grep -q '^DETAIL=repo is guarded' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+test_piped_express_main_repo_unlisted_holds() { reset; PIPED_DOC="$DEX" MAIN_DOC="$(doc_with express '{}')" gate
+  hold settings; t grep -q 'unlisted means guarded' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+test_piped_express_main_repo_off_holds() { reset; PIPED_DOC="$DEX" MAIN_DOC="$(doc_with express "{\"$R\": \"off\"}")" gate
+  hold settings; t [ "$(merged_calls)" -eq 0 ]; }
+test_piped_prototype_main_unlisted_holds() { reset; PIPED_DOC="$(doc_with guarded '{"saltylvn/proto-p1": "prototype"}')" MAIN_DOC="$(doc_with guarded '{}')" gate saltylvn/proto-p1 7
+  t [ "$code" -eq 1 ]; t grep -qx 'GATE=hold REASON=settings' <<<"$out"; t grep -q '^DETAIL=repo is guarded' <<<"$out"; t [ ! -s "$RISK_LOG" ]; t [ "$(merged_calls)" -eq 0 ]; }
+# (b) the reverse: the piped doc says guarded (or off), the main copy says express (or prototype): express comes from main
+test_main_express_beats_piped_guarded() { reset; PIPED_DOC="$DGU" gate
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; t [ "$(merged_calls)" -eq 1 ]; t grep -qx "$R 7" "$RISK_LOG"; }
+test_main_express_beats_piped_repo_off() { reset; PIPED_DOC="$(doc_with express "{\"$R\": \"off\"}")" gate; t [ "$code" -eq 0 ]; t [ "$(merged_calls)" -eq 1 ]; }
+test_main_prototype_beats_piped_guarded() { reset; PIPED_DOC="$(doc_with guarded '{}')" MAIN_DOC="$(doc_with guarded '{"saltylvn/proto-p1": "prototype"}')" gate saltylvn/proto-p1 7
+  t [ "$code" -eq 0 ]; t grep -qx 'saltylvn/proto-p1 7 prototype' "$RISK_LOG"; }
+# the doc field is optional and never read: absent, null, a number or garbage text change nothing
+test_piped_doc_is_optional_and_ignored() { local f
+  for f in 'del(.doc)' '.doc = null' '.doc = 5' '.doc = "not a settings doc"' '.doc = {"mode": "guarded"}'; do
+    reset; INPUT_JQ="$f" gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; done
+  reset; INPUT_JQ='del(.doc)' MAIN_DOC="$DGU" gate; hold settings; }                       # absent doc: main still decides
+# (c) ops/factory-settings.md differs from the local HEAD: settings-dirty before any other check, whatever main or the doc say
+test_settings_file_dirty_holds() { reset; printf '\n' >> "$SETF"; gate_base; hold settings-dirty
+  t grep -q '^DETAIL=.*ops/factory-settings.md' <<<"$out"; t grep -q 'settings-dirty' < <(actions | jq -r '.[0].comment'); t [ "$(merged_calls)" -eq 0 ]; }
+test_settings_file_edited_to_express_holds() { reset; MAIN_DOC="$DGU" headsync; printf '%s' "$DEX" > "$SETF"; PIPED_DOC="$DEX" gate_base; hold settings-dirty; }
+test_settings_file_edited_to_guarded_holds() { reset; printf '%s' "$DGU" > "$SETF"; gate_base; hold settings-dirty; }
+test_settings_file_deleted_holds() { reset; rm -f "$SETF"; gate_base; hold settings-dirty; }
+test_settings_file_unreadable_copy_holds() { reset; chmod 000 "$SETF"; gate_base; hold settings-dirty; chmod 600 "$SETF"; }
+test_settings_file_untracked_holds() { reset; git_ rm -q --cached ops/factory-settings.md; git_ commit -q -m untrack; gate_base; hold settings-dirty; }
+test_settings_file_dirty_wins_over_red_ci() { reset; set_pr '.statusCheckRollup[0].conclusion = "FAILURE"'; printf '\n' >> "$SETF"; gate_base; hold settings-dirty; t [ ! -s "$RISK_LOG" ]; }
+test_settings_file_dirty_reported_once() { reset; printf '\n' >> "$SETF"; gate_base; hold settings-dirty; gate_base; t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }
+# a replace ref cannot forge the HEAD copy of the settings file either (settings-main.sh reads under --no-replace-objects)
+test_settings_file_git_replace_forgery_holds() { reset; MAIN_DOC="$DGU" headsync; local real fake
+  printf '%s' "$DEX" > "$SETF"; fake="$(git_ hash-object -w ops/factory-settings.md)"; real="$(git_ rev-parse HEAD:ops/factory-settings.md)"
+  git_ update-ref "refs/replace/$real" "$fake"; t [ "$(git_ show HEAD:ops/factory-settings.md)" = "$DEX" ]   # a plain git read is fooled
+  PIPED_DOC="$DEX" gate_base; hold settings-dirty; t [ "$(merged_calls)" -eq 0 ]; git_ update-ref -d "refs/replace/$real"; }
+# (d) the copy on main cannot be read: settings-unreadable (reported once per head and reason)
+test_settings_remote_unreadable_holds() { local m
+  for m in fail dir badjson nocontent; do reset; REMOTE_SETTINGS_MODE=$m gate; hold settings-unreadable; t grep -q '^DETAIL=ops/factory-settings.md' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; done
+  reset; rm -f "$REMOTE_SETTINGS"; gate_base; hold settings-unreadable; }                  # 404
+test_settings_remote_unreadable_reported_once() { reset; REMOTE_SETTINGS_MODE=fail gate; REMOTE_SETTINGS_MODE=fail gate; t [ "$code" -eq 1 ]; t [ "$(actions)" = '[]' ]; }
+# (e) the remote copy does not match its blob sha or size: settings-unreadable
+test_settings_remote_wrong_sha_or_size_holds() { local m
+  for m in badsha badsize; do reset; REMOTE_SETTINGS_MODE=$m gate; hold settings-unreadable; t [ "$(merged_calls)" -eq 0 ]; done; }
+# a local commit that says express (HEAD and disk agree, so not dirty) cannot stand in for main
+test_settings_local_express_commit_cannot_stand_in() { reset; printf '%s' "$DGU" > "$REMOTE_SETTINGS"; gate_base; hold settings; t [ "$(merged_calls)" -eq 0 ]; }
+test_settings_stale_local_checkout_main_express_merges() { reset; MAIN_DOC="$DGU" headsync; printf '%s' "$DEX" > "$REMOTE_SETTINGS"; PIPED_DOC="$DGU" gate_base
+  t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
+
 # The root is the checkout the script lives in; FACTORY_ROOT counts only under FACTORY_TEST=1, and the child scripts
 # get the same root. $tmp/derived is a full root; $tmp/root is the decoy FACTORY_ROOT.
 derived() { local d="$tmp/derived"; rm -rf "$d"; mkdir -p "$d/skills/dispatch/scripts" "$d/ops" "$d/logs"
   cp "$tmp/scripts/"*.sh "$d/skills/dispatch/scripts/"; cp "$tmp/root/ops/"* "$d/ops/"
   mkdir -p "$d/skills/reason/scripts" "$d/playbook/patterns"; cp "$tmp/root/skills/reason/scripts/reason.sh" "$d/skills/reason/scripts/"
   cp "$tmp/root/playbook/patterns/accountability.md" "$d/playbook/patterns/"
-  git -C "$d" init -q; git -C "$d" add ops/dispatch.env; git -C "$d" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init; }
+  git -C "$d" init -q; git -C "$d" add ops/dispatch.env ops/factory-settings.md; git -C "$d" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init; }
 dgate() { out="$(input | bash "$tmp/derived/skills/dispatch/scripts/merge-gate.sh" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; }
-test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-switch"; audited
+test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-switch"
   FACTORY_TEST=0 dgate; t [ "$code" -eq 3 ]; t grep -qx 'GATE=hold REASON=kill-switch' <<<"$out"
   local keep="$FACTORY_TEST"; unset FACTORY_TEST; dgate; export FACTORY_TEST="$keep"; t [ "$code" -eq 3 ]
   dgate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
-# The decoy root has the audit stamp, the derived root does not: settings-audit.sh must look in the derived root.
-test_ops238_children_get_the_derived_root() { reset; derived; audited; mkdir -p "$tmp/dlogs"
-  FACTORY_TEST=0 DISPATCH_LOG="$tmp/dlogs/dispatch.log" dgate; t [ "$code" -eq 1 ]
-  t grep -qx 'GATE=hold REASON=settings-changed-unaudited' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+# Under FACTORY_TEST=0 the decoy FACTORY_ROOT is ignored: the child scripts (decision.sh) get the derived root and write
+# the decision record there, never into the decoy's logs.
+test_ops238_children_get_the_derived_root() { reset; derived; mkdir -p "$tmp/dlogs"
+  FACTORY_TEST=0 DISPATCH_LOG="$tmp/dlogs/dispatch.log" dgate; t [ "$code" -eq 0 ]
+  t [ -s "$tmp/derived/logs/decisions.jsonl" ]; t [ ! -e "$tmp/root/logs/decisions.jsonl" ]; }
 
 # --- OPS-178: decision records (decision.sh emit) ---
 dlog() { echo "$tmp/root/logs/decisions.jsonl"; }

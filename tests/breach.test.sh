@@ -64,7 +64,14 @@ t grep -q '^PR_MODE=draft$' <<<"$out"
 t grep -q '^DEFAULT_BRANCH=main$' <<<"$out"
 t grep -q "^WORKTREE=$tmp/_worktrees/demo/saltylvn__sal-1-thing$" <<<"$out"
 t grep -q '^UI_CHECK=-$' <<<"$out"                                  # no UI check for this project
-# prepare: a project name with a space (as Linear names it) resolves, case-insensitively
+# prepare: a queue ticket's branch (saltylvn/gh-<n>-<slug>, SKILL.md Step 3) is a valid name; the usage names the
+# project label, not a tracker (the queue is GitHub, phase 6)
+out_gh="$(bash "$prep" demo saltylvn/gh-12-add-the-thing)"
+t [ "$(git -C "$(sed -n 's/^WORKTREE=//p' <<<"$out_gh")" branch --show-current)" = "saltylvn/gh-12-add-the-thing" ]
+usage_msg="$(bash "$prep" 2>&1 || true)"
+t grep -qF 'usage: breach-prepare.sh <project> <branch> [--reenter]' <<<"$usage_msg"
+t bash -c '! grep -rniE "linear" "$@"' _ "$here"/skills/breach/scripts "$here"/skills/recon/scripts "$here"/skills/sentinel/scripts
+# prepare: a project name with a space resolves, case-insensitively
 out2="$(bash "$prep" "war room" saltylvn/sal-2-space)"
 t grep -q '^GITHUB=o/war-room$' <<<"$out2"
 t grep -q '^UI_CHECK=npx playwright test --project=smoke$' <<<"$out2"   # UI check command, spaces intact

@@ -16,7 +16,10 @@
 #   decision.sh comment <file>      the Factory decision log comment body for a valid record
 #   decision.sh chain <file>        verify every prev and record; first break on stderr, exit 1
 # Env: FACTORY_ROOT (default ~/Builder), DECISION_LOG (default $FACTORY_ROOT/logs/decisions.jsonl).
-# Fails closed: first problem on stderr, exit 2 (bad input or state); chain break exits 1. Nothing here calls Linear.
+# Fails closed: first problem on stderr, exit 2 (bad input or state); chain break exits 1. Nothing here calls the queue or
+# Linear: the vocabularies keep "linear" (system, linear.app URLs) so the hash chain of earlier records still verifies.
+# Mirror to GitHub (not wired yet): `comment <file>` is the body; the writer posts it with `queue-github-write.sh comment
+# GH-<decision log issue> <key>`, and a record's key (it has # and /) is not a valid writer key: use decision-<24 hex of its sha256>.
 set -euo pipefail
 die() { echo "decision.sh: $*" >&2; exit 2; }
 root="${FACTORY_ROOT:-$HOME/Builder}"
@@ -68,7 +71,7 @@ def shape:
     (.subject | if type != "object" then "subject must be an object"
       else keys_only("subject."; ["ticket","repo","pr","headSha","mergeSha"]; ["ticket","repo","pr","headSha","mergeSha"]),
         (.ticket | select(type != "string" or (test("\\A[A-Z][A-Z0-9]{1,9}-[0-9]+\\z") | not))
-          | "subject.ticket must be a ticket id like OPS-61"),
+          | "subject.ticket must be a ticket id like GH-61"),
         (.repo | select(type != "string" or (test("\\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\z") | not))
           | "subject.repo must be owner/name"),
         (.pr | select(. != null and (isint and . >= 1 | not)) | "subject.pr must be an integer >= 1 or null"),

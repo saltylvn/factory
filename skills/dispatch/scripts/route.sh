@@ -3,7 +3,7 @@
 # Deterministic (jq only), no model judgment. Implements the routing table in
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
-# Snapshot: {missions: [{id, state, labels[], comments[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
+# Snapshot (queue-github.sh snapshot): {missions: [{id, state, labels[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
 #            headAt, number, headSha, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
@@ -22,13 +22,13 @@
 # Second pass in the same run: ROUTE_EXCLUDE=<mission:action,...> lists the actions already taken this
 # run; each one is never routed again and counts against the caps (build/fix as Breacher).
 # ROUTE_ONLY=<action,...> keeps only those actions (others are dropped, not deferred: next run).
-# Off repos (OPS-85): every mission needs "project" (the Linear project name; missing -> exit 2). One that maps (ops/projects.tsv) to a repo set to off in
+# Off repos (OPS-85): every mission needs "project" (the project name; missing -> exit 2). One that maps (ops/projects.tsv) to a repo set to off in
 # logs/dispatch-settings (written by mode.sh at the start of each run) gets no action at all: not routed,
 # deferred or blocked. No settings file -> nothing is dropped.
 # Priority order (OPS-105), applied to every action before the caps, so caps cut the lowest-priority work:
-# projectPriority (Linear project priority), then the nearest dueDate (YYYY-MM-DD...), then priority (ticket),
+# projectPriority (the GitHub queue has none), then the nearest dueDate (YYYY-MM-DD...), then priority (ticket),
 # then the action rank (escalate, research, review, fix, build), then the oldest ticket (lowest number).
-# Priorities are 1 Urgent .. 4 Low, as a number or Linear's {value, name}; 0, missing or malformed = No
+# Priorities are 1 Urgent .. 4 Low, as a number or {value, name}; 0, missing or malformed = No
 # priority, which sorts last, as does a missing or malformed due date (never exit 2 for these fields).
 # Each action carries "order": p<1-4|->.d<YYYYMMDD|->.t<1-4|-> (Team checks carry their review's key);
 # the dispatcher logs it as the item suffix :ord=<order> (item-rule.sh).
@@ -57,7 +57,7 @@ maxb="${ROUTE_MAX_BREACHER:-$capb}"; maxall="${ROUTE_MAX_ACTIONS:-$capall}"
 [[ "$maxb" =~ ^[0-9]+$ && "$maxall" =~ ^[0-9]+$ ]] || { echo "route.sh: ROUTE_MAX_* must be integers" >&2; exit 2; }
 [ "$maxb" -le "$capb" ] || maxb=$capb; [ "$maxall" -le "$capall" ] || maxall=$capall
 
-# Linear project names whose repo is off (JSON array).
+# Project names whose repo is off (JSON array).
 sf="$(dirname "${DISPATCH_LOG:-$froot/logs/dispatch.log}")/dispatch-settings"; off='[]'
 if [ -f "$sf" ] && [ -f "$froot/ops/projects.tsv" ]; then
   off="$(awk -F'\t' 'FNR == NR { if ($0 ~ /^REPO / && split($0, w, " ") == 3 && w[3] == "off") o[tolower(w[2])] = 1; next }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # /approve gate: decides which tickets the Commander's approval moves Backlog -> Todo.
 # Deterministic (jq only), no model judgment. Same pattern as route.sh and round.sh.
-# Stdin: JSON array of tickets [{id, state, labels[]}] exactly as Linear returns them.
+# Stdin: JSON array of tickets [{id, state, labels[]}] as the queue prints them (queue-github.sh show|tickets, reshaped by jq).
 # Args:  one or more ticket ids (^[A-Z]+-[0-9]+$), or the single word "all".
 # Out:   {approve: [ids], skip: [{id, reason}]}, reason: not-backlog|human|no-agent-ok|not-found
 #        A ticket qualifies only if it is in Backlog, labeled agent-ok, and not labeled human.
@@ -10,7 +10,7 @@
 # Exit 2 on bad usage or input (fail closed).
 set -euo pipefail
 die() { echo "approve-check.sh: $*" >&2; exit 2; }
-[ $# -gt 0 ] || die "usage: approve-check.sh <OPS-N>... | all"
+[ $# -gt 0 ] || die "usage: approve-check.sh <GH-N>... | all"
 if [ "$1" = all ]; then
   [ $# -eq 1 ] || die "'all' cannot be combined with ticket ids"
   mode=all; ids='[]'

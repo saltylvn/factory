@@ -38,7 +38,7 @@ B="$(hs "$base")"
 with() { printf '%s' "${base/"$1"/"$2"}"; }
 
 test_prints_32_hex()          { t grep -Eqx '[0-9a-f]{32}' <<<"$B"; }
-# Fixed known hash: the real description of OPS-140 exactly as Linear's get_issue returned it.
+# Fixed known hash: the real description of OPS-140 as it was recorded when the hash was first taken.
 test_fixture_known_hash()     { t [ "$(jq -r .description "$fixture" | h)" = "bd59eb0068bdbf342d0545dd989655e9" ]; }
 test_fixture_json_mode()      { t [ "$(h --json < "$fixture")" = "bd59eb0068bdbf342d0545dd989655e9" ]; }
 test_fixture_ticked_same()    { t [ "$(jq -r .description "$fixture" | sed 's/^- \[ \]/- [x]/' | h)" = "bd59eb0068bdbf342d0545dd989655e9" ]; }
@@ -113,6 +113,20 @@ test_sha256sum_fallback() {
   if command -v sha256sum >/dev/null 2>&1; then ln -sf "$(command -v sha256sum)" "$tmp/bin/sha256sum"
   else printf '#!/bin/sh\nexec %s -a 256 "$@"\n' "$(command -v shasum)" > "$tmp/bin/sha256sum"; chmod +x "$tmp/bin/sha256sum"; fi
   t [ "$(printf '%s' "$base" | PATH="$tmp/bin" "$BASH" "$sh_" 2>/dev/null)" = "$B" ]; }
+
+# The queue's own JSON (queue-github.sh show GH-<n>): the ticket object is piped in as it is, never retyped, and only its
+# description counts. The hash definition did not change when the source moved from Linear to GitHub.
+show() { jq -cn --arg d "$1" --arg title "${2:-A title}" '{id: "GH-7", title: $title, state: "Todo", labels: ["agent-ok", "feature"], project: "Factory", description: $d, blockers: [{id: "GH-3", state: "Done"}]}'; }
+test_show_json_is_the_description_hash() { t [ "$(show "$base" | h --json)" = "$B" ]; }
+test_show_json_fixture_known_hash()      { t [ "$(show "$(jq -r .description "$fixture")" | h --json)" = "bd59eb0068bdbf342d0545dd989655e9" ]; }
+test_show_json_only_description_counts() { t [ "$(show "$base" "Another title" | jq -c '.state = "In Review" | .labels = ["human"] | .blockers = []' | h --json)" = "$B" ]; }
+test_show_json_github_crlf_same()        { t [ "$(show "$(printf '%s' "$base" | sed 's/$/\r/')" | h --json)" = "$B" ]; }   # GitHub's web editor saves CRLF
+test_show_json_body_edit_changes()       { t [ "$(show "$(with 'one line' 'two lines')" | h --json)" != "$B" ]; }
+test_show_json_failures() { local c=0
+  show '' | bash "$sh_" --json >/dev/null 2>&1 || c=$?; t [ "$c" = 2 ]; c=0                       # empty description
+  jq -cn '{id: "GH-7", description: null}' | bash "$sh_" --json >/dev/null 2>&1 || c=$?; t [ "$c" = 2 ]; c=0
+  show 'no criteria here' | bash "$sh_" --json >/dev/null 2>&1 || c=$?; t [ "$c" = 3 ]; c=0
+  printf '' | bash "$sh_" --json >/dev/null 2>&1 || c=$?; t [ "$c" = 6 ]; }                    # show failed closed: nothing on stdout
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "scope-hash: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

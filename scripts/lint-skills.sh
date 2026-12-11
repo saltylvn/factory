@@ -5,9 +5,11 @@
 #    (1-1024) required; compatibility 1-500; metadata a map of strings; body under 500 lines
 #    (warning from 400); keys limited to the spec's plus documented Claude Code extensions; every
 #    file the skill links to or runs exists. Agents: name and description.
-# 2. Factory conventions for Special Ops skills: each declares how it uses Linear (and names its
-#    agent with 'agent-name:', not the old 'call-sign:'), every skill that writes to Linear follows
-#    playbook/patterns/agent-comms.md, and Sentinel tags findings from review-categories.md.
+# 2. Factory conventions for Special Ops skills: each declares how it uses the work queue with
+#    'queue: read|write|none' (the old spelling 'linear:' is accepted until the Linear removal PR; every
+#    declaration present is checked) and names its agent with 'agent-name:', not the old 'call-sign:';
+#    every skill that writes the queue follows playbook/patterns/agent-comms.md; and Sentinel tags
+#    findings from review-categories.md.
 # Needs bash, jq and ruby (Psych, to read frontmatter values; preinstalled on macOS and GitHub's
 # Ubuntu runners). Usage: lint-skills.sh [skills-dir]   Exit: 0 ok (warnings allowed) · 1 violations · 2 bad input
 set -euo pipefail
@@ -160,12 +162,15 @@ done
 for f in "$dir"/*/SKILL.md; do
   grep -q '^  team: special-ops' "$f" || continue
   if grep -q '^  call-sign:' "$f"; then echo "  metadata key 'call-sign:' was renamed to 'agent-name:': $f"; fail=1; fi
-  mode="$(sed -n 's/^  linear: *//p' "$f" | head -1)"
-  case "$mode" in
-    read|none) ;;
-    write) grep -q 'agent-comms\.md' "$f" || { echo "  writes to Linear without agent-comms.md: $f"; fail=1; } ;;
-    *) echo "  missing or bad 'linear: read|write|none' in metadata: $f"; fail=1 ;;
-  esac
+  modes="$(sed -nE 's/^  (queue|linear): *//p' "$f")"
+  if [[ -z "$modes" ]]; then echo "  missing 'queue: read|write|none' in metadata ('linear:' is the old spelling): $f"; fail=1; continue; fi
+  while IFS= read -r mode; do
+    case "$mode" in
+      read|none) ;;
+      write) grep -q 'agent-comms\.md' "$f" || { echo "  writes to the queue without agent-comms.md: $f"; fail=1; } ;;
+      *) echo "  bad 'queue: read|write|none' in metadata ('$mode'): $f"; fail=1 ;;
+    esac
+  done <<<"$modes"
 done
 # Sentinel tags every finding from the fixed list, so findings.sh can count repeats.
 s="$dir/sentinel/SKILL.md"

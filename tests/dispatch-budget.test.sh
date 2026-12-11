@@ -35,6 +35,9 @@ test_action_cap_reached() { fresh h; for i in 1 2 3 4; do b log 0 SLTY-1$i:recon
   t [ "$(code check)" -eq 4 ]; t [ "$(b check 2>/dev/null)" = "breacher_left=6 actions_left=0 run_breacher=0 run_actions=0 escalated=no mode=normal" ]; }
 test_escalated_once_per_day() { fresh i; b escalated >/dev/null; t [ "$(b check | grep -o 'escalated=[a-z]*')" = "escalated=yes" ]
   NOW=2026-12-07T09:00:00-0800; t [ "$(b check | grep -o 'escalated=[a-z]*')" = "escalated=no" ]; NOW=2026-12-06T09:00:00-0800; }
+test_gh_ids_logged_and_mirrored() { fresh j0; b log 1 GH-1:breacher:build:ok:dur=4:tok=-:fix=0:round=-:ord=p-.d-.t- GH-2:team-alpha:check:ok >/dev/null
+  t [ "$(cat "$L")" = "$NOW	actions=2	deferred=1	GH-1:breacher:build:ok:dur=4:tok=-:fix=0:round=-:ord=p-.d-.t-,GH-2:team-alpha:check:ok" ]
+  rm -f "$L"; t [ "$(b check | cut -d' ' -f1-2)" = "breacher_left=5 actions_left=18" ]; }   # the mirror alone (a lost local log) still counts
 test_bad_item()        { fresh j; t [ "$(code log 0 'SLTY-1:breacher:build:ok;rm')" -eq 2 ]; t [ "$(code log 0 SLTY-1:wizard:build:ok)" -eq 2 ]; t [ ! -e "$L" ]; }
 test_bad_deferred()    { fresh k; t [ "$(code log x)" -eq 2 ]; }
 # Per-run metrics (OPS-58): optional :dur=<s>:tok=<n|->:fix=<n|->:round=<n|-> suffix.
@@ -104,10 +107,13 @@ test_linear_bad_json_exits_2() { fresh y; t [ "$(C='not json' code check)" -eq 2
 test_linear_missing_stdin_exits_2() { fresh z; set +e; FACTORY_ROOT="$tmp" DISPATCH_LOG="$L" DISPATCH_NOW="$NOW" bash "$bs" check </dev/null >/dev/null 2>&1; c=$?; set -e; t [ "$c" -eq 2 ]; }
 test_linear_corrupt_run_fails_closed() { fresh z2; t [ "$(C="$(comments "${P}garbage")" code check)" -eq 2 ]
   t [ "$(C="$(comments "$(run 3 SLTY-1:recon:intel:ok)")" code check)" -eq 2 ]; }
-test_log_issue_from_config() { mkdir -p "$tmp/ops"; printf '# c\nDISPATCH_LOG_ISSUE=OPS-93\n' > "$tmp/ops/dispatch.env"; fresh i2
-  t [ "$(b issue)" = "OPS-93" ]; printf 'DISPATCH_LOG_ISSUE=$(touch %s/pwned)\n' "$tmp" > "$tmp/ops/dispatch.env"
+test_log_issue_from_config() { mkdir -p "$tmp/ops"; printf '# c\nDISPATCH_LOG_ISSUE=GH-93\n' > "$tmp/ops/dispatch.env"; fresh i2
+  t [ "$(b issue)" = "GH-93" ]; printf 'DISPATCH_LOG_ISSUE=$(touch %s/pwned)\n' "$tmp" > "$tmp/ops/dispatch.env"
   t [ "$(code issue)" -eq 2 ]; t [ ! -e "$tmp/pwned" ]; rm -f "$tmp/ops/dispatch.env"; t [ "$(code issue)" -eq 2 ]; rm -rf "$tmp/ops"; }
-test_repo_config_has_log_issue() { t [ "$(FACTORY_ROOT="$here" bash "$bs" issue)" = "OPS-93" ]; }
+test_log_issue_must_be_one_id() { mkdir -p "$tmp/ops"; fresh i3; local v
+  for v in 'GH-1 GH-2' 'GH-' 'GH-x' 'gh-93' '93' 'GH-93;ls' '-93'; do printf 'DISPATCH_LOG_ISSUE=%s\n' "$v" > "$tmp/ops/dispatch.env"; t [ "$(code issue)" -eq 2 ]; done; rm -rf "$tmp/ops"; }
+# The repo's own config names the log issue (an OPS id until the migration PR sets the GH-<n> of the new one).
+test_repo_config_has_log_issue() { t grep -qE '^[A-Z]+-[0-9]+$' <<<"$(FACTORY_ROOT="$here" bash "$bs" issue)"; }
 
 # route.sh honours the per-run caps the budget hands it
 board() { jq -cn '{missions: [range(1;5) | {id: "SLTY-\(.)", state: "Todo", labels: ["agent-ok"], comments: [], blockedBy: [], pr: null, project: "Factory"}]}'; }

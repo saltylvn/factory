@@ -19,7 +19,7 @@ How dispatch knows the Factory's mode and each repo's setting on every run. Desi
 
 ## Where the settings live
 **`ops/factory-settings.md`** in the repo, changed only by a pull request the Commander merges (the path is on `ops/risky-paths.txt`, so no agent can merge a change to it). Since phase 6 (decision record `2026-12-10-github-system-of-record.md`) it replaces the Linear document of the same name, which can no longer be read (the connector was removed on 2026-12-10).
-Read it with `bash skills/dispatch/scripts/settings-main.sh <root> ops/factory-settings.md`: it prints `STATE=ok` and the copy merged on the remote `main` branch, verified against its own git blob sha, or `STATE=dirty|unreadable` (on either, dispatch holds and uses Guarded; this is wired in phase 6 step 5). Drop the first line (`STATE=ok`) and pipe the rest into `skills/dispatch/scripts/settings.sh` (it would read that line as prose, harmlessly, but the content is the document). Dispatch itself is switched from the Linear document to this read in phase 6 step 5; until then the paragraphs below that mention Linear describe the old flow.
+Read it with `bash skills/dispatch/scripts/settings-main.sh <root> ops/factory-settings.md`: it prints `STATE=ok` and the copy merged on the remote `main` branch, verified against its own git blob sha, or `STATE=dirty|unreadable` (on either, dispatch holds and uses Guarded). Drop the first line (`STATE=ok`) and pipe the rest into `skills/dispatch/scripts/settings.sh`. Dispatch reads the settings this way since phase 6 step 5.
 
 The doc holds prose plus exactly **one** fenced `json` block:
 
@@ -70,9 +70,9 @@ Each override prints a one-line note on stderr. Changing a locked rule is a Comm
 - **Do not enable Express on any repo until OPS-165 is merged** (only Sentinel may post PR reviews; with one shared GitHub account, the reviewer login alone does not stop an agent approving its own PR). The gate enforces it: `MERGE_GATE_ENABLED` ships unset in `ops/dispatch.env`, so every PR is held until the Commander sets it to 1 after OPS-165. `MERGE_GATE_ENABLED` must not be set until OPS-165, which also protects `ops/dispatch.env` on disk, is merged; changes to that file in a PR are always risky (`ops/risky-paths.txt`). An edited Sentinel verdict review on the head is always held (`approval:edited`).
 - **OPS-165 is necessary, not sufficient:** its guard is text matching, so `MERGE_GATE_ENABLED` stays unset until all of these land: OPS-176 (agent registry and tokens), OPS-179 (a separate reviewer identity the gate checks), OPS-192 (the gate reads the committed settings file, not the copy on disk) and OPS-194 (inline runs have no guard hook).
 - **The guard is defence in depth, not the boundary:** line-based shell parsing is a leaky control; the boundary is separate identities (OPS-176, OPS-179). The FACTORY_* env-var denylist is text matching too: building the name at run time, ANSI-C quoting and python one-liners evade it.
-- **Merge:** a squash merge pinned to the checked head commit (`--match-head-commit`) with the body `Merged-by: merge-gate`, the line `[Overwatch] Auto-merged <repo>#<n>` in `logs/dispatch.log` (skipped by `budget.sh` and `metrics.sh`; not mirrored to Linear), a row in `logs/merge-gate.tsv`, and the ticket set to Done.
+- **Merge:** a squash merge pinned to the checked head commit (`--match-head-commit`) with the body `Merged-by: merge-gate`, the line `[Overwatch] Auto-merged <repo>#<n>` in `logs/dispatch.log` (skipped by `budget.sh` and `metrics.sh`; not mirrored to the work queue), a row in `logs/merge-gate.tsv`, and the ticket set to Done.
 - **Hold:** `GATE=hold REASON=<check>`; the ticket goes to Needs Commander with the reason, once per head commit and reason. Anything missing or unreadable is a hold (fail closed). A merged or closed PR is skipped (idempotent).
-- **Watch:** every run, `merge-gate.sh watch` checks the base branch CI on each auto-merge commit. Red → `logs/express-paused` (the gate holds every PR until the Commander deletes it; the settings doc has no write path yet, so also set the mode to guarded there), the exact `git revert` command, and Needs Commander. It never reverts.
+- **Watch:** every run, `merge-gate.sh watch` checks the base branch CI on each auto-merge commit. Red → `logs/express-paused` (the gate holds every PR until the Commander deletes it; also set the mode to guarded in `ops/factory-settings.md`, by a PR), the exact `git revert` command, and Needs Commander. It never reverts.
 
 ## Merge alert (OPS-45 design, updated for Express)
 A detective control on GitHub Free (branch protection is not available for private repos): a workflow on `pull_request: closed` with `merged == true` **flags any merge where `merged_by` is not the Commander and the squash commit does not carry the `Merged-by: merge-gate` trailer.**
@@ -82,28 +82,23 @@ A detective control on GitHub Free (branch protection is not available for priva
 - The workflow is not built yet (design only).
 
 ## Who may change the settings (OPS-170)
-**Preconditions for Express: do not set any repo or the mode to `express` until OPS-165 and OPS-170 are merged and these three follow-ups are done:**
-1. A PreToolUse hook on `save_document` that refuses the settings doc id (`factory-settings-98355a6462a6`), so Planner's prompt rule becomes code.
-2. War Room posts the audit comment as its own Linear user (app actor or second member, free tier), and `settings-audit.sh` matches that author id.
-3. The OPS-165 guard refuses agent comments whose body starts with `[Commander]`.
+**Preconditions for Express: do not set any repo or the mode to `express` until OPS-165 and OPS-170 are merged.** The settings are the file `ops/factory-settings.md`, and it changes only by a pull request the Commander merges: the path is on `ops/risky-paths.txt`, so no agent can merge a change to it, and dispatch reads the copy merged on `main` (`settings-main.sh`), never the local checkout. This replaces the Linear settings document, its audit comment and the audit script (`settings-audit.sh`, removed in a later PR), so there is no document-write tool left to guard.
 
-- **Prevention:** only Planner's agent holds a Linear document-write tool (`save_document`, for design docs; its skill text forbids editing this doc, a prompt rule only). Every other Linear-writing skill lists it in `disallowed-tools`. `tests/agent-tools.test.sh` fails if any other agent or skill grants one, if an agent has no `tools:` line (that means every tool), or if an agent grants a whole MCP server.
-- **Detection** (an allowlist cannot scope to one doc): every dispatch run pipes the doc (`updatedAt`, `updatedBy`, content) and the Factory project's comments into `skills/dispatch/scripts/settings-audit.sh`. It logs `updatedAt` and the last editor to `logs/settings-doc.tsv`. The doc counts as audited only when a comment exactly in the War Room Setup format (`[Commander] Mode → <mode>; repos: <repo>=<setting>, ...`) with the doc's mode and repos was created at or after the doc's `updatedAt`. Otherwise (or if either read fails) it holds: `auto-approve.sh` approves nothing and `merge-gate.sh` holds with `REASON=settings-changed-unaudited`, because both act only on the exact doc text audited this run (`logs/settings-audited`, a sha256; `mode.sh` deletes it at every run start, so a run that skips the audit holds). Dispatch passes the doc it read at Step 1a to every later step and does not re-read it, so **an edit made during a run is only caught on the next run**. A comment in the same second as the edit counts as audited (times compare to the second; it must still match the doc's mode and repos). Dispatch escalates on the `Factory settings changed without audit` issue.
-- **Changing the settings:** save from War Room Setup (it writes the doc and the audit comment). A hand edit in Linear holds the Factory until re-saved from Setup.
-- **Open route (forged audit):** agents and the Commander share one Linear identity, so the audit comment is matched on content and time, not author. Any agent with `save_comment` (Breacher, Recon, Sentinel, Planner, inline dispatch) can post a matching `[Commander] Mode → …` comment on the Factory project; with Planner's `save_document` (or Planner plus any other agent) the doc can be edited and "audited", and `logs/settings-doc.tsv` shows the same editor as a real save. This mechanism cannot detect that; follow-ups 1–3 above close it. Agents must never post a `[Commander]` comment (`agent-comms.md`).
+- **No agent writes the file.** Planner's `/plan` may create new design files but never edits this one (its skill text says so, a prompt rule); no subagent has a write path to the queue or to `main`.
+- **Forged sign-offs.** Queue comments are posted by the Dispatcher App from an agent's `QUEUE comment` lines, so the caller must refuse a body signed `[Commander]` or as another agent (`agent-comms.md`); a `[Commander]` line on a ticket is only real when the Commander's own session posted it.
 
-## Seed document
-The seed "Factory settings" doc holds the block above (mode guarded; factory and war-room guarded). Linear: [Factory settings](https://linear.app/saltylvn/document/factory-settings-98355a6462a6) (Factory project → Documents).
+## Seed
+The seed is `ops/factory-settings.md`, which holds the block above (mode guarded; factory and war-room guarded).
 
 ## Steering the order (OPS-105)
 Dispatch works the board in a fixed order, computed by `route.sh` (never agent judgment), before the per-run caps cut the rest:
 1. Repos set to `off` get nothing.
-2. **Project priority** in Linear: Urgent, High, Medium, Low, then No priority.
+2. **Project priority**: not carried over to GitHub (`queue-interface.md`, Known gaps), so the snapshot has none and every project reads as No priority.
 3. **Ticket due date**: nearest first; no due date last.
 4. **Ticket priority**: Urgent → No priority.
 5. Ties: in-flight work first (escalate, research, review, fix, build), then the oldest ticket.
 
-To steer the team, set the project's priority and the tickets' due dates (and priority) in Linear; Linear is the one place to set them. Each logged action carries its key (`:ord=p2.d20261210.t1`, `-` = not set) in `logs/dispatch.log`, so the order can be audited.
+To steer the team, set a ticket's `priority:` label and its milestone's due date on GitHub; those are the only places to set them. Each logged action carries its key (`:ord=p2.d20261210.t1`, `-` = not set) in `logs/dispatch.log`, so the order can be audited.
 
 ## Express builds run only as hooked subagents (OPS-194)
 **Decision: option (a).** In Express, a build or fix runs only as the hooked `breacher` agent (dispatch Step 4 sends it via the Agent tool; `agents/breacher.md` carries the PreToolUse hook `agent-guard.sh breacher`). A main-session `/breach` or `/dispatch` has no guard hook, so it could post reviews, sign as `[Sentinel]` or edit settings; Express never relies on it.

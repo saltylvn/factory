@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fix ledger (OPS-150): one line per Breacher fix round, written BEFORE Breacher starts (write-ahead),
 # so a crashed run still counts. Read by route.sh to cap fix loops per PR and per head commit.
-#   fix-ledger.sh record <OPS-N> <owner/repo#pr> <headSha> <ci|changes>
+#   fix-ledger.sh record <GH-N> <owner/repo#pr> <headSha> <ci|changes>
 #       -> appends "<now>\t<ticket>\t<owner/repo#pr>\t<headSha>\t<trigger>" and prints it.
 #          Idempotency key = ticket + PR + headSha + trigger: recording a key already in the ledger
 #          is a no-op (prints nothing, exit 0), so a retried dispatch never counts a round twice.
@@ -35,7 +35,7 @@ entries() {
 
 case "${1:-}" in
   record)
-    [ $# -eq 5 ] || die "usage: fix-ledger.sh record <OPS-N> <owner/repo#pr> <headSha> <ci|changes>"
+    [ $# -eq 5 ] || die "usage: fix-ledger.sh record <GH-N> <owner/repo#pr> <headSha> <ci|changes>"
     [[ "$2" =~ $ID ]] || die "bad ticket: $2"
     [[ "$3" =~ $PR ]] || die "bad PR (owner/repo#<number>): $3"
     [[ "$4" =~ $SHA ]] || die "bad headSha (40 hex): $4"
@@ -58,5 +58,5 @@ case "${1:-}" in
     [ $# -eq 1 ] || die "usage: fix-ledger.sh json"
     all="$(entries)" || exit 2
     jq -Rnc '[inputs | select(. != "") | split("\t") | {at: .[0], ticket: .[1], pr: .[2], headSha: .[3], trigger: .[4]}]' <<<"$all" ;;
-  *) die "usage: fix-ledger.sh record <OPS-N> <owner/repo#pr> <headSha> <ci|changes> | rounds <owner/repo#pr> | json" ;;
+  *) die "usage: fix-ledger.sh record <GH-N> <owner/repo#pr> <headSha> <ci|changes> | rounds <owner/repo#pr> | json" ;;
 esac

@@ -67,9 +67,11 @@ test_verify_other_content_fails() { fresh; run <<<"$(inp 2026-12-08T19:00:00Z "$
 test_verify_without_stamp_fails() { fresh; t [ "$(printf '%s\n' "$MD" | { bash "$sa" verify 2>/dev/null && echo 0 || echo 1; })" = 1 ]; }
 test_kill_switch() { fresh; touch "$tmp/.kill-switch"; run <<<"$(inp 2026-12-08T19:00:00Z "$(cm "$AUDIT" 2026-12-08T19:00:01Z)")"
   rm -f "$tmp/.kill-switch"; t [ "$code" -eq 3 ]; t [ ! -e "$tmp/logs/settings-audited" ]; }
-# Docs: dispatch runs the audit every run and escalates a hold; modes.md names OPS-170 as an Express precondition.
-test_dispatch_runs_audit() { local d="$here/skills/dispatch/SKILL.md"
-  t grep -q 'settings-audit.sh' "$d"; t grep -q 'settings-changed-unaudited' "$d"; t grep -q 'Factory settings changed without audit' "$d"; }
+# Docs: the settings file changes only by PR since phase 6, so dispatch no longer runs this audit or escalates a hold;
+# modes.md names OPS-170 as an Express precondition.
+test_dispatch_does_not_run_audit() { local d="$here/skills/dispatch/SKILL.md"
+  t grep -q 'no audit step' "$d"; t grep -q 'ops/factory-settings.md' "$d"
+  t [ "$(grep -c 'settings-audit.sh\|settings-changed-unaudited\|Factory settings changed without audit' "$d")" -eq 0 ]; }
 test_modes_names_precondition() { t grep -qE 'OPS-165.*OPS-170|OPS-170.*OPS-165' "$here/playbook/patterns/modes.md"; }
 
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done

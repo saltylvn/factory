@@ -6,7 +6,7 @@
     "sprint":  { "until": "2026-12-14", "dailyBreacher": 20, "dailyActions": 60, "runBreacher": 4, "runActions": 8 },
     "eval":    { "runSentinel": 15, "runBreacher": 3, "dailyCases": 30, "dailyBreacher": 3 }
   },
-  "logIssues": { "dispatch": "OPS-93", "eval": "OPS-128" },
+  "logIssues": { "dispatch": "GH-188", "eval": "GH-190" },
   "stages": {
     "plan":     { "agent": "planner",       "model": "opus",   "timeLimitMin": 30 },
     "build":    { "agent": "breacher",      "model": "sonnet", "timeLimitMin": 60 },

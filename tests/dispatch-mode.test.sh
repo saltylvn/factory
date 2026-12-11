@@ -12,16 +12,21 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 
 mkdir -p "$tmp/bin" "$tmp/ops"
 for c in gh linear; do printf '#!/bin/sh\necho called >> "%s/external-calls"\nexit 1\n' "$tmp" > "$tmp/bin/$c"; chmod +x "$tmp/bin/$c"; done
-# OPS-238: the one gh call allowed is the read of ops/dispatch.env on the remote main branch, served from
-# $REMOTE_ENV by tests/fixtures/gh-contents.sh; every other gh call still counts as an external call.
+# OPS-238: the gh calls allowed are the reads of ops/dispatch.env and (phase 6, PR #138 finding) ops/factory-settings.md on
+# the remote main branch, served from $REMOTE_ENV and $REMOTE_SETTINGS by tests/fixtures/gh-contents.sh; every other gh
+# call still counts as an external call. REMOTE_MODE breaks the dispatch.env copy, REMOTE_SETTINGS_MODE the settings copy.
 cat > "$tmp/bin/gh" <<STUB
 #!/bin/sh
-[ "\$*" = "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main" ] \\
-  && exec bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_ENV"
+case "\$*" in
+  "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main")
+    exec bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_ENV" ;;
+  "api --hostname github.com repos/saltylvn/the-factory/contents/ops/factory-settings.md?ref=refs/heads/main")
+    exec env REMOTE_MODE="\${REMOTE_SETTINGS_MODE:-ok}" REMOTE_PATH=ops/factory-settings.md bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_SETTINGS" ;;
+esac
 echo called >> "$tmp/external-calls"; exit 1
 STUB
 mkdir -p "$tmp/remote"
-export PATH="$tmp/bin:$PATH" REMOTE_ENV="$tmp/remote/dispatch.env" FACTORY_TEST=1
+export PATH="$tmp/bin:$PATH" REMOTE_ENV="$tmp/remote/dispatch.env" REMOTE_SETTINGS="$tmp/remote/factory-settings.md" FACTORY_TEST=1
 printf '%s\n' '# header' \
   "$(printf 'Factory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready\t-')" \
   "$(printf 'War Room\tsaltylvn/the-war-room\tprojects/war-room\tnpm run check\tready\t-')" \
@@ -46,19 +51,20 @@ route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
 # tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
 tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
   '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b, description:null}'; }
-# audited <doc>: the stamp settings-audit.sh writes for an audited doc (OPS-170). NOAUDIT=1 leaves it out.
-audited() { mkdir -p "$tmp/logs"; jq -rn --arg d "$1" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/logs/settings-audited"; }
 auto() { local d="$1"; shift; local rc=0
-  if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/logs/settings-audited"; else audited "$d"; fi
   jq -cs --arg doc "$d" '{doc: $doc, tickets: .}' | bash "$S/auto-approve.sh" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
 approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
 # OPS-192: auto-approve.sh reads ops/dispatch.env from the main checkout's HEAD. headsync makes $tmp a checkout whose
 # HEAD has the file as it is on disk, so the older tests run clean; auto syncs first, the OPS-192 tests use auto_base.
+# PR #138 finding: the settings are ops/factory-settings.md as merged on main, never the doc piped in. headsync commits it
+# too (MAIN_SETTINGS, default the express doc) and serves it as the remote copy; auto passes its doc argument as that copy,
+# so every older test still reads "the doc it names" (a fixture change: the doc now travels as the main copy, not on stdin).
 g_() { git -C "$tmp" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 headsync() { [ -e "$tmp/ops/dispatch.env" ] || printf 'MERGE_GATE_REVIEWER=saltylvn\n' > "$tmp/ops/dispatch.env"
-  [ -d "$tmp/.git" ] || g_ init -q; g_ add -A -- ops/dispatch.env; g_ commit -q --allow-empty -m sync
-  cp "$tmp/ops/dispatch.env" "$REMOTE_ENV"; }   # OPS-238: the remote main copy matches too
-eval "$(declare -f auto | sed '1s/^auto /auto_base /')"; auto() { headsync; auto_base "$@"; }
+  printf '%s' "${MAIN_SETTINGS-$EXPRESS}" > "$tmp/ops/factory-settings.md"
+  [ -d "$tmp/.git" ] || g_ init -q; g_ add -A -- ops/dispatch.env ops/factory-settings.md; g_ commit -q --allow-empty -m sync
+  cp "$tmp/ops/dispatch.env" "$REMOTE_ENV"; cp "$tmp/ops/factory-settings.md" "$REMOTE_SETTINGS"; }   # OPS-238: the remote main copies match too
+eval "$(declare -f auto | sed '1s/^auto /auto_base /')"; auto() { MAIN_SETTINGS="$1" headsync; auto_base "$@"; }
 
 # 1. mode.sh logs MODE=<mode> at the start of every run.
 test_mode_logged_express() { fresh; local out; out="$(mode "$EXPRESS")"
@@ -140,18 +146,9 @@ test_auto_bad_input() { fresh; local r=0; bash "$S/auto-approve.sh" <<<'{"doc":"
   tk OPS-1 Backlog agent-ok Factory '[{"id":"OPS-9"}]' > "$tmp/in"; auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 test_auto_unreadable_settings_is_guarded() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(approved 'not a settings doc')" = "" ]; t [ "$(auto 'x' < "$tmp/in" | jq -r .mode)" = guarded ]; }
-# OPS-170: no matching audit of the settings doc (or a doc edited since) -> nothing is auto-approved.
-test_auto_held_unaudited() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; local o
-  o="$(NOAUDIT=1 auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 0 ]
-  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-changed-unaudited"]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
-  audited "$GUARDED"; t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c .approve)" = '[]' ]; }
-# A stamp from an earlier run never counts: mode.sh (Step 1a, every run) clears it, so a run that skips the audit
-# (Step 1a2) holds even when the doc text matches the old stamp (Sentinel round 1: audit D1, save D2, restore D1).
-test_auto_held_stale_stamp() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; audited "$EXPRESS"
-  mode "$EXPRESS" 2026-12-08T10:00:00-0700 >/dev/null; t [ ! -e "$tmp/logs/settings-audited" ]
-  t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.approve, .held]')" = '[[],"settings-changed-unaudited"]' ]; }
-test_mode_skip_also_clears_stamp() { fresh; mode "$EXPRESS" >/dev/null; audited "$EXPRESS"
-  mode "$EXPRESS" 2026-12-08T09:05:00-0700 >/dev/null; t [ "$(rc)" = 5 ]; t [ ! -e "$tmp/logs/settings-audited" ]; }
+# The settings are the file on main (settings-main.sh); there is no per-run audit, so a leftover stamp changes nothing.
+test_auto_needs_no_audit_stamp() { fresh; tk GH-1 Backlog agent-ok Factory > "$tmp/in"; mkdir -p "$tmp/logs"; echo stale > "$tmp/logs/settings-audited"
+  t [ "$(approved "$EXPRESS")" = GH-1 ]; mode "$EXPRESS" 2026-12-08T10:00:00-0700 >/dev/null; t [ "$(approved "$EXPRESS")" = GH-1 ]; }
 # Scope revision (OPS-140): each approved ticket's comment ends with scope=<scope-hash.sh of its description>.
 desc() { jq -c --arg d "$1" '. + {description: $d}'; }
 test_auto_comment_has_scope() { fresh
@@ -208,7 +205,7 @@ auto192() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; auto_base "$EX
 test_ops192_auto_clean_approves() { headsync; local o; o="$(auto192)"; t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; t [ "$(jq -r '.held // "none"' <<<"$o")" = none ]; }
 test_ops192_auto_dirty_holds() { headsync; printf 'MERGE_GATE_ENABLED=1\n' >> "$ENVF"; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
-  audited "$EXPRESS"; t grep -q 'settings-dirty' < <(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>&1 >/dev/null); headsync; }
+  t grep -q 'settings-dirty' < <(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>&1 >/dev/null); headsync; }
 test_ops192_auto_deleted_copy_holds() { headsync; rm -f "$ENVF"; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
 test_ops192_auto_no_head_copy_holds() { headsync; g_ rm -q --cached ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
@@ -234,7 +231,7 @@ test_ops192_auto_not_a_checkout_holds() { headsync; mv "$tmp/.git" "$tmp/.git.of
 test_ops192_auto_git_dir_env_ignored() { headsync; mkdir -p "$tmp/other"; git -C "$tmp/other" init -q; local o
   o="$(GIT_DIR="$tmp/other/.git" auto192 2>/dev/null)"; t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; }
 # Guarded mode approves nothing and is unchanged by the check (no held key).
-test_ops192_auto_guarded_unchanged() { fresh; headsync; printf 'x\n' >> "$ENVF"; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+test_ops192_auto_guarded_unchanged() { fresh; MAIN_SETTINGS="$GUARDED" headsync; printf 'x\n' >> "$ENVF"; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(auto_base "$GUARDED" < "$tmp/in" 2>/dev/null | jq -c '[.mode, .approve, .held]')" = '["guarded",[],null]' ]; headsync; }
 
 # OPS-238: the settings are the copy merged on the remote main branch. Unreachable, missing, or content that does not
@@ -249,9 +246,69 @@ test_ops238_auto_remote_malformed_holds() { local m; for m in dir badjson nocont
 # kill switch on, the decoy FACTORY_ROOT ($tmp) does not.
 test_ops238_auto_root_from_script_path() { fresh; headsync; local d="$tmp/derived" rc
   rm -rf "$d"; mkdir -p "$d/skills"; cp -R "$here/skills/dispatch" "$here/skills/approve" "$d/skills/"; touch "$d/.kill-switch"
-  tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; audited "$EXPRESS"
+  tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   run238() { rc=0; jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | "$@" bash "$d/skills/dispatch/scripts/auto-approve.sh" >/dev/null 2>&1 || rc=$?; }
   run238 env FACTORY_TEST=0; t [ "$rc" = 3 ]; run238 env -u FACTORY_TEST; t [ "$rc" = 3 ]; run238 env; t [ "$rc" = 0 ]; rm -rf "$d"; }
+
+# PR #138 finding (phase 6): the doc piped in on stdin is never read. The settings are ops/factory-settings.md as merged
+# on the remote main branch (settings-main.sh, verified blob), the same read as the merge gate. A stale, local or made-up
+# doc cannot make a repo express; before phase 6 the audit stamp pinned the piped doc to the audited one.
+SETF="$tmp/ops/factory-settings.md"
+heldset() { t [ "$(jq -c '[.mode, .approve, .held]' <<<"$1")" = "[\"guarded\",[],\"$2\"]" ]; t [ "$(jq -c .comments <<<"$1")" = '{}' ]; }
+# (a) the piped doc says express, the verified copy on main says guarded: nothing is approved, no hold (a plain guarded run)
+test_main_guarded_beats_piped_express() { fresh; MAIN_SETTINGS="$GUARDED" headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  local o; o="$(auto_base "$EXPRESS" < "$tmp/in")"; t [ "$(jq -c '[.mode, .approve, .held]' <<<"$o")" = '["guarded",[],null]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
+  headsync; }
+# (b) the reverse: the piped doc says guarded, main says express: the express behaviour comes from main
+test_main_express_beats_piped_guarded() { fresh; headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  local o; o="$(auto_base "$GUARDED" < "$tmp/in")"; t [ "$(jq -c '[.mode, .approve, .held]' <<<"$o")" = '["express",["OPS-1"],null]' ]; }
+# the repo settings come from main too: piped says express for the factory repo, main says guarded (and the reverse)
+test_main_repo_setting_beats_piped() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  MAIN_SETTINGS="$(doc express '"saltylvn/the-factory":"guarded"')" headsync
+  t [ "$(auto_base "$EXPRESS" < "$tmp/in" | jq -c '[.approve, [.skip[].reason]]')" = '[[],["repo-guarded"]]' ]
+  MAIN_SETTINGS="$(doc express '"saltylvn/the-factory":"off"')" headsync
+  t [ "$(auto_base "$EXPRESS" < "$tmp/in" | jq -c '[.approve, [.skip[].reason]]')" = '[[],["repo-off"]]' ]
+  MAIN_SETTINGS="$(doc express '"saltylvn/the-factory":"express"')" headsync
+  t [ "$(auto_base "$(doc express '"saltylvn/the-factory":"guarded"')" < "$tmp/in" | jq -c '[.approve, .skip]')" = '[["OPS-1"],[]]' ]; headsync; }
+# the doc field is optional and never read: absent, null, a number or garbage text change nothing
+test_piped_doc_is_optional_and_ignored() { fresh; headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; local d
+  t [ "$(jq -cs '{tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.mode, .approve]')" = '["express",["OPS-1"]]' ]
+  for d in null 5 '"not a settings doc"' '{"mode":"guarded"}'; do
+    t [ "$(jq -cs --argjson d "$d" '{doc: $d, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.mode, .approve]')" = '["express",["OPS-1"]]' ]; done; }
+# (c) ops/factory-settings.md differs from the local HEAD: held "settings-dirty", mode guarded (it is unknown), whatever the
+# copy on main or the piped doc says; deleted and untracked copies count too
+dirtyset() { fresh; headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; }
+test_settings_dirty_holds() { dirtyset; printf '\n' >> "$SETF"; local o; o="$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)"; heldset "$o" settings-dirty
+  t grep -q 'settings-dirty' < <(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>&1 >/dev/null); headsync; }
+test_settings_dirty_edit_to_express_holds() { fresh; MAIN_SETTINGS="$GUARDED" headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  printf '%s' "$EXPRESS" > "$SETF"; heldset "$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-dirty; headsync; }
+test_settings_dirty_guarded_main_still_holds() { fresh; MAIN_SETTINGS="$GUARDED" headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  printf '# x\n' >> "$SETF"; heldset "$(auto_base "$GUARDED" < "$tmp/in" 2>/dev/null)" settings-dirty; headsync; }
+test_settings_deleted_copy_holds() { dirtyset; rm -f "$SETF"; heldset "$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-dirty; headsync; }
+test_settings_untracked_copy_holds() { dirtyset; g_ rm -q --cached ops/factory-settings.md; g_ commit -q -m untrack
+  heldset "$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-dirty; headsync; }
+test_settings_dirty_wins_over_dispatch_env_dirty() { dirtyset; printf '\n' >> "$SETF"; printf 'x\n' >> "$ENVF"
+  heldset "$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-dirty; headsync; }
+# (d) the copy on main cannot be read: held "settings-unreadable" (mode guarded)
+test_settings_remote_unreadable_holds() { dirtyset; local m
+  for m in fail dir badjson nocontent; do heldset "$(REMOTE_SETTINGS_MODE=$m auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-unreadable; done
+  rm -f "$REMOTE_SETTINGS"; heldset "$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-unreadable; headsync; }       # 404
+test_settings_not_a_checkout_holds() { dirtyset; mv "$tmp/.git" "$tmp/.git.off"; local o; o="$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)"
+  mv "$tmp/.git.off" "$tmp/.git"; heldset "$o" settings-unreadable; }
+# (e) the remote copy does not match its own blob sha or size: held "settings-unreadable"
+test_settings_wrong_sha_or_size_holds() { dirtyset; local m
+  for m in badsha badsize; do heldset "$(REMOTE_SETTINGS_MODE=$m auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null)" settings-unreadable; done; }
+# a local commit that says express cannot stand in for main (HEAD and disk agree, so it is not dirty): main wins
+test_settings_local_express_commit_cannot_stand_in() { fresh; headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
+  printf '%s' "$GUARDED" > "$REMOTE_SETTINGS"
+  t [ "$(auto_base "$EXPRESS" < "$tmp/in" 2>/dev/null | jq -c '[.mode, .approve, .held]')" = '["guarded",[],null]' ]; headsync; }
+# the dispatch.env hold still applies on top, with the mode main names (express here)
+test_settings_ok_then_dispatch_env_dirty_still_holds() { dirtyset; printf 'x\n' >> "$ENVF"
+  t [ "$(auto_base "$GUARDED" < "$tmp/in" 2>/dev/null | jq -c '[.mode, .approve, .held]')" = '["express",[],"settings-dirty"]' ]; headsync; }
+# the kill switch and the input check still come first: no settings read happens
+test_settings_read_comes_after_kill_switch_and_input_check() { dirtyset; printf '\n' >> "$SETF"; touch "$tmp/.kill-switch"
+  auto_base "$EXPRESS" < "$tmp/in" >/dev/null 2>&1; t [ "$(rc)" = 3 ]; rm -f "$tmp/.kill-switch"
+  local r=0; bash "$S/auto-approve.sh" <<<'{"doc":"x","tickets":"nope"}' >/dev/null 2>&1 || r=$?; t [ "$r" = 2 ]; headsync; }
 
 test_no_external_calls() { t [ ! -e "$tmp/external-calls" ]; }
 

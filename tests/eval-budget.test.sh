@@ -96,10 +96,10 @@ test_log_bad_args_exit_2() { fresh q
   t [ "$(code eval-log sentinel 1 1 '')" -eq 2 ]; t [ "$(code eval-log sentinel 1 1 "$(printf 'r1\tx')")" -eq 2 ]; t [ ! -e "$L" ]; }
 test_log_default_path() { fresh r; set +e; FACTORY_ROOT="$tmp" DISPATCH_NOW="$NOW" bash "$bs" eval-log breacher 3 2 r1 >/dev/null 2>&1; c=$?; set -e
   t [ "$c" -eq 0 ]; t [ "$(cat "$tmp/logs/evals.log")" = "$NOW	suite=breacher	cases=3	passed=2	run=r1" ]; rm -rf "$tmp/logs"; }
-test_eval_issue_from_config() { fresh s; mkdir -p "$tmp/ops"; printf '# c\nDISPATCH_LOG_ISSUE=OPS-93\nEVAL_LOG_ISSUE=OPS-124\n' > "$tmp/ops/dispatch.env"
-  t [ "$(b eval-issue)" = "OPS-124" ]; t [ "$(b issue)" = "OPS-93" ]
+test_eval_issue_from_config() { fresh s; mkdir -p "$tmp/ops"; printf '# c\nDISPATCH_LOG_ISSUE=GH-93\nEVAL_LOG_ISSUE=GH-124\n' > "$tmp/ops/dispatch.env"
+  t [ "$(b eval-issue)" = "GH-124" ]; t [ "$(b issue)" = "GH-93" ]
   printf 'EVAL_LOG_ISSUE=$(touch %s/pwned)\n' "$tmp" > "$tmp/ops/dispatch.env"; t [ "$(code eval-issue)" -eq 2 ]; t [ ! -e "$tmp/pwned" ]
-  printf 'DISPATCH_LOG_ISSUE=OPS-93\n' > "$tmp/ops/dispatch.env"; t [ "$(code eval-issue)" -eq 2 ]
+  printf 'DISPATCH_LOG_ISSUE=GH-93\n' > "$tmp/ops/dispatch.env"; t [ "$(code eval-issue)" -eq 2 ]
   rm -f "$tmp/ops/dispatch.env"; t [ "$(code eval-issue)" -eq 2 ]; rm -rf "$tmp/ops"; }
 test_eval_does_not_touch_dispatch_log() { fresh u; b eval-log sentinel 1 1 r1 >/dev/null; t [ ! -e "$tmp/dispatch.log" ]; }
 

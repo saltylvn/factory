@@ -113,12 +113,12 @@ test_sentinel_team_allows() {
   allowed sentinel-team "gh pr diff 8 --repo a/b"; allowed sentinel-team "gh pr view 8 --json files"
   allowed sentinel-team "gh pr list --repo a/b --state open --search 'OPS-9 in:body'"; allowed sentinel-team "git log --oneline -5"
 }
-# Least privilege in the agent file: Sentinel's tools minus every Linear write.
+# Least privilege in the agent file: the Teams hold no connector tool at all (the queue is GitHub, read through Bash).
 test_sentinel_team_agent_file() {
   f="$here/agents/sentinel-team.md"
   t grep -q '^name: sentinel-team$' "$f"; t grep -q 'agent-guard.sh sentinel-team"' "$f"
-  t [ -z "$(grep -E '^tools:.*(save_issue|save_comment)' "$f" || true)" ]
-  t grep -qE '^tools:.*get_issue' "$f"; t grep -qE '^disallowedTools:.*Write, Edit, NotebookEdit' "$f"
+  t [ -z "$(grep -E '^tools:.*(mcp__|save_issue|save_comment)' "$f" || true)" ]
+  t grep -qE '^disallowedTools:.*Write, Edit, NotebookEdit' "$f"
 }
 # Overwatch and Planner are read-only on code and git: they report and plan, never change a repo.
 test_overwatch_blocks() {
