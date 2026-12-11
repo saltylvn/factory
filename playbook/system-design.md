@@ -20,7 +20,7 @@ flowchart LR
     GD -.-> SE
   end
   subgraph Runtime["2. Agent runtime (inside each product)"]
-    IN[Inngest workflow<br/>orchestrator, retries, kill switch] --> AG[Strands agent via createAgent()]
+    IN[Inngest workflow<br/>orchestrator, retries, kill switch] --> AG["Strands agent via createAgent()"]
     AG --> MR{ModelRouter}
     MR -->|primary| GM[Gemini free tier]
     MR -->|fallback| GQ[Groq gpt-oss-120b]

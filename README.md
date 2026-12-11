@@ -13,6 +13,8 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is i
 | **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 64 test files with negative controls; `bash scripts/check.sh` |
 | **Not proven yet (v2.0)** | The end-to-end drill's last items, the cutover, one pull request merged in strict mode | Needs GitHub Actions, out of free minutes until 2027-01-01 ([reset-day runbook](playbook/runbooks.md)) |
 
+**New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams.
+
 **Reading this repo in 10 minutes:** this page (architecture and team), then the [build plan](playbook/build-plan.md) (decisions D1 to D14 with alternatives and trade-offs), the [threat model](playbook/threat-model.md), the [runbooks](playbook/runbooks.md), and [lessons](playbook/lessons.md).
 
 **War Room:** the read-only ops dashboard for this pipeline, in its own repo (`saltylvn/the-war-room`). The live deployment is private (Vercel login required): https://war-room-salty17.vercel.app
@@ -34,76 +36,61 @@ My two decisions per ticket are the approval and the merge. Everything between t
 Agents do the work; tested scripts make every approval and merge decision; every agent action passes a guard; every role has its own identity. Full reasoning: [decision record](playbook/decisions/2026-12-09-factory-v1-architecture.md). A private Notion page mirrors this plan; the repo is the source of truth.
 
 ```mermaid
-flowchart LR
-  CMD(("Commander"))
-  LN[("GitHub Issues<br/>tickets = work queue")]
-  GH[("GitHub<br/>PRs + CI")]
+flowchart TB
+  CMD1(("Commander<br/>idea · approval"))
 
-  subgraph PLAN["Plan and approve"]
-    PL["Planner · Opus<br/>design doc + tickets"]
-    RC["Recon · Haiku<br/>research"]
-    AA{{"auto-approve.sh<br/>Express, low risk only"}}
+  subgraph PLAN["1 · Plan"]
+    direction LR
+    RC["Recon · Haiku<br/>research"] -.-> PL["Planner · Opus<br/>design doc + tickets"]
   end
 
-  subgraph ORCH["Orchestrator: /dispatch (every 20 min configured, not yet measured)"]
-    RT{{"route.sh · caps.sh · budget.sh<br/>decides every action"}}
-    KS{{"kill switch"}}
+  Q[("Work queue<br/>GitHub issues · state labels")]
+
+  subgraph RUN["2 · Dispatch: tested scripts decide"]
+    direction LR
+    KS{{"Kill switch<br/>+ daily caps"}} -.->|stops all| RT{{"route.sh"}}
   end
 
-  subgraph WORK["Workers: hooked subagents, in parallel"]
-    BR["Breacher · Sonnet<br/>one worktree per ticket (cap 4 to 5)"]
-    SE["Sentinel · Opus<br/>+ Teams Alpha/Bravo · Sonnet"]
+  subgraph WORK["3 · Build and review"]
+    direction LR
+    BR["Breacher · Sonnet<br/>own worktree · tests first"] -->|PR + evidence| SE["Sentinel · Opus<br/>max 3 rounds"]
+    SE -.->|changes| BR
   end
 
-  GD["agent-guard.sh<br/>hook on every tool call"]
+  GH[("GitHub<br/>pull request + CI")]
+  CMD2(("Commander<br/>merges today"))
+  MG{{"Merge gate<br/>off until v2.0"}}
+  MAIN[("main")]
 
-  subgraph GATES["Gates: policy as code"]
-    MG{{"merge-gate.sh<br/>CI · review · labels · settings · risk · attest"}}
-    VA{{"verify-actors.sh · factory-attest<br/>(built, report-only until cutover)"}}
+  subgraph TRUST["Trust layer"]
+    direction LR
+    GD["Guard hook<br/>every tool call · on"]
+    ID["App identity per role<br/>builder + Sentinel on"]
+    AT["Attest on GitHub<br/>report-only until v2.0"]
   end
 
-  subgraph IDS["Identities"]
-    GA["GitHub Apps<br/>builder, sentinel live · merger at the cutover"]
-  end
-
-  OBS["Audit trail<br/>run log · decision records · War Room"]
-
-  CMD -->|idea| PL
-  RC -.->|research| PL
-  PL -->|tickets| LN
-  CMD -->|approve| LN
-  AA -->|approve low risk| LN
-  LN --> RT
-  KS -.->|stops everything| RT
-  RT -->|build, fix| BR
-  RT -->|review| SE
-  GD -.->|guards| BR
-  GD -.->|guards| SE
-  GA -.->|"builder token (live)"| BR
-  GA -.->|"sentinel token (live)"| SE
-  BR -->|PR + test evidence| GH
-  SE -->|signed verdict| GH
-  GH --> MG
-  VA --> MG
-  MG -->|"merge low risk (gate off until the cutover)"| GH
-  CMD -->|merge risky| GH
-  RT --> OBS
-  MG --> OBS
-  OBS -->|status report| CMD
+  CMD1 --> PLAN --> Q --> RUN --> WORK --> GH
+  GH --> CMD2 --> MAIN
+  GH -.-> MG -.->|"low risk, after v2.0"| MAIN
+  TRUST -.->|guards| WORK
 
   classDef cmd fill:#629c5b,color:#0b0b0b,stroke:#629c5b
   classDef pl fill:#ffac00,color:#0b0b0b,stroke:#ffac00
   classDef rc fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
   classDef br fill:#78afd7,color:#0b0b0b,stroke:#78afd7
   classDef se fill:#e94826,color:#0b0b0b,stroke:#e94826
-  classDef ow fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
-  class CMD cmd
+  classDef ops fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
+  classDef off fill:#eeeeee,color:#555555,stroke:#999999,stroke-dasharray:4 3
+  class CMD1,CMD2 cmd
   class PL pl
   class RC rc
   class BR br
   class SE se
-  class RT ow
+  class RT,KS ops
+  class MG,AT off
 ```
+
+Solid lines run today. Dashed grey boxes are built and tested but switched off until the v2.0 cutover.
 
 | Component | Why it is there | Status |
 |---|---|---|
