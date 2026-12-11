@@ -379,3 +379,8 @@ tests/skills-queue.test.sh	ops/factory-settings.md
 tests/skills-queue.test.sh	playbook/patterns/agent-comms.md
 tests/skills-queue.test.sh	playbook/patterns/modes.md
 tests/skills-queue.test.sh	scripts/lint-skills.sh
+tests/breach.test.sh	skills/recon/scripts/
+tests/breach.test.sh	skills/sentinel/scripts/
+tests/dispatch.test.sh	skills/dispatch/SKILL.md
+tests/bootstrap.test.sh	skills/sitrep/
+tests/bootstrap.test.sh	skills/status-report/

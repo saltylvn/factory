@@ -67,5 +67,58 @@ test_stale_row_is_reported() {
   t [ "$rc" -eq 1 ]; t has "$out" "tests/gone.test.sh"; t has "$out" "does not exist"
 }
 
+# A row is only as good as the paths it names: a test that reads a file through $here/<path> must have a row that covers that path, or
+# `check.sh --changed` would skip the test when only that file changes (Sentinel found two such gaps by hand in GH-178 round 1).
+# unmapped_reads <repo root>: prints "<test>: <path>" for each path a test reads through $here that exists and that none of ITS rows covers.
+# A folder is covered by a row for the folder or for anything under it.
+unmapped_reads() {
+  local root="$1" f n m g rows covered
+  for f in "$root"/tests/*.test.sh; do
+    [ -f "$f" ] || continue
+    n="tests/$(basename "$f")"
+    rows="$(awk -F'\t' -v n="$n" '$1 == n { print $2 }' "$root/ops/test-map.tsv" 2>/dev/null)"
+    while IFS= read -r m; do
+      while [[ "$m" == *[./-] ]]; do m="${m%?}"; done
+      [ -n "$m" ] && [ -e "$root/$m" ] || continue
+      covered=0
+      while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        [[ "$g" == */ ]] && g="${g}*"
+        if [ -d "$root/$m" ]; then
+          # shellcheck disable=SC2053  # unquoted on purpose: $g is a glob
+          if [[ "$m/x" == $g || "$g" == "$m"/* ]]; then covered=1; break; fi
+        else
+          # shellcheck disable=SC2053
+          if [[ "$m" == $g ]]; then covered=1; break; fi
+        fi
+      done <<<"$rows"
+      [ "$covered" -eq 1 ] || printf '%s: %s\n' "$n" "$m"
+    done < <(grep -oE '[$]\{?here\}?"?/[A-Za-z0-9_][A-Za-z0-9_./-]*' "$f" 2>/dev/null | sed -e 's#^[^/]*/##' | sort -u)
+  done
+}
+test_every_path_a_test_reads_is_covered_by_its_rows() {
+  local out; out="$(unmapped_reads "$here")"
+  [ -z "$out" ] || { echo "  UNMAPPED (add a row <test><TAB><path> to ops/test-map.tsv for each):"; printf '%s\n' "$out" | sed 's/^/    /'; }
+  t [ -z "$out" ]
+}
+test_the_read_scan_fires_on_a_gap_and_accepts_the_fix() {
+  local d="$tmp/t3" out
+  rm -rf "$d"; mkdir -p "$d/tests" "$d/ops" "$d/skills/x/scripts"; : > "$d/skills/x/SKILL.md"; : > "$d/skills/x/scripts/a.sh"
+  printf '#!/usr/bin/env bash\ngrep -q x "$here/skills/x/SKILL.md"; ls "$here"/skills/x/scripts\n' > "$d/tests/a.test.sh"
+  printf 'tests/a.test.sh\ttests/a.test.sh\n' > "$d/ops/test-map.tsv"
+  out="$(unmapped_reads "$d")"
+  t has "$out" "tests/a.test.sh: skills/x/SKILL.md"; t has "$out" "tests/a.test.sh: skills/x/scripts"
+  printf 'tests/a.test.sh\tskills/x/SKILL.md\n' >> "$d/ops/test-map.tsv"
+  out="$(unmapped_reads "$d")"; has "$out" "SKILL.md" && t false || t true      # the file row fixes the file
+  t has "$out" "skills/x/scripts"                                                 # not the folder
+  printf 'tests/a.test.sh\tskills/x/scripts/\n' >> "$d/ops/test-map.tsv"
+  t [ -z "$(unmapped_reads "$d")" ]
+  # another test's rows do not count: the rows must be the reading test's own
+  printf '#!/usr/bin/env bash\ntrue\n' > "$d/tests/b.test.sh"; printf 'tests/b.test.sh\tskills/x/\n' >> "$d/ops/test-map.tsv"
+  t [ -z "$(unmapped_reads "$d")" ]
+  printf '#!/usr/bin/env bash\ncat "$here/skills/x/SKILL.md"\n' > "$d/tests/c.test.sh"; printf 'tests/c.test.sh\ttests/c.test.sh\n' >> "$d/ops/test-map.tsv"
+  t has "$(unmapped_reads "$d")" "tests/c.test.sh: skills/x/SKILL.md"
+}
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "test-map: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
