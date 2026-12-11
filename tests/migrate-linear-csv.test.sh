@@ -109,6 +109,22 @@ test_skip_with_a_name_that_is_not_an_open_ticket_is_a_problem() { base
 test_a_malformed_skip_is_a_usage_error() { base
   plan --skip 'not an id'; t [ "$rc" -eq 2 ]; plan --skip ''; t [ "$rc" -eq 2 ]; plan --skip; t [ "$rc" -eq 2 ]; plan --only SLTY-10; t [ "$rc" -eq 2 ]; }
 
+test_backlog_moves_a_ticket_to_state_backlog_and_says_so() { base; plan --backlog SLTY-10
+  t [ "$rc" -eq 0 ]; t [ "$(j '.[0].labels[0]')" = "state:backlog" ]; t [ "$(j '.[0].state')" = "Backlog" ]
+  t [ "$(j '.[0].body | contains("Deferred to backlog on migration (was Todo in Linear)")')" = true ]
+  t [ "$(j '.[1].labels[0]')" = "state:backlog" ]; t [ "$(j '.[1].body | contains("Deferred")')" = false ]   # SLTY-12 was Backlog already: untouched
+  run table --backlog SLTY-10; t grep -q 'Backlog' "$tmp/out"; }
+
+test_backlog_and_skip_work_together_in_any_order() { base; plan --backlog SLTY-12 --skip SLTY-10
+  t [ "$rc" -eq 0 ]; t [ "$(j 'length')" = 1 ]; plan --skip SLTY-10 --backlog SLTY-12; t [ "$rc" -eq 0 ]; t [ "$(j 'length')" = 1 ]; }
+
+test_backlog_with_a_name_that_is_not_an_open_ticket_or_is_also_skipped_is_a_problem() { base
+  plan --backlog SLTY-11; t [ "$rc" -eq 1 ]; t [ ! -s "$tmp/out" ]; t grep -q 'SLTY-11: --backlog names no open ticket' "$tmp/err"
+  plan --backlog SLTY-10 --skip SLTY-10; t [ "$rc" -eq 1 ]; t grep -q 'SLTY-10: in both --skip and --backlog' "$tmp/err"; }
+
+test_a_malformed_backlog_is_a_usage_error() { base
+  plan --backlog 'x y'; t [ "$rc" -eq 2 ]; plan --backlog; t [ "$rc" -eq 2 ]; plan --backlog SLTY-10 --backlog SLTY-12; t [ "$rc" -eq 2 ]; }
+
 test_usage_errors_exit_2() {
   rc=0; python3 -I "$py" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]
   rc=0; python3 -I "$py" apply "$tmp/in.csv" "$tmp/projects.tsv" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]

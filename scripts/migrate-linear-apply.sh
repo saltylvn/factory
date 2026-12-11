@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Move the open Linear tickets to GitHub issues (phase 6, step 6). Usage:
-#   migrate-linear-apply.sh <linear-export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2]            dry run: prints counts, writes nothing
-#   migrate-linear-apply.sh <linear-export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2] --apply    creates the issues and blocker links
+#   migrate-linear-apply.sh <linear-export.csv> <ops/projects.tsv> [--skip IDS] [--backlog IDS]            dry run: prints counts, writes nothing
+#   migrate-linear-apply.sh <linear-export.csv> <ops/projects.tsv> [--skip IDS] [--backlog IDS] --apply    creates the issues and blocker links
+# --skip leaves tickets out; --backlog creates them in state:backlog (see scripts/migrate-linear-csv.py).
 # The plan comes from scripts/migrate-linear-csv.py (read its header for what a ticket becomes). Every write goes through
 # skills/dispatch/scripts/queue-github-write.sh, the only holder of the Dispatcher App's token: this script has no
 # credentials, no gh calls and no network of its own.
@@ -11,14 +12,15 @@
 # Exit: 0 ok, 1 the plan has problems (nothing was called), 2 usage, 8 the writer failed or answered something unexpected.
 # One-time tool: the Linear removal PR deletes it. Tests: tests/migrate-linear-apply.test.sh (the writer is a stub).
 set -euo pipefail
-usage() { echo "usage: migrate-linear-apply.sh <linear-export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2] [--apply]" >&2; exit 2; }
+usage() { echo "usage: migrate-linear-apply.sh <linear-export.csv> <ops/projects.tsv> [--skip IDS] [--backlog IDS] [--apply]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 csv="$1"; reg="$2"; shift 2
-apply=0; skip=""
+apply=0; skip=""; backlog=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) apply=1; shift ;;
     --skip)  [ $# -ge 2 ] || usage; skip="$2"; shift 2 ;;
+    --backlog) [ $# -ge 2 ] || usage; backlog="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -29,7 +31,7 @@ root="$(cd -P -- "$dir/.." && pwd -P)"
 writer="$root/skills/dispatch/scripts/queue-github-write.sh"
 [ "${FACTORY_TESTING:-}" != 1 ] || writer="${QUEUE_WRITER:-$writer}"   # tests only: a stub writer
 
-args=(plan "$csv" "$reg"); [ -z "$skip" ] || args+=(--skip "$skip")
+args=(plan "$csv" "$reg"); [ -z "$skip" ] || args+=(--skip "$skip"); [ -z "$backlog" ] || args+=(--backlog "$backlog")
 plan="$(python3 -I "$root/scripts/migrate-linear-csv.py" "${args[@]}")" || exit $?   # 1 = problems, 2 = usage; nothing printed
 n="$(jq 'length' <<<"$plan")" || exit 8
 links="$(jq '[.[].blocked_by | length] | add // 0' <<<"$plan")" || exit 8

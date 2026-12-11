@@ -103,6 +103,10 @@ test_a_plan_problem_calls_nothing_and_exits_1() { reset; printf 'Factory\tsaltyl
 test_skip_is_passed_to_the_plan() { reset; go --apply --skip SLTY-12
   t [ "$rc" -eq 0 ]; t [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 2 ]; t [ "$(calls | grep -c '^block')" = 1 ]; }
 
+test_backlog_is_passed_to_the_plan() { reset; go --apply --backlog SLTY-13
+  t [ "$rc" -eq 0 ]; t [ "$(jq -r '.labels[0]' "$tmp/payload-linear_SLTY-13.json")" = "state:backlog" ]
+  t [ "$(jq -r '.labels[0]' "$tmp/payload-linear_SLTY-10.json")" = "state:todo" ]; }
+
 test_unknown_arguments_are_a_usage_error() { reset; go --apply --force; t [ "$rc" -eq 2 ]; t [ ! -e "$tmp/calls.log" ]
   rc=0; bash "$ap" "$tmp/in.csv" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]; }
 

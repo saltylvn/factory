@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Plan the move of open Linear tickets to GitHub issues (phase 6). Reads a Linear CSV export; writes nothing.
 
-  python3 -I scripts/migrate-linear-csv.py table <export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2]   the dry-run list for a human
-  python3 -I scripts/migrate-linear-csv.py plan  <export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2]   JSON for the apply step
+  python3 -I scripts/migrate-linear-csv.py table <export.csv> <ops/projects.tsv> [--skip IDS] [--backlog IDS]   the dry-run list for a human
+  python3 -I scripts/migrate-linear-csv.py plan  <export.csv> <ops/projects.tsv> [--skip IDS] [--backlog IDS]   JSON for the apply step
 
 --skip leaves the named open tickets out (they stay in the CSV archive); a name that is not an open ticket is a problem
 (a typo must not silently migrate what the user meant to leave).
+--backlog migrates the named open tickets in state:backlog whatever their Linear status, so dispatch never picks them up
+(the footer says what they were); same rule for a name that is not an open ticket, and a name cannot be in both lists.
 
 One issue per OPEN Linear ticket (Backlog, Todo, In Progress, In Review, Needs Commander). Done, Canceled and
 Duplicate tickets stay in the CSV, which is the archive. Each planned issue carries the data model of
@@ -52,7 +54,7 @@ def split_ids(cell):
     return [x.strip() for x in (cell or "").split(",") if x.strip()]
 
 
-def build(csv_path, projects_path, skip=()):
+def build(csv_path, projects_path, skip=(), backlog=()):
     projects = registry_projects(projects_path)
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
@@ -74,6 +76,11 @@ def build(csv_path, projects_path, skip=()):
     for sid in skip:
         if not any(r["ID"] == sid for r in items):
             problems.append(f"{sid}: --skip names no open ticket")
+    for bid in backlog:
+        if not any(r["ID"] == bid for r in items):
+            problems.append(f"{bid}: --backlog names no open ticket")
+        elif bid in skip:
+            problems.append(f"{bid}: in both --skip and --backlog")
     if skip:
         skipped["skipped by request"] = sum(1 for r in items if r["ID"] in skip)
         items = [r for r in items if r["ID"] not in skip]
@@ -88,7 +95,8 @@ def build(csv_path, projects_path, skip=()):
         if not title or len(title) > MAX_TITLE:
             problems.append(f"{lid}: title is empty or longer than {MAX_TITLE}")
         linear_labels = [x.strip() for x in (r.get("Labels") or "").split(",") if x.strip()]
-        labels = [OPEN[r["Status"]], f"project:{project}"]
+        deferred = lid in backlog and r["Status"] != "Backlog"
+        labels = ["state:backlog" if lid in backlog else OPEN[r["Status"]], f"project:{project}"]
         if r.get("Priority") in PRIORITY:
             labels.append(PRIORITY[r["Priority"]])
         labels += sorted({x.lower() for x in linear_labels if x.lower() in KEEP})
@@ -101,6 +109,8 @@ def build(csv_path, projects_path, skip=()):
         blocked_all = split_ids(r.get("Blocked by"))
         blocked_open = [b for b in blocked_all if b in open_ids]
         footer = ["", "---", f"Migrated from Linear {lid}" + (f" (created {r['Created']})" if r.get("Created") else "")]
+        if deferred:
+            footer.append(f"Deferred to backlog on migration (was {r['Status']} in Linear)")
         if linear_labels:
             footer.append("Linear labels: " + ", ".join(linear_labels))
         if blocked_all:
@@ -110,7 +120,7 @@ def build(csv_path, projects_path, skip=()):
         body = (r.get("Description") or "").rstrip() + "\n" + "\n".join(footer)
         if len(body) > MAX_BODY:
             problems.append(f"{lid}: body is longer than {MAX_BODY}")
-        plan.append({"linear_id": lid, "key": f"linear:{lid}", "state": r["Status"], "title": title,
+        plan.append({"linear_id": lid, "key": f"linear:{lid}", "state": "Backlog" if lid in backlog else r["Status"], "title": title,
                      "body": body, "labels": labels, "milestone": milestone or None,
                      "blocked_by": blocked_open})
     return plan, skipped, problems
@@ -133,18 +143,25 @@ def table(plan, skipped, problems):
     return "\n".join(out)
 
 
+def id_list(value):
+    ids = [x for x in value.split(",") if x]
+    return ids if ids and all(ID_RE.match(x) for x in ids) else None
+
+
 def main(argv):
-    skip = []
-    if len(argv) == 6 and argv[4] == "--skip":
-        skip = [x for x in argv[5].split(",") if x]
-        argv = argv[:4]
-        if not skip or not all(ID_RE.match(x) for x in skip):
-            print("--skip takes a comma-separated list of Linear ids", file=sys.stderr)
+    opts, rest = {}, argv[4:]
+    while rest:
+        if rest[0] not in ("--skip", "--backlog") or len(rest) < 2 or rest[0] in opts or id_list(rest[1]) is None:
+            print(__doc__.split("\n\n")[0], file=sys.stderr)
             return 2
+        opts[rest[0]] = id_list(rest[1])
+        rest = rest[2:]
+    skip, backlog = opts.get("--skip", []), opts.get("--backlog", [])
+    argv = argv[:4]
     if len(argv) != 4 or argv[1] not in ("table", "plan"):
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         return 2
-    plan, skipped, problems = build(argv[2], argv[3], set(skip))
+    plan, skipped, problems = build(argv[2], argv[3], set(skip), set(backlog))
     if argv[1] == "plan":
         if problems:
             for x in problems:
