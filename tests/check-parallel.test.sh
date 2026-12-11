@@ -46,6 +46,9 @@ test_order_exit_and_tail() {
   # wall time and slowest tests are printed. The runner times whole seconds ($SECONDS), so the 1 s test can read 1 s or 2 s, and
   # on a loaded machine a fast test can tie it and sort first: assert the shape, not the exact second (GH-191).
   t has "$tmp/o1" "step wall time"; t has_re "$tmp/o1" 'slowest: .*[1-9][0-9]*s c\.test\.sh'
+  # the listing is slowest first: the seconds never go up (a sort in the wrong direction lists 0s, 0s, 0s, 1s)
+  local secs; secs="$(grep -o 'slowest: .*' "$tmp/o1" | grep -oE '[0-9]+s [a-z]\.test\.sh' | sed 's/s .*//')"
+  t [ -n "$secs" ]; t [ "$secs" = "$(printf '%s\n' "$secs" | sort -rn)" ]
 }
 test_all_pass_exit_zero() {
   mkdir -p "$tmp/ok"; cp "$fake/a.test.sh" "$fake/d.test.sh" "$tmp/ok/"
@@ -136,9 +139,11 @@ test_term_releases_slot_and_stops_command() {
   local dur="29.$$"   # a duration no other process uses; pgrep patterns are anchored (^sleep) so they never match the bash -c running them
   CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep "$dur" & local p=$!; pids="$pids $p"
   t wait_for sleep_up "$dur"
+  local s0=$SECONDS
   kill -TERM "$p"; wait "$p" 2>/dev/null
   t [ "$(nslots)" -eq 0 ]
   t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
+  t [ $((SECONDS - s0)) -lt 10 ]   # the command (a 29 s sleep) was stopped, not waited out (wait_for alone would pass at 30 s)
 }
 
 # TERM stops the command's whole process tree, not just its first process (check.sh runs xargs and test jobs under it).
@@ -148,9 +153,11 @@ test_term_stops_grandchildren() {
   CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" bash -c "sleep $dur & wait" & local p=$!; pids="$pids $p"
   gc_up() { pgrep -f "^sleep $dur" >/dev/null; }
   t wait_for gc_up
+  local s0=$SECONDS
   kill -TERM "$p"; wait "$p" 2>/dev/null; t [ $? -eq 143 ]
   t [ "$(nslots)" -eq 0 ]
   t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
+  t [ $((SECONDS - s0)) -lt 10 ]   # the grandchild (a 28 s sleep) was stopped, not waited out
 }
 # Ctrl-C (SIGINT) stops it too. A signal ignored when a shell starts stays ignored for it and everything it launches, and
 # scripts/check.sh runs the tests as background jobs (which ignore SIGINT), so job control alone is not enough (#111).
@@ -167,6 +174,7 @@ test_int_stops_command_and_releases_slot() {
   t [ $((SECONDS - s0)) -lt 10 ]   # the command (a 27 s sleep) was stopped, not waited out
   t [ "$(nslots)" -eq 0 ]
   t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
+  t [ $((SECONDS - s0)) -lt 10 ]   # still stopped, not waited out, after the process-gone poll
 }
 # Several waiters race to reclaim one dead slot: never two holders at once (check-then-act, Sentinel round 1).
 test_reclaim_race_never_double_holds() {
