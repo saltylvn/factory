@@ -155,11 +155,11 @@ t [ "$(field 5 state)" = open ]
 rm -f "$S/writes.log"; w move GH-5 in-progress; t [ "$rc" -eq 0 ]; t out ok; t nowrites       # idempotent
 for s in backlog todo in-review needs-commander; do w move GH-5 "$s"; t [ "$rc" -eq 0 ]; t [ "$(jq -r '.[0]' <<<"$(labels_of 5)" >/dev/null; labels_of 5 | jq -r '[.[] | select(startswith("state:"))] | join(",")')" = "state:$s" ]; done
 # done: closed as completed, no state label left, other labels kept
-rm -f "$S/writes.log"; w move GH-5 done
+rm -f "$S/writes.log"; w move GH-5 'done'
 t [ "$rc" -eq 0 ]; t out ok; t [ "$(field 5 state)" = closed ]; t [ "$(field 5 state_reason)" = completed ]
 t [ "$(labels_of 5)" = '["project:Factory","agent-ok","priority:high"]' ]
 t [ "$(sed -n 1p "$S/writes.log")" = "PATCH repos/saltylvn/the-factory/issues/5" ]; t [ "$(sed -n 2p "$S/writes.log")" = "PUT repos/saltylvn/the-factory/issues/5/labels" ]
-rm -f "$S/writes.log"; w move GH-5 done; t [ "$rc" -eq 0 ]; t nowrites
+rm -f "$S/writes.log"; w move GH-5 'done'; t [ "$rc" -eq 0 ]; t nowrites
 # closed as completed -> canceled changes the reason only
 w move GH-5 canceled; t [ "$rc" -eq 0 ]; t [ "$(field 5 state_reason)" = not_planned ]; t nwrites 1
 # canceled from open, with a state label
@@ -180,8 +180,8 @@ w move GH-99 todo; t [ "$rc" -eq 8 ]; t nowrites; t outempty
 for s in 'todo in-progress' 'needs-commander done' 'in-review done canceled' ' todo' 'todo ' 'to' ''; do fresh; iss 5 open - x state:todo project:frame; w move GH-5 "$s"; t [ "$rc" -eq 2 ]; t nocalls; t nomint; done
 # the label PUT fails after the PATCH: exit 8, nothing printed; a retry finishes the job
 iss 9 open - "x" state:todo project:frame
-echo 'PUT *' > "$S/fail-on"; w move GH-9 done; t [ "$rc" -eq 8 ]; t outempty; t [ "$(field 9 state)" = closed ]
-rm -f "$S/fail-on"; w move GH-9 done; t [ "$rc" -eq 0 ]; t out ok; t [ "$(labels_of 9)" = '["project:frame"]' ]
+echo 'PUT *' > "$S/fail-on"; w move GH-9 'done'; t [ "$rc" -eq 8 ]; t outempty; t [ "$(field 9 state)" = closed ]
+rm -f "$S/fail-on"; w move GH-9 'done'; t [ "$rc" -eq 0 ]; t out ok; t [ "$(labels_of 9)" = '["project:frame"]' ]
 
 # ===================================================================== comment
 fresh; iss 5 open - x state:todo project:frame; BODY=$'Verdict "x" `y` $HOME\n  indented \\ back\nlast line'
@@ -312,7 +312,7 @@ echo '[{"number":4,"id":9999},"x"]' > "$S/deps-3.json"; w block GH-3 GH-4; t [ "
 
 # ===================================================================== usage
 fresh
-for args in "" "bogus" "setup x" "move" "move GH-1" "move GH-1 done extra" "move GH-1 Done" "move GH-1 open" "move 1 done" "move GH-0 done" "move GH-01 done" \
+for args in "" "bogus" "setup x" "move" "move GH-1" "move GH-1 'done' extra" "move GH-1 Done" "move GH-1 open" "move 1 done" "move GH-0 'done'" "move GH-01 'done'" \
             "move GH-1/x done" "move GH-1 todo;x" "comment" "comment GH-1" "comment GH-1 bad/key" "comment GH-1 k extra" "create" "create bad/key" "create k extra" \
             "block" "block GH-1" "block GH-1 GH-1" "block GH-1 2" "block GH-1 GH-2 GH-3"; do
   # shellcheck disable=SC2086   # the words are split on purpose
@@ -326,21 +326,21 @@ done
 # ===================================================================== kill switch, token, gh failures
 fresh; iss 5 open - x state:todo project:frame
 bash "$ks" on "test" >/dev/null
-for args in "setup" "move GH-5 done" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
+for args in "setup" "move GH-5 'done'" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
   IN="$GOOD"; # shellcheck disable=SC2086
   w $args; t [ "$rc" -eq 3 ]; t nomint; t nocalls; t outempty
 done
 bash "$ks" off >/dev/null; w move GH-5 todo; t [ "$rc" -eq 0 ]
 # no token (the token script fails, or has no key): exit 8, no gh call, nothing printed
 fresh; iss 5 open - x state:todo project:frame
-touch "$tmp/api-fail"; w move GH-5 done; rm -f "$tmp/api-fail"
+touch "$tmp/api-fail"; w move GH-5 'done'; rm -f "$tmp/api-fail"
 t [ "$rc" -eq 8 ]; t nocalls; t outempty; t grep -q 'Dispatcher token missing' "$tmp/err"
-mv "$cfg/app-dispatch.pem" "$cfg/k"; w move GH-5 done; mv "$cfg/k" "$cfg/app-dispatch.pem"; t [ "$rc" -eq 8 ]; t nocalls; t outempty
+mv "$cfg/app-dispatch.pem" "$cfg/k"; w move GH-5 'done'; mv "$cfg/k" "$cfg/app-dispatch.pem"; t [ "$rc" -eq 8 ]; t nocalls; t outempty
 mv "$cfg/app-dispatch.env" "$cfg/k"; w setup; mv "$cfg/k" "$cfg/app-dispatch.env"; t [ "$rc" -eq 8 ]; t nocalls
 # every op fails closed when gh fails, answers garbage, or answers nothing
 fresh; iss 5 open - x state:todo project:frame; iss 6 open - x state:todo project:frame
 for mode in fail-all garbage empty; do
-  for args in "setup" "move GH-5 done" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
+  for args in "setup" "move GH-5 'done'" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
     rm -f "$S/fail-all" "$S/garbage" "$S/empty"; touch "$S/$mode"; : > "$S/writes.log"; IN="$GOOD"
     # shellcheck disable=SC2086
     w $args; t [ "$rc" -eq 8 ]; t outempty; t nowrites; t bash -c '! grep -qF "$TOKEN" "$1"' _ "$tmp/err"
@@ -348,7 +348,7 @@ for mode in fail-all garbage empty; do
 done
 rm -f "$S/fail-all" "$S/garbage" "$S/empty"
 # a failing write after reads: exit 8, nothing printed
-for spec in "POST *|setup" "POST *|comment GH-5 k" "POST *|create k" "POST *|block GH-5 GH-6" "PATCH *|move GH-5 done"; do
+for spec in "POST *|setup" "POST *|comment GH-5 k" "POST *|create k" "POST *|block GH-5 GH-6" "PATCH *|move GH-5 'done'"; do
   fresh; iss 5 open - x state:todo project:frame; iss 6 open - x state:todo project:frame; echo "${spec%%|*}" > "$S/fail-on"; IN="$GOOD"
   # shellcheck disable=SC2086
   w ${spec#*|}; t [ "$rc" -eq 8 ]; t outempty
@@ -359,7 +359,7 @@ fresh; iss 5 open - "$(printf 'x')" state:todo project:frame
 IN="$GOOD"; rm -f "$tmp/jq.argv"
 set +e
 m=evil p=evil j=evil token=evil n=evil f=evil e=evil gpath=evil v=evil op=evil key=evil GH_HOST=evil.example GH_REPO=x/y GITHUB_TOKEN=other HTTPS_PROXY=http://127.0.0.1:9 \
-  SSL_CERT_FILE=/nonexistent XDG_CONFIG_HOME=/nonexistent GH_TOKEN=other bash "$qw" move GH-5 done >"$tmp/out" 2>"$tmp/err" <<<""; rc=$?
+  SSL_CERT_FILE=/nonexistent XDG_CONFIG_HOME=/nonexistent GH_TOKEN=other bash "$qw" move GH-5 'done' >"$tmp/out" 2>"$tmp/err" <<<""; rc=$?
 set -e
 t [ "$rc" -eq 0 ]; t out ok; t [ "$(field 5 state)" = closed ]
 t [ "$(sort -u "$S/envnames")" = "GH_CONFIG_DIR GH_PROMPT_DISABLED GH_TOKEN HOME PATH " ]                          # five names, on every call
@@ -370,18 +370,18 @@ t grep -q 'api GET repos/saltylvn/the-factory/issues/5$' "$S/argv.log"          
 t [ ! -w /var/empty ]
 # a function or variable exported by the caller cannot reach gh either
 fresh; iss 5 open - x state:todo project:frame
-set +e; bash -c 'f() { :; }; export -f f; bash "$1" move GH-5 done' _ "$qw" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
+set +e; bash -c 'f() { :; }; export -f f; bash "$1" move GH-5 'done'' _ "$qw" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
 t [ "$rc" -eq 8 ]; t nocalls                                                                                     # the token script refuses a caller with an exported function
 # the script's own variable names, exported by the caller, change nothing
 # a changed copy gets no token; so does the right script under another name
 mod="$tmp/mod"; mkdir -p "$mod"; cp -R "$fr/scripts" "$fr/skills" "$fr/ops" "$mod/"; echo '# one changed line' >> "$mod/skills/dispatch/scripts/queue-github-write.sh"
-set +e; bash "$mod/skills/dispatch/scripts/queue-github-write.sh" move GH-5 done >"$tmp/out" 2>"$tmp/err" <<<""; rc=$?; set -e
+set +e; bash "$mod/skills/dispatch/scripts/queue-github-write.sh" move GH-5 'done' >"$tmp/out" 2>"$tmp/err" <<<""; rc=$?; set -e
 t [ "$rc" -eq 8 ]; t nocalls
-cp "$qw" "$fr/skills/dispatch/scripts/other.sh"; set +e; bash "$fr/skills/dispatch/scripts/other.sh" move GH-5 done >"$tmp/out" 2>"$tmp/err" <<<""; rc=$?; set -e
+cp "$qw" "$fr/skills/dispatch/scripts/other.sh"; set +e; bash "$fr/skills/dispatch/scripts/other.sh" move GH-5 'done' >"$tmp/out" 2>"$tmp/err" <<<""; rc=$?; set -e
 t [ "$rc" -ne 0 ]; t nocalls; rm -f "$fr/skills/dispatch/scripts/other.sh"
 # works by a relative path
 fresh; iss 5 open - x state:todo project:frame
-set +e; ( cd "$fr/skills/dispatch/scripts" && bash queue-github-write.sh move GH-5 done >"$tmp/out" 2>"$tmp/err" <<<"" ); rc=$?; set -e; t [ "$rc" -eq 0 ]
+set +e; ( cd "$fr/skills/dispatch/scripts" && bash queue-github-write.sh move GH-5 'done' >"$tmp/out" 2>"$tmp/err" <<<"" ); rc=$?; set -e; t [ "$rc" -eq 0 ]
 
 # ---- shipped file facts
 t [ -f "$src" ]; t grep -qE '^case "\$BASH" in /opt/homebrew/bin/bash\|/usr/local/bin/bash\|/usr/bin/bash\|/bin/bash\) ;;' "$src"

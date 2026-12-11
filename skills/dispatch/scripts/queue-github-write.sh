@@ -26,7 +26,7 @@ set -euo pipefail
 case "$BASH" in /opt/homebrew/bin/bash|/usr/local/bin/bash|/usr/bin/bash|/bin/bash) ;;
   *) echo "queue-github-write: the shell reports itself as '$BASH', not a known bash: refusing" >&2; exit 2 ;; esac
 # This script's own names are never exported, whatever the caller exported: the token stays in this shell's memory.
-declare +x v src dir root token op id n a b target key in body reg projects gdir REPO states gpath f e m p j _ 2>/dev/null || true
+declare +x v src dir root token op n a b target key in body reg projects gdir REPO gpath f e m p j _ 2>/dev/null || true
 
 REPO=saltylvn/the-factory     # fixed: the queue lives in one repo, on github.com
 die() { echo "queue-github-write: $1" >&2; exit 8; }
