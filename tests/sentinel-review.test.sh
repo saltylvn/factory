@@ -22,6 +22,8 @@ printf 'FACTORY_APP_ID=33\nFACTORY_APP_INSTALLATION_ID=44\n' > "$cfg/app-sentine
 chmod 600 "$cfg"/*
 TOKEN="tok-SENTINEL-0123456789"; export TOKEN
 export FACTORY_ROOT="$fr" FACTORY_CONFIG_DIR="$cfg" FACTORY_GH_OWNER=o
+# kill-switch.sh on/off also post a mirror comment through the queue writer (phase 7); here that must not reach GitHub (no writer is in this checkout), so a no-op stands in
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/no-mirror.sh"; export QUEUE_WRITER="$tmp/no-mirror.sh"
 
 cat > "$tmp/bin/openssl" <<'EOF'
 #!/usr/bin/env bash

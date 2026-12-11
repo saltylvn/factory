@@ -26,6 +26,8 @@ printf 'FACTORY_APP_ID=77\nFACTORY_APP_INSTALLATION_ID=88\n' > "$cfg/app-dispatc
 chmod 600 "$cfg"/*
 TOKEN="tok-DISPATCH-0123456789"; export TOKEN
 export FACTORY_ROOT="$fr" FACTORY_CONFIG_DIR="$cfg" FACTORY_GH_OWNER=saltylvn
+# kill-switch.sh on/off also post a mirror comment through the queue writer (phase 7); here that must not reach the writer under test, so a no-op stands in
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/no-mirror.sh"; export QUEUE_WRITER="$tmp/no-mirror.sh"
 
 cat > "$tmp/bin/openssl" <<'EOF'
 #!/usr/bin/env bash
@@ -387,6 +389,27 @@ set +e; ( cd "$fr/skills/dispatch/scripts" && bash queue-github-write.sh move GH
 t [ -f "$src" ]; t grep -qE '^case "\$BASH" in /opt/homebrew/bin/bash\|/usr/local/bin/bash\|/usr/bin/bash\|/bin/bash\) ;;' "$src"
 t grep -q '"\$BASH" "\$root/scripts/app-token.sh" dispatch' "$src"
 t bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -nE "(^|[[:space:]])(eval|source)([[:space:]]|\$)"' _ "$src"
+
+# ===================================================================== the kill switch mirrors its on/off through this writer (phase 7, S4)
+# The no-op stub steps aside: kill-switch.sh runs this real writer, which posts as the Dispatcher App (stubs here) to the fake GitHub.
+# `on` posts BEFORE the flag exists (the writer refuses while it does) and `off` after it is gone; a second `on` is refused by the writer.
+fresh; iss 189 open - "decision log" state:todo project:Factory
+ksw() { set +e; QUEUE_WRITER="$qw" bash "$ks" "$@" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; }
+ksw on "mirror check"
+t [ "$rc" -eq 0 ]; t [ ! -s "$tmp/err" ]; t out "KILL SWITCH on: mirror check"; t [ -f "$fr/.kill-switch" ]
+t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/189/comments"
+t [ "$(jq 'length' "$S/comments-189.json")" -eq 1 ]
+t [ "$(jq -r '.[0].body | split("\n")[0]' "$S/comments-189.json" | sed -E 's/ since=[0-9TZ:-]+$//')" = "[Commander] Kill switch on: mirror check" ]
+t jq -e '.[0].body | test("\n<!-- factory-key: kill-switch-on-[0-9]+ -->$")' "$S/comments-189.json" >/dev/null
+t [ -z "$(grep -h "$TOKEN" "$tmp/out" "$tmp/err" || true)" ]
+ksw on "again"                       # the real writer refuses while the flag exists: one warning, the flag still updated, nothing more written
+t [ "$rc" -eq 0 ]; t [ "$(wc -l < "$tmp/err" | tr -d ' ')" -eq 1 ]; t grep -q '^kill-switch: warning: ' "$tmp/err"; t grep -q '^reason=again$' "$fr/.kill-switch"
+t nwrites 1
+ksw off
+t [ "$rc" -eq 0 ]; t [ ! -s "$tmp/err" ]; t out "Kill switch off. Agents may resume."; t [ ! -e "$fr/.kill-switch" ]
+t nwrites 2; t [ "$(jq 'length' "$S/comments-189.json")" -eq 2 ]
+t [ "$(jq -r '.[1].body | split("\n")[0]' "$S/comments-189.json" | sed -E 's/ since=[0-9TZ:-]+$//')" = "[Commander] Kill switch off" ]
+t jq -e '.[1].body | test("\n<!-- factory-key: kill-switch-off-[0-9]+ -->$")' "$S/comments-189.json" >/dev/null
 
 echo "queue-github-write: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
