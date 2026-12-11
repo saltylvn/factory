@@ -140,6 +140,107 @@ Every big choice was judged against four facts: **one engineer, a budget of $0, 
 
 The full list, with the alternatives considered and the trade-offs accepted, is in the [build plan](playbook/build-plan.md) (decisions D1 to D14).
 
+## When I am in the loop, and when I am not
+
+Software teams call these **human-in-the-loop** (a person approves each step) and **human-on-the-loop** (the system acts, a person supervises and can step in). The Factory has both. Each repo is set to one of them in a settings file that only I can change.
+
+- **Guarded (human *in* the loop):** I approve every ticket and merge every change. Safe, but I am needed twice per ticket.
+- **Express (human *on* the loop):** for **low-risk** work, scripts approve the ticket and merge the change without me. I watch the reports and step in only when something is held. Anything risky still comes to me.
+
+```mermaid
+flowchart TB
+  START(["New work appears<br/>my idea, or a scheduled check finds something"]) --> T["Planner writes a ticket<br/>with acceptance criteria"]
+  T --> R1{"Low risk<br/>by the rules?"}
+  R1 -->|"no, or Guarded mode"| H1(("I approve"))
+  R1 -->|"yes, Express mode"| A1["auto-approve.sh<br/>approves it"]
+  H1 --> B["Builder: tests + code<br/>Sentinel: review, max 3 rounds"]
+  A1 --> B
+  B --> R2{"Merge gate:<br/>all checks pass?"}
+  R2 -->|"yes, Express mode"| A2["merge-gate.sh<br/>merges it"]
+  R2 -->|"no, risky, or Guarded"| H2(("I decide<br/>Needs Commander"))
+  A2 --> W["Watch: if main breaks after an<br/>auto-merge, Express pauses itself"]
+  W -.->|"report"| ME(("I read the<br/>status report"))
+
+  classDef human fill:#629c5b,color:#0b0b0b,stroke:#629c5b
+  classDef auto fill:#78afd7,color:#0b0b0b,stroke:#78afd7
+  classDef rule fill:#ffac00,color:#0b0b0b,stroke:#ffac00
+  class H1,H2,ME human
+  class A1,A2,W auto
+  class R1,R2 rule
+```
+
+**Green circles are me. Blue boxes run without me.**
+
+### What "confident" means here
+
+The Factory does **not** ask the AI "how sure are you?". An AI's own confidence is not reliable enough to decide a merge. Instead, "low risk" is decided by **written rules that a script checks**, the same way every time. A change may merge without me only if **all** of these are true:
+
+| Check | Plain meaning |
+|---|---|
+| **CI green** | Every automatic test passes on the exact version being merged |
+| **Sentinel approved** | The reviewer approved this exact version (a new push cancels the approval) |
+| **Right identities** | GitHub confirms the Builder built it and Sentinel reviewed it, not someone pretending, and a check on GitHub's own computers agrees |
+| **Labels** | The ticket was marked safe for agents, not "human only", and is not customer-facing |
+| **Settings** | The repo is in Express mode and the gate is switched on |
+| **Risk** | The change touches no file on the risky list (the guard, the gate, keys, settings) |
+
+If any check fails or cannot be read, the change is **held** and comes to me with the reason. That is the "bring it to me when not confident" step, made predictable.
+
+### How much of my time this saves
+
+| Kind of work | My steps in Guarded | My steps in Express |
+|---|---|---|
+| Low-risk ticket (docs, a small fix, a dependency bump that passes all tests) | 2: approve + merge | **0**: I read the report |
+| Risky ticket (security, data, settings, anything customer-facing) | 2 | 2 (unchanged, on purpose) |
+| A held change (a check failed) | 1: decide | 1: decide |
+
+If most maintenance work is low risk, Express turns "I touch every change" into "I touch only the changes that need judgment".
+
+### Real-life scenario: maintaining an app for months or years
+
+Say I ship an app and move on to the next project. Apps still need care: libraries get security patches, tests start failing, docs drift from the code. Here is how The Factory would handle that while I work on something else:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as Schedule (every 20 min)
+  participant F as The Factory (agents + scripts)
+  participant G as GitHub (the app's repo)
+  participant Me as Me
+
+  S->>F: time for a run
+  F->>G: read the queue, the PRs and CI
+  Note over F: a scheduled check finds a library<br/>with a security patch
+  F->>G: open a ticket (labelled safe for agents)
+  F->>F: low risk by the rules? yes: auto-approve
+  F->>G: Builder opens a PR with the update and tests
+  F->>G: Sentinel reviews it, approves
+  F->>F: merge gate: all checks pass
+  F->>G: merge it
+  F-->>Me: status report: "patched library X, all tests green"
+  Note over F,Me: Next week: a change touches the login code (a risky path)
+  F->>G: PR opened, Sentinel approves
+  F->>F: merge gate: risk check fails, so hold
+  F-->>Me: Needs Commander: "login change, please decide"
+  Me->>G: I review and merge (or not)
+```
+
+| Situation | Who handles it |
+|---|---|
+| A library has a security patch and every test still passes | Agents, end to end; I see it in the report |
+| A test starts failing because an outside service changed its format | Agents fix it if the fix stays outside risky files; otherwise it comes to me |
+| The docs no longer match the code | Agents, end to end |
+| A change to login, payments, keys or user data | Always me |
+| Anything that sends emails, posts publicly or contacts customers | Always me |
+| The same fix fails review 3 times | Me (the loop stops itself) |
+| Main breaks after an automatic merge | Express pauses itself until I look |
+
+### Where this stands today
+
+- **Built:** both modes, the auto-approve script, the merge gate with all six checks, the risky-file list, the self-pausing watch, the kill switch and the 20-minute dispatch schedule.
+- **Not switched on yet:** Express and the merge gate stay **off** until the v2.0 proofs pass (January 2027). Until then every repo is effectively Guarded: I approve and merge everything.
+- **Not built yet:** the scheduled checks that *find* maintenance work on their own (outdated libraries, docs drift). Today a person or the Planner writes those tickets. That is the natural next step once product repos are connected to The Factory in 2027.
+
 ## The four limits that shaped everything
 
 Every part of The Factory exists because of four facts. A design choice wins only if it holds under all four.
