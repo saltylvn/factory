@@ -1,8 +1,8 @@
 # The Factory: Build Plan
 
-Status: v1 in progress, 35 of 42 milestone tickets done (83%), as of 2026-12-10. Decision 2026-12-09: Linear is dropped; GitHub becomes the single system of record (D12, phase 6).
+Status: v1 in progress, 35 of 42 milestone tickets done (83%), as of 2026-12-10. Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
 
-The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is in Linear (project Factory) until phase 6 moves it to GitHub Issues and Projects.
+The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is GitHub Issues in this repo (one label per state, one per project), moved there in phase 6.
 
 The same plan lives in Notion ("The Factory: Build Plan"). When they differ, this file is the one that went through review.
 
@@ -13,7 +13,7 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 - The Factory turns a ticket into a reviewed, tested, merged pull request, with agents doing the work and tested scripts making every approve and merge decision.
 - The pipeline works today. What is left for v1 is the **trust layer**: every agent acts under its own identity, every claim is checked against that identity, and GitHub re-checks who did what. All of it is built and tested; none of it is switched on yet.
 - v1 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode.
-- Right after v1, the work queue moves from Linear to GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
+- The work queue is GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
 
 ## 2. The value: what this brings a software engineer
 
@@ -25,7 +25,7 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 | Maintenance at scale | One system keeps all my repos healthy (fixes, upgrades, docs drift) instead of each repo depending on me remembering it. |
 | Career proof | A working, senior-level system: orchestrator-worker, policy as code, maker-checker, least privilege, fail closed, observability. The habits it enforces become my habits. |
 
-The honest side: the controls have overhead (CI runs 8 to 10 minutes, so the job limit is now 15, the local builder fleet overloaded the Mac, Linear refused new tickets because the free plan's issue limit is reached). So far the Factory has spent most of its effort protecting itself. The value is real when product work flows through it faster and safer than I would build it by hand.
+The honest side: the controls have overhead (CI runs 8 to 10 minutes, so the job limit is now 15, the local builder fleet overloaded the Mac, the earlier tracker's free-plan issue limit refused new tickets, which is why the queue moved). So far the Factory has spent most of its effort protecting itself. The value is real when product work flows through it faster and safer than I would build it by hand.
 
 ## 3. Goals and Not Doing
 
@@ -50,7 +50,7 @@ Not doing:
 flowchart LR
   YOU(("You<br/>decide"))
   PL["Planner · Opus<br/>design doc + tickets"]
-  TP{{"Work queue<br/>Linear today → GitHub Issues + labels"}}
+  TP{{"Work queue<br/>GitHub Issues + labels"}}
   DS{{"Dispatch<br/>route.sh decides"}}
   BU["Builder · Sonnet<br/>one PR per ticket"]
   GH[("GitHub<br/>PR + CI")]
@@ -74,7 +74,7 @@ flowchart LR
 - **Shape:** orchestrator-worker. Dispatch is tested code that turns the board into actions; workers are subagents with a fresh context per ticket and one git worktree each.
 - **Models by stage:** Opus for judgment (plan, review), Sonnet for builds and checks, Haiku for research and status reports.
 - **Trust layer:** the guard enforces least privilege at the tool boundary; one GitHub App per role (builder, sentinel, merger) gives every action an issued identity; the attest job runs on GitHub's servers so the party that benefits never checks itself.
-- **Work queue:** moving from Linear to GitHub Issues with state labels (D12, Appendix A, decision record 2026-12-10).
+- **Work queue:** GitHub Issues with state labels (D12, Appendix A, decision record 2026-12-10).
 
 Principles, named (each explained in the decision that applies it): policy as code (D2), maker-checker and separation of duties (D3, D4), least privilege (D5), fail closed (D7), bounded loops (D3, D14), human on the loop (D8), one system of record (D12), no bottlenecks, ever (D14). Simple builds win: anything that does not serve the plan is cut, through a PR that is easy to reverse.
 
@@ -186,10 +186,10 @@ The strategic bet behind all of them: trust the boundaries, not the agents. Mode
 
 | Area | State (as of 2026-12-10) |
 | --- | --- |
-| Milestone "Factory v1 ready" | 35 of 42 tickets done (SLTY-180 parked; SLTY-73 and 74 cancelled: Linear is dropped) |
+| Milestone "Factory v1 ready" | 35 of 42 tickets done (SLTY-180 parked; SLTY-73 and 74 cancelled with the old tracker) |
 | Switches on main | Identity mode legacy, attest job report-only, merge gate off |
 
-Live PR and ticket status: the Linear milestone and the GitHub pull request list. This page holds the plan, not the daily status.
+Live PR and ticket status: the GitHub milestone, the queue (open issues in the queue repo) and the pull request list. This page holds the plan, not the daily status.
 
 ## 7. The plan, phase by phase
 
@@ -271,7 +271,7 @@ Also mine to do: confirm and close SLTY-175 once the live identity check passes,
 
 Next rung: from building controls to measuring outcomes. Service levels for CI time and cycle time, capacity planning for free-tier limits, and fewer, larger tickets. The question for every next ticket: does this make a product ticket ship faster or safer? Full lessons: [lessons.md](lessons.md).
 
-## Appendix A. Phase 6: moving the work queue from Linear to GitHub (draft design)
+## Appendix A. Phase 6: moving the work queue from Linear to GitHub (done 2026-12-11)
 
 Pattern: **one system of record**, reached through **one small interface** in dispatch, so the queue's tool is an adapter, not a dependency spread across every skill.
 
