@@ -3,7 +3,7 @@
 # Deterministic (jq only), no model judgment. Implements the routing table in
 # playbook/patterns/agent-comms.md. Comment text is never read: only state, labels,
 # CI and PR reviews that START with "[Sentinel] Round N/3 · VERDICT".
-# Snapshot (queue-github.sh snapshot): {missions: [{id, state, labels[], blockedBy[], project, pr: null | {ci: green|red|pending|none,
+# Snapshot (queue-github.sh snapshot): {missions: [{id, state, labels[], blockedBy[], project, pr: null | {ci: green|red|pending|none|unavailable,
 #            headAt, number, headSha, reviews: [{body, at}]}}]}
 # blockedBy: ids of blockers that are not Done. Required on Todo tickets (fail closed): a Todo
 # ticket with any open blocker is not built and is listed in "blocked" (caps don't apply).
@@ -43,6 +43,8 @@
 #   else fix. CI and review fixes count together. Sentinel's round 3/3 escalation is checked first, unchanged.
 # The dispatcher records the round (fix-ledger.sh record) before Breacher starts. ROUTE_EXCLUDE/ROUTE_ONLY apply
 # to the result as to any action (an excluded fix stays excluded; ROUTE_ONLY=review drops these escalations).
+# ci "unavailable" (GH-213: the failed runs never started a step, e.g. the Actions billing block) is no CI: no fix,
+# the Team checks and the review are routed; merge-gate.sh still needs CI green, so a merge stays the Commander's call.
 # Exit 3 = kill switch on (routes nothing), 2 = bad input.
 set -euo pipefail
 # Fail closed: the legacy .stand-down flag counts as on too (alias release).
@@ -143,8 +145,8 @@ jq -ec --arg rl "$rl" --argjson off "$off" --argjson ledger "$ledger" --argjson 
       elif .state == "Todo" then act("breacher"; "build"; "human approval"; 4)
       elif .state == "In Review" and .pr != null then
         if .pr.ci == "red" then fix("ci"; "CI red")
-        elif .pr.ci != "green" then empty
-        elif $s == null or (.pr.headAt > $s.at) then review("CI green, no verdict on head")
+        elif (.pr.ci | IN("green", "unavailable") | not) then empty
+        elif $s == null or (.pr.headAt > $s.at) then review(if .pr.ci == "green" then "CI green, no verdict on head" else "CI unavailable, no verdict on head" end)
         elif $s.verdict == "CHANGES" then fix("changes"; "Sentinel round \($s.round)/3: changes")
         else empty end
       else empty end

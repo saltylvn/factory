@@ -9,6 +9,10 @@ cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 # Stub: emit fixture JSON per repo; fail for "o/broken"; record every call.
 echo "$*" >> "$STUB_LOG"
+if [[ "$1" == api ]]; then   # job lookups for GH-213: job 501 never started a step, job 502 failed a real one
+  case "$*" in *o/billing/actions/jobs/501) echo '{"steps":[]}' ;; *o/billing/actions/jobs/502) echo '{"steps":[{"name":"check"}]}' ;;
+    *o/billing/check-runs/502/annotations) echo '[{"message":"Process completed with exit code 1."}]' ;; *) exit 1 ;; esac; exit 0
+fi
 repo=""; while [[ $# -gt 0 ]]; do [[ "$1" == "-R" ]] && repo="$2"; shift; done
 case "$repo" in
   o/green) echo '[{"number":1,"title":"Add thing","url":"u1","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]}]' ;;
@@ -16,13 +20,15 @@ case "$repo" in
                   {"number":3,"title":"Running","url":"u3","isDraft":true,"reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}]},
                   {"number":4,"title":"Legacy status","url":"u4","isDraft":false,"reviewDecision":"","statusCheckRollup":[{"__typename":"StatusContext","state":"ERROR"}]},
                   {"number":5,"title":"No CI","url":"u5","isDraft":false,"reviewDecision":"","statusCheckRollup":[]}]' ;;
+  o/billing) echo '[{"number":6,"title":"Never ran","url":"u6","isDraft":false,"reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/billing/actions/runs/9/job/501"}]},
+                    {"number":7,"title":"Real failure","url":"u7","isDraft":false,"reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/billing/actions/runs/9/job/502"}]}]' ;;
   o/empty) echo '[]' ;;
   o/broken) echo "GraphQL: Could not resolve to a Repository" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/calls.log"
-printf '# comment\n\nG\to/green\t.\t-\tready\nM\to/mixed\tp/m\t-\tready\nE\to/empty\tp/e\t-\tdraft\nB\to/broken\tp/b\t-\tready\n' > "$tmp/projects.tsv"
+printf '# comment\n\nG\to/green\t.\t-\tready\nM\to/mixed\tp/m\t-\tready\nE\to/empty\tp/e\t-\tdraft\nX\to/billing\tp/x\t-\tready\nB\to/broken\tp/b\t-\tready\n' > "$tmp/projects.tsv"
 out="$(bash "$script" "$tmp/projects.tsv")"; code=$?
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: $*"; fail=$((fail+1)); fi; }
@@ -36,8 +42,10 @@ t has "o/mixed #4 Legacy status | CI FAIL | - | u4"
 t has "o/mixed #5 No CI | CI none | - | u5"
 t has "o/broken | unavailable"
 t [ "$(grep -c 'o/empty' <<<"$out")" -eq 0 ]
-t has "open PRs: 5 · CI failing: 2 · repos unavailable: 1"
-# read-only: every gh call is a "pr list"
-t [ "$(grep -vc '^pr list ' "$STUB_LOG" || true)" -eq 0 ]
+t has "o/billing #6 Never ran | CI unavailable (billing) | - | u6"
+t has "o/billing #7 Real failure | CI FAIL | - | u7"
+t has "open PRs: 7 · CI failing: 3 · repos unavailable: 1"
+# read-only: every gh call is a "pr list" or a GET api lookup
+t [ "$(grep -vc '^pr list \|^api ' "$STUB_LOG" || true)" -eq 0 ]
 set +e; bash "$script" "$tmp/missing.txt" >/dev/null 2>&1; t [ $? -eq 2 ]; set -e
 echo "status-report-github: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

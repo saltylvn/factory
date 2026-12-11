@@ -114,17 +114,26 @@ pr_for() {
   local n="$1" repo="$2" o
   o="$(gh pr list --repo "$repo" --state open --search "GH-$n in:body" --limit 30 \
         --json number,headRefOid,body,commits,reviews,statusCheckRollup)" || die "gh pr list failed"
-  jq -c --arg n "$n" '
+  local row
+  row="$(jq -c --arg n "$n" '
     if type != "array" then error("not a list") else . end
     | [.[] | select((.body // "") | test("(^|[^A-Za-z0-9-])GH-" + $n + "([^0-9]|$)"))] | .[0] // null
     | if . == null then null else
         {number, headSha: .headRefOid, headAt: (.commits[-1].committedDate // null),
          reviews: [(.reviews // [])[] | {body, at: .submittedAt}],
+         rollup: (.statusCheckRollup // []),
          ci: ([(.statusCheckRollup // [])[] | (.conclusion // .state // "")] as $c
               | if ($c | length) == 0 then "none"
                 elif any($c[]; test("FAILURE|ERROR|CANCELLED|TIMED_OUT")) then "red"
                 elif all($c[]; test("SUCCESS|NEUTRAL|SKIPPED")) then "green" else "pending" end)}
-      end' <<<"$o" 2>/dev/null || die "unexpected answer from gh pr list"
+      end' <<<"$o" 2>/dev/null)" || die "unexpected answer from gh pr list"
+  # GH-213: a red whose failed runs never started a step (billing block, spending limit, runner outage) is no code
+  # failure: report it as unavailable. A lookup that cannot be made leaves it red (ci-never-ran.sh fails closed).
+  if [ "$(jq -r '.ci // ""' <<<"$row")" = red ] \
+     && jq -c '.rollup' <<<"$row" | bash "$(dirname "${BASH_SOURCE[0]}")/ci-never-ran.sh" "$repo"; then
+    row="$(jq -c '.ci = "unavailable"' <<<"$row")" || die "unexpected answer from gh pr list"
+  fi
+  jq -c 'if . == null then null else del(.rollup) end' <<<"$row" || die "unexpected answer from gh pr list"
 }
 
 case "$op" in

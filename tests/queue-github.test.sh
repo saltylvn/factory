@@ -43,6 +43,11 @@ case "${1:-}" in
       repos/saltylvn/the-factory/issues/*/comments\?*)
         n="${p#repos/saltylvn/the-factory/issues/}"; n="${n%%/*}"
         f="$FIX/comments-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
+      repos/saltylvn/the-factory/actions/jobs/[0-9]*)   # one job: a missing fixture is a 404
+        f="$FIX/job-${p##*/}.json"; [ -f "$f" ] && cat "$f" || { echo "gh: HTTP 404" >&2; exit 1; } ;;
+      repos/saltylvn/the-factory/check-runs/[0-9]*/annotations)
+        n="${p#repos/saltylvn/the-factory/check-runs/}"; n="${n%%/*}"
+        f="$FIX/ann-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
       repos/saltylvn/the-factory/issues/[0-9]*)   # one issue (show); a missing fixture is a 404
         n="${p#repos/saltylvn/the-factory/issues/}"
         f="$FIX/issue-$n.json"; [ -f "$f" ] && cat "$f" || { echo "gh: HTTP 404" >&2; exit 1; } ;;
@@ -73,7 +78,10 @@ pr() { # ticket-number ci headAt [review body at]... -> the array gh pr list --j
   jq -cn --arg n "$n" --arg ci "$ci" --arg h "$head" --argjson r "$rv" '[{number: 41, body: ("Closes GH-" + $n), headRefOid: "0123456789abcdef0123456789abcdef01234567",
     commits: [{committedDate: "2026-12-01T00:00:00Z"}, {committedDate: $h}], reviews: $r,
     statusCheckRollup: (if $ci == "none" then [] elif $ci == "green" then [{conclusion: "SUCCESS"}, {conclusion: "NEUTRAL"}]
-      elif $ci == "red" then [{conclusion: "SUCCESS"}, {conclusion: "FAILURE"}] else [{conclusion: "SUCCESS"}, {state: "PENDING"}] end)}]'; }
+      elif $ci == "red" then [{conclusion: "SUCCESS"}, {conclusion: "FAILURE"}]
+      elif $ci == "nostep" then [{conclusion: "SUCCESS"}, {conclusion: "FAILURE", detailsUrl: "https://github.com/saltylvn/the-factory/actions/runs/9/job/501"}]
+      elif $ci == "realstep" then [{conclusion: "SUCCESS"}, {conclusion: "FAILURE", detailsUrl: "https://github.com/saltylvn/the-factory/actions/runs/9/job/502"}]
+      else [{conclusion: "SUCCESS"}, {state: "PENDING"}] end)}]'; }
 fresh() { rm -rf "$fix"; mkdir -p "$fix"; : > "$fix/calls.log"; }
 snap() { bash "$qg" snapshot 2>"$tmp/err"; }
 code() { set +e; "$@" >"$tmp/out" 2>"$tmp/err"; local c=$?; set -e; echo "$c"; }
@@ -116,6 +124,30 @@ test_snapshot_pr_for_in_review() { board
 test_snapshot_ci_pending_and_none() { board
   pr 4 pending $T1 > "$fix/pr-4.json"; pr 5 none $T1 > "$fix/pr-5.json"
   t [ "$(snap | jq -c '[.missions[3].pr.ci, .missions[4].pr.ci]')" = '["pending","none"]' ]; }
+# GH-213: a failed run that never started a step (the Actions billing block) is no CI, not a red one.
+test_snapshot_failed_run_with_no_steps_is_unavailable() { board
+  echo '{"id":501,"conclusion":"failure","steps":[]}' > "$fix/job-501.json"; pr 5 nostep $T1 > "$fix/pr-5.json"
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = unavailable ]; }
+test_snapshot_billing_annotation_is_unavailable() { board
+  echo '{"id":501,"steps":[{"name":"x","conclusion":"failure"}]}' > "$fix/job-501.json"
+  echo '[{"message":"The job was not started because recent account payments have failed or your spending limit needs to be increased."}]' > "$fix/ann-501.json"
+  pr 5 nostep $T1 > "$fix/pr-5.json"
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = unavailable ]; }
+test_snapshot_failed_real_step_stays_red() { board
+  echo '{"id":502,"steps":[{"name":"check","conclusion":"failure"}]}' > "$fix/job-502.json"
+  echo '[{"message":"Process completed with exit code 1."}]' > "$fix/ann-502.json"; pr 5 realstep $T1 > "$fix/pr-5.json"
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+test_snapshot_unreadable_job_stays_red() { board; pr 5 realstep $T1 > "$fix/pr-5.json"   # no job fixture: 404, fail closed
+  t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+test_route_unavailable_ci_routes_check_and_review_not_fix() { fresh; iss 5 state:in-review agent-ok,project:Factory | jq -cs '.' > "$fix/list-state_in-review.json"
+  echo '{"id":501,"steps":[]}' > "$fix/job-501.json"; pr 5 nostep $T1 > "$fix/pr-5.json"
+  snap | route | jq -r '.actions[] | select(.mission == "GH-5") | "\(.agent) \(.action)"' > "$tmp/o"
+  t grep -qx 'team-alpha check' "$tmp/o"; t grep -qx 'team-bravo check' "$tmp/o"; t grep -qx 'sentinel review' "$tmp/o"
+  t [ "$(grep -c fix "$tmp/o" || true)" -eq 0 ]; }
+test_route_real_failed_step_still_routes_fix() { fresh; iss 5 state:in-review agent-ok,project:Factory | jq -cs '.' > "$fix/list-state_in-review.json"
+  echo '{"id":502,"steps":[{"name":"check"}]}' > "$fix/job-502.json"; pr 5 realstep $T1 > "$fix/pr-5.json"
+  snap | route | jq -r '.actions[] | select(.mission == "GH-5") | "\(.agent) \(.action)"' > "$tmp/o"
+  t [ "$(cat "$tmp/o")" = "breacher fix" ]; }
 test_snapshot_reviews_keep_body_and_time() { board
   pr 4 green $T1 '[Sentinel] Round 1/3 · CHANGES' $T2 > "$fix/pr-4.json"
   t [ "$(snap | jq -c '.missions[3].pr.reviews')" = '[{"body":"[Sentinel] Round 1/3 · CHANGES","at":"2026-12-06T12:00:00Z"}]' ]; }

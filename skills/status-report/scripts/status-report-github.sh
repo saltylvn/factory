@@ -8,13 +8,15 @@ repos_file="${1:-${FACTORY_ROOT:-$HOME/Builder}/ops/projects.tsv}"
 [[ -r "$repos_file" ]] || { echo "repos file not found: $repos_file" >&2; exit 2; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 
-# CI: any failure-like result → FAIL; else anything unfinished → pending; else pass; no checks → none.
+# CI: failed runs that never started a step (GH-213: the Actions billing block) → "unavailable (billing)", not FAIL;
+# any failure-like result → FAIL; else anything unfinished → pending; else pass; no checks → none.
 filter='
-  def ci: [ .statusCheckRollup[]? | (.conclusion // .state // "") as $r | (.status // "") as $s |
+  def ci_raw: [ .statusCheckRollup[]? | (.conclusion // .state // "") as $r | (.status // "") as $s |
             if ($r|test("FAILURE|ERROR|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE")) then "FAIL"
             elif ($s != "" and $s != "COMPLETED") or ($r|test("PENDING|EXPECTED")) or ($r == "" and $s == "") then "pending"
             else "pass" end ] as $c
           | if ($c|length) == 0 then "none" elif ($c|index("FAIL")) then "FAIL" elif ($c|index("pending")) then "pending" else "pass" end;
+  def ci: if .ciNeverRan then "unavailable (billing)" else ci_raw end;
   def review: {"APPROVED":"approved","CHANGES_REQUESTED":"changes requested","REVIEW_REQUIRED":"review required"}[.reviewDecision // ""] // "-";
   .[] | "\($repo) #\(.number) \(.title) | CI \(ci) | \(review)\(if .isDraft then " | draft" else "" end) | \(.url)"'
 
@@ -27,6 +29,17 @@ while IFS= read -r repo || [[ -n "$repo" ]]; do
     echo "$repo | unavailable (gh could not read it: missing repo or no access)"
     unavailable=$((unavailable+1)); continue
   fi
+  # mark the PRs whose failed runs never ran (a lookup per failing PR; fails closed to FAIL)
+  marked="[]"
+  while IFS= read -r one; do
+    [[ -n "$one" ]] || continue
+    if jq -e '[.statusCheckRollup[]? | (.conclusion // .state // "") | select(test("FAILURE|ERROR|CANCELLED|TIMED_OUT"))] | length > 0' <<<"$one" >/dev/null \
+       && jq -c '.statusCheckRollup' <<<"$one" | bash "$(dirname "${BASH_SOURCE[0]}")/../../dispatch/scripts/ci-never-ran.sh" "$repo"; then
+      one="$(jq -c '.ciNeverRan = true' <<<"$one")"
+    fi
+    marked="$(jq -c --argjson o "$one" '. + [$o]' <<<"$marked")"
+  done < <(jq -c '.[]' <<<"$json")
+  json="$marked"
   lines="$(jq -r --arg repo "$repo" "$filter" <<<"$json")"
   [[ -z "$lines" ]] && continue
   echo "$lines"
