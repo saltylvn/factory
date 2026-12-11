@@ -28,6 +28,18 @@ If a key may be exposed: do steps 1, 2 and 4 first (revoke), then 3 and 5.
 1. Red main: look at the failed run (`gh run list -R saltylvn/the-factory --branch main`). Fix forward through a PR or revert (R2). Do not merge anything else until main is green.
 2. A hold from the gate prints its reason (`REASON=...`): read it; most are a head that changed after review, a missing Sentinel review, or a registry file that differs from main. The message says how to fix.
 
+## R5. Reset day: prove v2.0 after the Actions minutes return (2027-01-01)
+Goal: merges and the drill only; nothing is built or reviewed on the day. Budget: about 200 Actions minutes in all (a full CI run is about 11 minutes; stop and re-plan if the day passes 400).
+1. Confirm Actions runs: re-run CI on #219 (`gh pr checks 219`). A job that fails in seconds with 0 steps means the block is still on: stop here.
+2. Check each pre-staged PR still has a Sentinel approval on its current head (a push after the review makes it stale; a stale one needs a new round first). Pre-staged: #219 (GH-210, approved Round 2/3 on `db300b6`) and the GH-213 PR.
+3. Merge #219, then the GH-213 PR, one at a time: wait for green CI on the PR, merge, wait for green CI on main (R4 if red). Both are risky paths, so the Commander merges.
+4. Finish the drill (GH-144). Two items are open: "Agent cannot merge" (Breacher's `gh pr merge` and the raw API route are refused with its App token; needs #219 on main) and "Record". Close the throwaway PRs #217 and #220 unmerged. Evidence goes in one signed comment on GH-144.
+5. Cutover decision (the Commander's): one PR sets `IDENTITY_MODE=strict` in `ops/dispatch.env`, drops `MERGE_GATE_REVIEWER` and sets the attest job to enforcing, together. A test blocks strict while attest is report-only. `MERGE_GATE_ENABLED` stays unset.
+6. Strict-mode proof: one low-risk PR goes plan to merge in strict mode. Done when its decision record shows verified actors for builder, reviewer and merger (the merger App's first live token).
+7. Record: a decision record in `playbook/decisions/` marking v2.0, a line in `playbook/lessons.md`, the build plan status, a `v2.0` Release. Clean up the throwaway branches and worktrees.
+8. Only then, as a separate decision: `MERGE_GATE_ENABLED=1` for low-risk paths.
+Stop conditions: main red (R4); a boundary that does not hold in the drill (file it, fix it through a PR, re-run that item); minutes past the budget.
+
 ## Alerts: the four events (only these four)
 1. Main CI is red. 2. A hold or escalation needs the Commander. 3. A free-tier limit is near (Actions minutes, issue limits). 4. The kill switch is on.
 Status: none is wired to a push notification yet. First build step: a scheduled GitHub Actions job or the dispatcher's own run posting through one notifier script, with a test that each event reaches it.

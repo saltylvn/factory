@@ -1,6 +1,6 @@
 # System design: Builder (software factory + agent runtime)
 
-Status: v1 approved 2026-12-04 · Owner: me · Budget: $0 (Claude Code subscription is the only paid tool)
+Status: design approved 2026-12-04; Factory v1.0 shipped 2026-12-11 as built and locally verified ([build plan](build-plan.md)) · Owner: me · Budget: $0 (Claude Code subscription is the only paid tool)
 
 ## Goal
 Build more, faster, with AI agents doing the work and reporting to me, while I keep the decisions: design approval, merge, and anything outward-facing.
@@ -10,12 +10,14 @@ Build more, faster, with AI agents doing the work and reporting to me, while I k
 ```mermaid
 flowchart LR
   subgraph Factory["1. Software factory (builds my projects)"]
-    BL[Backlog: GitHub issues] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
-    CC -->|spec → code → tests| PR[Pull request]
-    PR --> ST[/steward: CI + review fixes/]
-    ST --> RP[Report: GitHub comment + push<br/>with test + CI evidence]
-    RP -->|I approve| MG[Merge]
-    SCH[Scheduled tasks<br/>morning report] --> RP
+    PL[Planner<br/>design doc + tickets] --> BL[Work queue: GitHub issues<br/>state labels]
+    BL -->|I approve| DS{{Dispatch<br/>tested scripts decide}}
+    DS --> BR[Builder<br/>own worktree + branch, tests first]
+    BR -->|PR + evidence| PR[Pull request + CI]
+    PR --> SE[Sentinel review<br/>max 3 rounds]
+    SE -->|I merge| MG[main]
+    GD[Guard hook + one identity per role] -.-> BR
+    GD -.-> SE
   end
   subgraph Runtime["2. Agent runtime (inside each product)"]
     IN[Inngest workflow<br/>orchestrator, retries, kill switch] --> AG[Strands agent via createAgent()]
@@ -35,9 +37,9 @@ flowchart LR
 | Component | Role | Lives in | Status |
 |---|---|---|---|
 | Workspace knowledge | Playbook, registry, decisions, lessons | `~/Builder/playbook`, `~/Builder/toolbox` | Done |
-| Skills | `new-project`, `update-index`, `audit-oss` | `~/Builder/skills` → `~/.claude/skills` | Done (lightly tested) |
-| Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
-| Scheduling + reports | Scheduled tasks, push notifications, GitHub issue comments | `~/.claude/scheduled-tasks` | Not built |
+| Skills | Pipeline: `plan`, `approve`, `breach`, `sentinel`, `recon`, `dispatch`, `status-report`, `kill-switch`. Workspace: `new-project`, `update-index`, `audit-oss`, `system-design` | `~/Builder/skills` → `~/.claude/skills` | Done |
+| Builder agents | Hooked subagents (Planner, Breacher, Sentinel and its Teams, Recon, Overwatch), one worktree per ticket, a guard on every tool call | `agents/`, `scripts/agent-guard.sh` | Done (v1.0) |
+| Reports | `/status-report` and the War Room (read-only view on GitHub data); alerts for four events are designed, not wired (`runbooks.md`) | `skills/status-report`, `saltylvn/the-war-room` | Reports done; alerts in v2.0 |
 | Backlog | GitHub issues in `saltylvn/the-factory` (ids `GH-<n>`): state and project are labels, Todo = Ready, `agent-ok` / `human` labels; read and written through the queue interface (`patterns/queue-interface.md`). Moved from the old tracker on 2026-12-10 | GitHub (free) | Live since 2026-12-10 (phase 6) |
 | Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
@@ -84,7 +86,7 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge outside the merg
 3. Extract `createAgent()` + evals into the starter template.
 4. Morning build report (scheduled task → GitHub comment + push).
 5. First real use: job-hunt (agents-as-tools), after its design review.
-6. Backlog → PR loop with GitHub issues.
+6. ~~Backlog → PR loop with GitHub issues.~~ Done 2026-12-11 (Factory v1.0). Next: the v2.0 proofs (`runbooks.md`, R5), then the first product ticket.
 7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/the-factory`, CI on every PR.
 
 ## Resolved

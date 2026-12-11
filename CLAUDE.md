@@ -15,6 +15,7 @@ Everything I build lives here. GitHub: `saltylvn/the-factory` (private). Global 
 
 ## Rules
 - Changes to this repo go through a branch and PR; run `bash scripts/check.sh` first.
+- Before filing or building a ticket, ask: does this make a product ticket ship faster or safer? If not, cut it (build plan, section 3).
 - The agent kit's source of truth is `projects/_templates/starter/src/agents/`; mirror changes to the pilot.
 - Read playbook files on demand when a task touches them; don't load them all.
 - Before adopting a tool, check `toolbox/registry.md`; if it's missing, audit it and add a row.
