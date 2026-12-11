@@ -104,12 +104,13 @@ rc real FACTORY_TESTING=1 FACTORY_GH_OWNER=o bash "$main/$pr" breacher o/x;     
 # database, so $home cannot redirect it). So no-flag cases run only where trust refuses before gh and config (a caller under
 # _worktrees/: exit 10, offline); "override ignored" is proved from the source: the scrub precedes the first override read.
 rc realnf FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/$pr" breacher saltylvn/x;               t [ "$mrc" -eq 10 ]; t [ ! -e "$STUBLOG.in" ]
-for f in app-token; do
+f=app-token   # the one script that reads the overrides (a single case now: no loop)
+{
   s="$here/scripts/$f.sh"
   scrub="$(grep -n -m1 'FACTORY_TESTING:-}" == 1 \]\] || unset FACTORY_GH_OWNER FACTORY_CONFIG_DIR FACTORY_ROOT FACTORY_RUN_DIR' "$s" | cut -d: -f1)"
   first="$(grep -n -m1 -E '^[^#]*\$\{FACTORY_(CONFIG_DIR|RUN_DIR|ROOT|GH_OWNER):-' "$s" | cut -d: -f1)"
   t [ -n "$scrub" ]; t [ -n "$first" ]; t [ "${scrub:-999999}" -lt "${first:-0}" ]
-done
+}
 rc real FACTORY_TESTING=1 FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$main/$pr" breacher saltylvn/x; t [ "$mrc" -eq 8 ]   # honoured: empty dir
 rc realnf FACTORY_RUN_DIR="$tmp/runx" FACTORY_CONFIG_DIR="$tmp/cfg2" bash "$wt/$pr" breacher saltylvn/x;  t [ "$mrc" -eq 10 ]; t [ ! -e "$tmp/runx" ]
 rc realnf FACTORY_ROOT="$tmp/nowhere" bash "$wt/$pr" breacher saltylvn/x;                  t [ "$mrc" -eq 10 ]
