@@ -284,7 +284,7 @@ What moves where:
 | Labels (agent-ok, human, risk, ...) | GitHub labels with the same names |
 | Milestones | GitHub milestones |
 | Signed `[Sentinel]` comments | Issue and PR comments by each role's GitHub App, verifiable by user id with no extra apps |
-| Factory settings document | A file in the repo (for example `ops/factory-settings.md`), changed only through a PR |
+| Factory settings document | A file in the repo (for example `ops/factory-settings.md`), changed only through a PR. Write the repo keys under their current names (`saltylvn/the-factory`, `saltylvn/the-war-room`); the Linear doc still has the pre-rename key and is not edited, since nothing reads it while the connector is off |
 | Decision log issue | Decision records in `playbook/decisions/`, plus a GitHub issue that mirrors them |
 | Linear MCP, `linear-token.sh`, five Linear apps | Removed; agents use `gh` with their App token |
 
@@ -301,6 +301,7 @@ Consider before approving: GitHub API rate limits (5,000 requests an hour per Ap
 
 ## Changelog
 
+- 2026-12-10 (close): War Room watched repos renamed in code (the-war-room#45, e98ef2a); there was no Vercel setting for them. The Linear settings doc keeps its pre-rename repo key on purpose: nothing reads it with the connector off, and the phase 6 settings file starts with the current names.
 - 2026-12-10 (late): Phase 6 approved by the Commander, with five differences from the draft (decision record `2026-12-10-github-system-of-record.md`): state in labels (Apps cannot write user-owned Projects), one queue repo, ids `GH-<n>`, a CSV-based migration, no project priority. Done by the Commander: Linear connector disconnected; the War Room's `LINEAR_*` Vercel variables removed and redeployed. Built: the queue interface and `queue-github.sh` (read side, not wired). Next: settings file, migration, the Dispatcher App, then the switch and the removal.
 - 2026-12-10 (night): Merged #121 (`review.sh`, three Sentinel rounds; round 1 found that a tool taken from the caller's PATH could capture the token) and #127 (guard: quoted command words, path-qualified tools, git's dashed programs, `logs/` as a first operand; `review.sh` runs helpers only with a known bash). The review of #127 was the Sentinel App's first live token. #125 added the threat model and runbooks. The ship scripts no longer pass the token as an argument of `env` (#123). Open limits are issues, not surprises: #124 and #126 (agents share one macOS user, so the Sentinel key belongs off the Mac) and #128. Actions minutes estimated at about 61% used by day 10 (#118).
 - 2026-12-10 (evening): Built `skills/sentinel/scripts/review.sh`, the missing half of SLTY-179: the verdict is posted with the Sentinel App's token and bound to the reviewed commit (a push during the review leaves it stale). The guard now blocks raw `gh pr review` for Sentinel too, lets only Sentinel name the script, and no longer lets a path in front of `git` or `gh` (`/usr/bin/git push`) dodge a role rule. Known limit, written down: a script file an agent writes and runs is not seen by the guard, so a compromised builder on the same Mac user could still call the review script.
