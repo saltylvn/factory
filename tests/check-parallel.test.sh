@@ -13,8 +13,14 @@ trap cleanup EXIT
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 has() { grep -qF -- "$2" "$1"; }
+has_re() { grep -qE -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
-wait_for() { local i; for i in $(seq 1 60); do "$@" && return 0; sleep 0.1; done; return 1; }
+# Polls a real condition and returns as soon as it holds. The 30 s ceiling is only for a hung test: a loaded 2-core runner can
+# need several seconds to start a process, so a short fixed budget (it was 6 s) made the tests flaky (GH-191).
+wait_for() { local i; for i in $(seq 1 300); do "$@" && return 0; sleep 0.1; done; return 1; }
+# True once the command under test (sleep <duration>) is running: the slot script sets its signal traps before it starts the command,
+# so a signal sent after this cannot arrive too early. The slot folder existing is not enough, it appears one step before the traps.
+sleep_up() { pgrep -f "^sleep $1" >/dev/null; }
 line_of() { grep -nF -- "$2" "$1" | head -1 | cut -d: -f1; }
 
 # ---- fake tests folder
@@ -37,8 +43,9 @@ test_order_exit_and_tail() {
   t lacks "$tmp/o1" "noise 1"
   t has "$tmp/o1" "failed: $fake/b.test.sh (exit 1)"
   t has "$tmp/o1" "line 40"; t has "$tmp/o1" "line 17"; t lacks "$tmp/o1" "line 16"
-  # wall time and slowest tests are printed
-  t has "$tmp/o1" "step wall time"; t has "$tmp/o1" "slowest: 1s c.test.sh"
+  # wall time and slowest tests are printed. The runner times whole seconds ($SECONDS), so the 1 s test can read 1 s or 2 s, and
+  # on a loaded machine a fast test can tie it and sort first: assert the shape, not the exact second (GH-191).
+  t has "$tmp/o1" "step wall time"; t has_re "$tmp/o1" 'slowest: .*[1-9][0-9]*s c\.test\.sh'
 }
 test_all_pass_exit_zero() {
   mkdir -p "$tmp/ok"; cp "$fake/a.test.sh" "$fake/d.test.sh" "$tmp/ok/"
@@ -77,14 +84,21 @@ test_passthrough_and_release() {
   w abc echo x >/dev/null 2>&1; t [ $? -eq 2 ]
   bash "$slot" >/dev/null 2>&1; t [ $? -eq 2 ]
 }
+# What the slot folder and the given runs look like right now: output for a failed test, so a flake on CI explains itself (GH-191).
+dump_slots() {
+  echo "  slot folder:"; ls -la "$sd" 2>&1 | sed 's/^/    /'
+  local f; for f in "$sd"/*/pid; do [ -f "$f" ] && echo "    $f: $(cat "$f")"; done
+  ps -o pid,ppid,stat,etime,command -p "$(IFS=,; echo "$*")" 2>&1 | sed 's/^/    /'
+}
 test_limit_blocks_second_run() {
   rm -rf "$sd"; local rel="$tmp/release"; rm -f "$rel"
   w 1 bash -c "while [ ! -f '$rel' ]; do sleep 0.1; done" & local hold=$!; pids="$pids $hold"
   t wait_for test -d "$sd/1"
   w 1 echo ran >"$tmp/o5" 2>&1 & local second=$!; pids="$pids $second"
-  sleep 1
+  # The second run prints this once it has found no free slot. Wait for it instead of a fixed 1 s: a loaded runner can be slower.
+  t wait_for has "$tmp/o5" "waiting for a check slot"
+  sleep 0.5   # it must keep waiting while the holder holds; extra delay can only make this negative check weaker, never flaky
   t lacks "$tmp/o5" "ran"
-  t has "$tmp/o5" "waiting for a check slot"
   touch "$rel"
   wait "$hold" "$second" 2>/dev/null
   t has "$tmp/o5" "ran"
@@ -96,7 +110,9 @@ test_two_slots_run_together() {
   w 2 bash -c "while [ ! -f '$rel' ]; do sleep 0.1; done" & local h2=$!
   pids="$pids $h1 $h2"
   two_held() { [ "$(nslots)" -eq 2 ]; }
-  t wait_for two_held
+  # If two slots never show up, say what the slot folder and the two runs looked like (CI shows only the last lines of a failed test).
+  wait_for two_held || dump_slots "$h1" "$h2"
+  t two_held
   touch "$rel"; wait "$h1" "$h2" 2>/dev/null
   t [ "$(nslots)" -eq 0 ]
 }
@@ -119,7 +135,7 @@ test_term_releases_slot_and_stops_command() {
   rm -rf "$sd"
   local dur="29.$$"   # a duration no other process uses; pgrep patterns are anchored (^sleep) so they never match the bash -c running them
   CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 bash "$slot" sleep "$dur" & local p=$!; pids="$pids $p"
-  t wait_for test -d "$sd/1"
+  t wait_for sleep_up "$dur"
   kill -TERM "$p"; wait "$p" 2>/dev/null
   t [ "$(nslots)" -eq 0 ]
   t wait_for bash -c "! pgrep -f '^sleep $dur' >/dev/null"
@@ -145,7 +161,7 @@ test_int_stops_command_and_releases_slot() {
   set -m
   CHECK_SLOT_DIR="$sd" CHECK_SLOTS=1 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' bash "$slot" sleep "$dur" & p=$!; pids="$pids $p"
   set +m
-  t wait_for test -d "$sd/1"
+  t wait_for sleep_up "$dur"
   local s0=$SECONDS
   kill -INT "$p"; wait "$p" 2>/dev/null; t [ $? -eq 130 ]
   t [ $((SECONDS - s0)) -lt 10 ]   # the command (a 27 s sleep) was stopped, not waited out
@@ -167,7 +183,24 @@ test_reclaim_race_never_double_holds() {
   # shellcheck disable=SC2086  # the pid list is meant to word-split
   wait $ps 2>/dev/null
   t [ "$(grep -c '^done$' "$log")" -eq "$n" ]
-  t [ "$(grep -c DOUBLE "$log")" -eq 0 ]
+  # A DOUBLE line means a holder found the marker folder already there, i.e. two commands overlapped. Show the order they
+  # logged in, so a failure on CI says what happened instead of just "[ 1 -eq 0 ]".
+  local doubles; doubles="$(grep -c DOUBLE "$log")"
+  [ "$doubles" -eq 0 ] || { echo "  race log, in the order written:"; sed 's/^/    /' "$log"; ls -la "$sd" | sed 's/^/    /'; }
+  t [ "$doubles" -eq 0 ]
+  t [ "$(nslots)" -eq 0 ]
+}
+# A slot that exists but has no pid yet is a claimer between its mkdir and its pid write: a fresh one must be waited for, never
+# reclaimed (reclaiming it would put two commands in one slot). Only one older than a minute counts as abandoned (tested above).
+test_fresh_ownerless_slot_is_waited_for() {
+  rm -rf "$sd"; mkdir -p "$sd/1"
+  w 1 echo fresh-ran >"$tmp/o8" 2>&1 & local p=$!; pids="$pids $p"
+  t wait_for has "$tmp/o8" "waiting for a check slot"
+  sleep 0.5
+  t lacks "$tmp/o8" "fresh-ran"
+  rm -rf "$sd/1"   # the "claimer" finishes: the slot is free
+  wait "$p" 2>/dev/null
+  t has "$tmp/o8" "fresh-ran"
   t [ "$(nslots)" -eq 0 ]
 }
 
@@ -187,5 +220,6 @@ test_order_exit_and_tail; test_all_pass_exit_zero; test_bad_usage; test_job_cap
 test_passthrough_and_release; test_limit_blocks_second_run; test_two_slots_run_together
 test_dead_holder_slot_is_reclaimed; test_ownerless_old_slot_is_reclaimed; test_term_releases_slot_and_stops_command
 test_term_stops_grandchildren; test_int_stops_command_and_releases_slot; test_reclaim_race_never_double_holds
+test_fresh_ownerless_slot_is_waited_for
 test_check_sh_uses_both
 echo "check-parallel: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
