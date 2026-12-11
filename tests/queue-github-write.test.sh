@@ -312,7 +312,7 @@ echo '[{"number":4,"id":9999},"x"]' > "$S/deps-3.json"; w block GH-3 GH-4; t [ "
 
 # ===================================================================== usage
 fresh
-for args in "" "bogus" "setup x" "move" "move GH-1" "move GH-1 'done' extra" "move GH-1 Done" "move GH-1 open" "move 1 done" "move GH-0 'done'" "move GH-01 'done'" \
+for args in "" "bogus" "setup x" "move" "move GH-1" "move GH-1 done extra" "move GH-1 Done" "move GH-1 open" "move 1 done" "move GH-0 done" "move GH-01 done" \
             "move GH-1/x done" "move GH-1 todo;x" "comment" "comment GH-1" "comment GH-1 bad/key" "comment GH-1 k extra" "create" "create bad/key" "create k extra" \
             "block" "block GH-1" "block GH-1 GH-1" "block GH-1 2" "block GH-1 GH-2 GH-3"; do
   # shellcheck disable=SC2086   # the words are split on purpose
@@ -326,7 +326,7 @@ done
 # ===================================================================== kill switch, token, gh failures
 fresh; iss 5 open - x state:todo project:frame
 bash "$ks" on "test" >/dev/null
-for args in "setup" "move GH-5 'done'" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
+for args in "setup" "move GH-5 done" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
   IN="$GOOD"; # shellcheck disable=SC2086
   w $args; t [ "$rc" -eq 3 ]; t nomint; t nocalls; t outempty
 done
@@ -340,7 +340,7 @@ mv "$cfg/app-dispatch.env" "$cfg/k"; w setup; mv "$cfg/k" "$cfg/app-dispatch.env
 # every op fails closed when gh fails, answers garbage, or answers nothing
 fresh; iss 5 open - x state:todo project:frame; iss 6 open - x state:todo project:frame
 for mode in fail-all garbage empty; do
-  for args in "setup" "move GH-5 'done'" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
+  for args in "setup" "move GH-5 done" "comment GH-5 k" "create k" "block GH-5 GH-6"; do
     rm -f "$S/fail-all" "$S/garbage" "$S/empty"; touch "$S/$mode"; : > "$S/writes.log"; IN="$GOOD"
     # shellcheck disable=SC2086
     w $args; t [ "$rc" -eq 8 ]; t outempty; t nowrites; t bash -c '! grep -qF "$TOKEN" "$1"' _ "$tmp/err"
@@ -348,7 +348,7 @@ for mode in fail-all garbage empty; do
 done
 rm -f "$S/fail-all" "$S/garbage" "$S/empty"
 # a failing write after reads: exit 8, nothing printed
-for spec in "POST *|setup" "POST *|comment GH-5 k" "POST *|create k" "POST *|block GH-5 GH-6" "PATCH *|move GH-5 'done'"; do
+for spec in "POST *|setup" "POST *|comment GH-5 k" "POST *|create k" "POST *|block GH-5 GH-6" "PATCH *|move GH-5 done"; do
   fresh; iss 5 open - x state:todo project:frame; iss 6 open - x state:todo project:frame; echo "${spec%%|*}" > "$S/fail-on"; IN="$GOOD"
   # shellcheck disable=SC2086
   w ${spec#*|}; t [ "$rc" -eq 8 ]; t outempty
@@ -370,7 +370,7 @@ t grep -q 'api GET repos/saltylvn/the-factory/issues/5$' "$S/argv.log"          
 t [ ! -w /var/empty ]
 # a function or variable exported by the caller cannot reach gh either
 fresh; iss 5 open - x state:todo project:frame
-set +e; bash -c 'f() { :; }; export -f f; bash "$1" move GH-5 'done'' _ "$qw" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
+set +e; bash -c 'f() { :; }; export -f f; bash "$1" move GH-5 done' _ "$qw" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
 t [ "$rc" -eq 8 ]; t nocalls                                                                                     # the token script refuses a caller with an exported function
 # the script's own variable names, exported by the caller, change nothing
 # a changed copy gets no token; so does the right script under another name
