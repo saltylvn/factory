@@ -18,7 +18,7 @@ Live board of every ticket by stage and holder; each agent's actions; Sentinel r
 - Holds: slug from the newest `Suggested reason:` line while the ticket is needs-commander, else `unexplained`.
 - Review rounds: one search query over open PRs; a review starting `[Sentinel] Round N/3` becomes an activity item; verified only if the login is factory-sentinel-agent[bot].
 - Dispatch log: GET issues/188/comments (since now-8d) through the existing parser. Settings: GET contents ops/factory-settings.md through the existing parseSettingsDoc.
-- Kill switch: .kill-switch and .stand-down are gitignored and live only on the Mac, so the War Room can never read them. Recommended: kill-switch.sh on/off also posts `[Commander] Kill switch on: <reason> since=<iso>` / `[Commander] Kill switch off` on GH-189 via the writer (post before writing the flag on "on"; remove the flag before posting on "off"). The War Room shows "last reported <time>"; no line = "unknown", never "off".
+- Kill switch: .kill-switch and .stand-down are gitignored and live only on the Mac, so the War Room can never read them. Recommended: kill-switch.sh on/off also posts `[Commander] Kill switch on: <reason> since=<iso>` / `[Commander] Kill switch off since=<iso>` on GH-189 via the writer (post before writing the flag on "on"; remove the flag before posting on "off"). The War Room shows "last reported <time>"; no line = "unknown", never "off".
 - Cache and rate limit: in-memory TTL 60 s, ETag map for REST GETs (304 is free). About 2 GraphQL requests (about 7 points) plus 3 conditional GETs per refresh; at one refresh a minute about 8% of the hourly GraphQL budget.
 
 ## Security

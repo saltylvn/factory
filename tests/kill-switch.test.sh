@@ -205,7 +205,20 @@ test_an_interrupt_during_the_post_still_sets_the_flag() {
   kill -TERM "$pid" 2>/dev/null || true
   set +e; wait "$pid"; rc=$?; set -e
   t [ "$rc" -eq 130 ]; t [ -f "$tmp/.kill-switch" ]; t grep -q '^reason=interrupted$' "$tmp/.kill-switch"
-  t grep -q '^KILL SWITCH on: interrupted$' "$tmp/out"
+  t grep -q '^KILL SWITCH on: interrupted$' "$tmp/out"; t one_warning; t grep -q '(interrupted)' "$tmp/err"
+  t dead "$(cat "$stub/grandchild.pid" 2>/dev/null || true)"
+}
+# The same for off: the flag is already gone, the post is stopped (and everything the writer started with it), one warning, exit 130.
+test_an_interrupt_during_off_still_leaves_it_off_and_stops_the_post() {
+  fresh; ksrun on "freeze"; export STUB_MODE=hang; local pid got=0
+  rm -f "$stub/grandchild.pid" "$stub/hang.pid"
+  "$BASH" "$ks" off >"$tmp/out" 2>"$tmp/err" & pid=$!
+  for _ in $(seq 1 50); do [ ! -f "$stub/grandchild.pid" ] || { got=1; break; }; sleep 0.1; done
+  t [ "$got" -eq 1 ]
+  kill -TERM "$pid" 2>/dev/null || true
+  set +e; wait "$pid"; rc=$?; set -e
+  t [ "$rc" -eq 130 ]; t [ ! -e "$tmp/.kill-switch" ]; t grep -q '^Kill switch off. Agents may resume.$' "$tmp/out"
+  t one_warning; t grep -q '(interrupted)' "$tmp/err"
   t dead "$(cat "$stub/grandchild.pid" 2>/dev/null || true)"
 }
 # What the comment may contain: the fixed text and the reason as one line, without control characters, at most 200 characters.
@@ -247,7 +260,7 @@ for p in timeout fallback; do
   test_off_when_already_clear_still_posts_so_a_missed_post_can_be_repeated
   test_on_survives_a_failing_writer; test_off_survives_a_failing_writer
   test_a_writer_that_cannot_run_costs_one_warning; test_a_noisy_writer_prints_nothing_of_its_own
-  test_on_survives_a_hanging_writer; test_off_survives_a_hanging_writer; test_an_interrupt_during_the_post_still_sets_the_flag
+  test_on_survives_a_hanging_writer; test_off_survives_a_hanging_writer; test_an_interrupt_during_the_post_still_sets_the_flag; test_an_interrupt_during_off_still_leaves_it_off_and_stops_the_post
 done
 lbl="[fallback]"; test_the_default_limit_is_five_seconds   # the system timeout is the same call with the same number: one run of the portable path is the evidence
 echo "kill-switch: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

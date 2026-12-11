@@ -127,7 +127,11 @@ case "$cmd" in
     else echo "Kill switch is not on."; fi
     # After the flag is gone (the writer refuses while it exists). Also when it was already off, so running off again
     # re-sends a post that failed: the War Room shows the last report, and this is how that report is brought up to date.
+    # A signal while it waits stops the post (and with it everything the writer started), never the flag: that is already gone.
+    trap note_signal INT TERM HUP
     mirror "[Commander] Kill switch off since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "kill-switch-off-$(date +%s)"
+    trap - INT TERM HUP
+    [[ -z "$interrupted" ]] || exit 130   # same as on: the switch is in the state asked for, the exit says the post was cut short
     ;;
   status)
     if f="$(active)"; then echo "KILL SWITCH ACTIVE"; sed 's/^/  /' "$f"
