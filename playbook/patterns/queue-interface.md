@@ -10,7 +10,7 @@ Pattern: **ports and adapters** with a **consumer-driven contract**. Dispatch as
 | tickets backlog | `{tickets:[{id, state, labels[], project, description, blockers:[{id, state}]}]}` (the caller adds `doc`) | `auto-approve.sh` | `queue-github.sh tickets backlog` |
 | tickets needs-commander | the same without `blockers` | the merge gate | `queue-github.sh tickets needs-commander` |
 | trail | `[{body, createdAt}]`, oldest first | `budget.sh check` | `queue-github.sh trail GH-<n>` |
-| move, comment, create | nothing (a write) | dispatch, the agents | arrives with the Dispatcher App |
+| move, comment, create, block, setup | `ok` · `posted`/`exists` · `GH-<n>` · `linked`/`exists` · `ok` | dispatch only (agents are blocked by the guard) | `queue-github-write.sh`, as the Dispatcher App (`issues:write`) |
 | settings | the settings markdown | `mode.sh` | arrives with the settings file in the repo |
 
 Field rules are the consumers' own (header of `skills/dispatch/scripts/route.sh`). State names are the Factory's vocabulary: Backlog, Todo, In Progress, In Review, Needs Commander, Done, Canceled.
@@ -43,4 +43,4 @@ Linear's last working code is tagged `linear-adapter-last` before it is removed.
 - No project priority (the draft's `projectPriority`): only ticket priority and due date steer the order.
 - A blocker in another repository shows as `GH-<its number>`, which can equal a queue id. It still blocks (fails safe), but the id can mislead.
 - `gh pr list` reads at most 30 open PRs per ticket search; the body must cite `GH-<n>`, so a wrong PR is never taken, but a right one beyond 30 would be missed.
-- The `trail` and `snapshot` reads use the caller's `gh` login; the write side uses the Dispatcher App.
+- The `trail` and `snapshot` reads use the caller's `gh` login; the write side (`queue-github-write.sh`) uses the Dispatcher App. Writes are idempotent by a `<!-- factory-key: <key> -->` marker (comment, create); `create` looks in issues of any state; nothing is wired to a caller yet.
