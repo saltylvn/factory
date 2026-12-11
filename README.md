@@ -12,7 +12,7 @@ Agents do the work; tested scripts make every approval and merge decision; every
 ```mermaid
 flowchart LR
   CMD(("Commander"))
-  LN[("Linear<br/>tickets = work queue")]
+  LN[("GitHub Issues<br/>tickets = work queue")]
   GH[("GitHub<br/>PRs + CI")]
 
   subgraph PLAN["Plan and approve"]
@@ -40,7 +40,6 @@ flowchart LR
 
   subgraph IDS["Identities"]
     GA["GitHub Apps<br/>builder live · sentinel, merger wired, off until cutover"]
-    LA["Linear app per role<br/>(parked: tracker moves to GitHub)"]
   end
 
   OBS["Audit trail<br/>run log · decision records · War Room"]
@@ -58,7 +57,6 @@ flowchart LR
   GD -.->|guards| SE
   GA -.->|"builder token (live)"| BR
   GA -.->|"sentinel token (planned)"| SE
-  LA -.->|"own Linear identity (parked)"| SE
   BR -->|PR + test evidence| GH
   SE -->|signed verdict| GH
   GH --> MG
@@ -85,7 +83,7 @@ flowchart LR
 
 | Component | Why it is there | Status |
 |---|---|---|
-| Linear tickets as the work queue | One board for people and agents; statuses are the SDLC stages | live |
+| GitHub issues as the work queue | One board for people and agents; the state is a label (`state:todo`), so the ticket, PR, CI and review sit on one timeline. The queue is an interface ([`queue-interface.md`](playbook/patterns/queue-interface.md)): Linear ran it until 2026-12-10 and can come back as one adapter plus its contract test | live (phase 6) |
 | Orchestrator (`/dispatch` + `route.sh`) | Routing is tested code, not model judgment: same snapshot, same actions | live; parallel actions (OPS-61) |
 | Hooked worker subagents | Parallel work, a fresh focused context per ticket, the guard on every call | live |
 | Model per stage | Opus for judgment (plan, review), Sonnet for builds, Haiku for reports; up one model only after two failures | live |
@@ -93,7 +91,7 @@ flowchart LR
 | Agent guard (PreToolUse hook) | Enforcement at the tool boundary, not in prompts; least privilege per role; fails closed | live; env-tampering rules in progress (OPS-254) |
 | Maker-checker review (≤ 3 rounds) | An independent check of every PR against its acceptance criteria; the loop is bounded | live |
 | Gates as policy as code | Approve and merge are decided by scripts with tests; risky paths never auto-merge | live; merge gate off until OPS-165, then on at the cutover for low-risk paths |
-| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder App live; Sentinel and Merger ids wired into the gate, off until the cutover (OPS-179); Linear identity per agent parked (OPS-180): the work queue moves from Linear to GitHub after v1 |
+| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder App live; Sentinel and Merger ids wired into the gate, off until the cutover (OPS-179); one tracker, so one identity model (GitHub Apps), since the queue moved to GitHub |
 | Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | built (OPS-182, OPS-183); enforcing only after the cutover |
 | Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
 | Audit trail | Human-on-the-loop needs every action and its reason visible | live |
@@ -106,12 +104,12 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 
 | Agent name | Role | What it does | Command | Never does | Status | Color |
 |---|---|---|---|---|---|---|
-| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs (in Express, only the risky ones), owns anything outward-facing | `/approve OPS-N` or `/approve all` | — | — | green `#629c5b` |
-| **Overwatch** | Chief of staff | Reads Linear + GitHub, sends the **status report**, flags what needs me | `/status-report`, `/kill-switch`, `/dispatch` | Code, merge, contact anyone | Live | black `#1d1d1d` |
-| **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (Linear issues) | `/plan <project> <idea>` | Write code, move tickets to Todo | Live | yellow `#ffac00` |
-| **Breacher** | Builder | Takes one approved ticket → branch → tests → PR with evidence | `/breach OPS-N` | Touch `main`, take `human` tickets, merge | Live | blue `#78afd7` |
-| **Sentinel** | Inspector | Independent review of every PR against the ticket and my quality bar | `/sentinel OPS-N` | Edit the branch it reviews, merge | Live | red `#e94826` |
-| **Recon** | Scout | Research (spikes), docs, tool audits, "does this already exist?" | `/recon OPS-N` (tickets labelled `needs-research`; `needs-intel` until the rename) | Install or adopt anything | Live | purple `#a98bd9` |
+| **Commander** (me) | Human in charge | Approves tickets (moves them to Todo), merges PRs (in Express, only the risky ones), owns anything outward-facing | `/approve GH-N` or `/approve all` | — | — | green `#629c5b` |
+| **Overwatch** | Chief of staff | Reads the GitHub queue and PRs, sends the **status report**, flags what needs me | `/status-report`, `/kill-switch`, `/dispatch` | Code, merge, contact anyone | Live | black `#1d1d1d` |
+| **Planner** | Architect | Turns an idea into a **design doc** and **tickets** (GitHub issues) | `/plan <project> <idea>` | Write code, move tickets to Todo | Live | yellow `#ffac00` |
+| **Breacher** | Builder | Takes one approved ticket → branch → tests → PR with evidence | `/breach GH-N` | Touch `main`, take `human` tickets, merge | Live | blue `#78afd7` |
+| **Sentinel** | Inspector | Independent review of every PR against the ticket and my quality bar | `/sentinel GH-N` | Edit the branch it reviews, merge | Live | red `#e94826` |
+| **Recon** | Scout | Research (spikes), docs, tool audits, "does this already exist?" | `/recon GH-N` (tickets labelled `needs-research`; `needs-intel` until the rename) | Install or adopt anything | Live | purple `#a98bd9` |
 | **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live | tint of lead: light blue `#cfe3f2` (Breacher), light red `#f8c8bc` (Sentinel) |
 | **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot | pink `#e58fb5` |
 
@@ -126,7 +124,7 @@ flowchart TB
     RC["Recon<br/>scout"]
     TM["Teams<br/>subagents"]
   end
-  LN[("Linear<br/>backlog")]
+  LN[("GitHub issues<br/>backlog")]
   GH[("GitHub<br/>PRs + CI")]
   subgraph APPS["My apps"]
     OP["Operators<br/>Strands agents"]
@@ -135,7 +133,7 @@ flowchart TB
   CMD -->|"idea: /plan"| PL
   PL -->|"design doc + tickets in Backlog"| LN
   CMD -->|"approval: Todo"| LN
-  LN -->|"/breach OPS-N"| BR
+  LN -->|"/breach GH-N"| BR
   BR -->|sends| TM
   SE -->|sends| TM
   RC -.->|research| PL
@@ -200,7 +198,7 @@ Every piece of work runs the **software development life cycle (SDLC)**, one tic
 Overwatch dispatches on a schedule (every 20 minutes configured, not yet measured) and watches all stages. No stage is skipped: no build without an approved ticket, no merge without green CI and a Sentinel approval. Lessons from each loop go to `playbook/lessons.md` ([decision](playbook/decisions/2026-12-07-sdlc-core-method.md)).
 
 ## Modes: Guarded and Express
-Each repo runs in a mode set in the Linear "Factory settings" doc (changed from War Room Setup).
+Each repo runs in a mode set in `ops/factory-settings.md` (changed only by a pull request I merge).
 - **Guarded** (human-in-the-loop, the default): I approve every ticket and merge every PR.
 - **Express** (human-on-the-loop): low-risk tickets are auto-approved and low-risk PRs are merged by `merge-gate.sh` when CI, Sentinel, labels, settings and the risky-change list all pass. Risky changes still wait for me. Agents never decide a merge.
 - **Fail closed:** anything unreadable means Guarded; any gate check that can't be read holds the PR. Kill switch and caps hold in both modes.

@@ -25,7 +25,7 @@
 # OPS-165 (the author of a PR can never approve it; all agents share one GitHub account):
 # - Every role but sentinel (unknown or missing role fails closed): no `gh pr review`, no reviews endpoint or
 #   *PullRequestReview mutation, no api.github.com, gh auth, --edit-last/--delete-last, and no text that starts a
-#   body with [Sentinel] (inline, heredoc, --body-file/-F/--input/=@ file, Linear save_comment). A post (gh pr/issue
+#   body with [Sentinel] (inline, heredoc, --body-file/-F/--input/=@ file). A post (gh pr/issue
 #   comment, gh api with fields) must be one plain command: body inline, from a heredoc, or from a readable file.
 # - SLTY-179: Sentinel posts a verdict only through skills/sentinel/scripts/review.sh (the Sentinel App's token, on the
 #   commit it reviewed), so raw `gh pr review` is blocked for Sentinel too, and no other role may name that script.
@@ -53,8 +53,7 @@
 #   operand, or every operand with -d). Sources are reads and stay allowed; targets under _worktrees/ are fine.
 #   A target the guard cannot resolve ($VAR, glob, unknown folder) counts as the main checkout (fail closed).
 # Text matching has limits (an escape or variable can dodge it): the merge gate's own checks are the second layer.
-# Linear MCP calls reach this hook only through an agent file matcher "mcp__.*__save_comment"; inline skill runs
-# have no hook at all.
+# Only Bash, Write, Edit and NotebookEdit calls are judged; any other tool passes. Inline skill runs have no hook at all.
 set -euo pipefail
 role="${1:-}"
 block() { echo "agent-guard: $role may not run this: $1" >&2; exit 2; }
@@ -167,11 +166,6 @@ is_main() {
 }
 
 case "$tool" in
-  mcp__*__save_comment)
-    [ "$role" = "sentinel" ] && exit 0
-    body="$(jq -er '.tool_input.body | strings' <<<"$input" 2>/dev/null)" || block "save_comment with unreadable body"
-    if starts_sentinel "$body"; then block "save_comment signed [Sentinel] (only Sentinel signs as Sentinel)"; fi
-    exit 0 ;;
   Write|Edit|NotebookEdit)
     key=file_path; [ "$tool" = "NotebookEdit" ] && key=notebook_path
     path="$(jq -er --arg k "$key" '.tool_input[$k] | select(type == "string" and length > 0)' <<<"$input" 2>/dev/null)" \

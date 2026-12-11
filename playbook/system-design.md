@@ -10,10 +10,10 @@ Build more, faster, with AI agents doing the work and reporting to me, while I k
 ```mermaid
 flowchart LR
   subgraph Factory["1. Software factory (builds my projects)"]
-    BL[Backlog: Linear] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
+    BL[Backlog: GitHub issues] -->|I mark ready| CC[Claude Code session<br/>own worktree + branch]
     CC -->|spec → code → tests| PR[Pull request]
     PR --> ST[/steward: CI + review fixes/]
-    ST --> RP[Report: Linear comment + push<br/>with test + CI evidence]
+    ST --> RP[Report: GitHub comment + push<br/>with test + CI evidence]
     RP -->|I approve| MG[Merge]
     SCH[Scheduled tasks<br/>morning report] --> RP
   end
@@ -37,8 +37,8 @@ flowchart LR
 | Workspace knowledge | Playbook, registry, decisions, lessons | `~/Builder/playbook`, `~/Builder/toolbox` | Done |
 | Skills | `new-project`, `update-index`, `audit-oss` | `~/Builder/skills` → `~/.claude/skills` | Done (lightly tested) |
 | Builder agents | Claude Code sessions, subagents, worktrees, `/steward` | Claude Code app | Available |
-| Scheduling + reports | Scheduled tasks, push notifications, Linear comments | `~/.claude/scheduled-tasks` | Not built |
-| Backlog | Linear: team OPS (ID `1efec575-6135-407b-8d49-464ddfd09230`; was SLTY until 2026-12-07), project per repo, Todo = Ready, `agent-ok` / `human` labels | Linear (free plan) | Set up 2026-12-04 |
+| Scheduling + reports | Scheduled tasks, push notifications, GitHub issue comments | `~/.claude/scheduled-tasks` | Not built |
+| Backlog | GitHub issues in `saltylvn/the-factory` (ids `GH-<n>`): state and project are labels, Todo = Ready, `agent-ok` / `human` labels; read and written through the queue interface (`patterns/queue-interface.md`). Moved from the old tracker on 2026-12-10 | GitHub (free) | Live since 2026-12-10 (phase 6) |
 | Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
 | Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |
@@ -82,14 +82,14 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge outside the merg
 1. Run pilot with Gemini + Groq keys.
 2. Eval harness for the pilot.
 3. Extract `createAgent()` + evals into the starter template.
-4. Morning build report (scheduled task → Linear comment + push).
+4. Morning build report (scheduled task → GitHub comment + push).
 5. First real use: job-hunt (agents-as-tools), after its design review.
-6. Backlog → PR loop with Linear.
+6. Backlog → PR loop with GitHub issues.
 7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/the-factory`, CI on every PR.
 
 ## Resolved
-- Backlog: Linear (free, unlimited members, 250 issues; better triage UI and agent integrations than GitHub Issues). Conventions in `patterns/builder-loop.md`.
+- Backlog: GitHub issues since 2026-12-10 (the work queue is an interface; the old tracker hit its free issue limit and was removed: `decisions/2026-12-10-github-system-of-record.md`). Conventions in `patterns/builder-loop.md`.
 
 ## Open questions
 - Does AWS signup need a card (gates Amplify)?
-- ~~Slack DM or Notion for reports?~~ Decided 2026-12-04: Linear comments + push; agents talk on Linear (`patterns/agent-comms.md`), no Slack.
+- ~~Slack DM or Notion for reports?~~ Decided 2026-12-04: ticket comments + push; agents talk on the ticket (`patterns/agent-comms.md`), no Slack. (The old tracker until 2026-12-10, GitHub issues since.)

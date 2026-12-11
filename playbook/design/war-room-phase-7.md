@@ -32,7 +32,7 @@ Live board of every ticket by stage and holder; each agent's actions; Sentinel r
 3. S3 Factory files adapter: settings, DispatchLog, KillSwitch; moved parser; fixtures, tests.
 4. S4 kill-switch mirror (Factory repo, can start now): skills/kill-switch/scripts/kill-switch.sh and its test.
 5. S5 view bits: header kill-switch badge and stale banner, holdReason chip on held cards, tests.
-6. S6 cutover and removal: wire the loaders, delete Linear, read-only Setup, update smoke test, README/architecture/CLAUDE.md. AC: `grep -ri linear src app` is empty; check, build, smoke green; production shows live tickets.
+6. S6 cutover and removal: wire the loaders, delete the old tracker code, read-only Setup, update smoke test, README/architecture/CLAUDE.md. AC: a case-insensitive search for the old tracker's name in `src` and `app` finds nothing; check, build, smoke green; production shows live tickets.
 
 ## Not verified
 GraphQL point costs (estimated); whether agent comments post under App logins; PAT expiry; Payoff's FACTORY_BRANCH regex (ops|slty) will not count GH- branches (deferred metrics); src/config/repos.ts still lists mesa.

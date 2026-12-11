@@ -154,7 +154,6 @@ tests/identities.test.sh	ops/identities.tsv
 tests/identities.test.sh	ops/risky-paths.txt
 tests/identities.test.sh	scripts/identity.sh
 tests/identities.test.sh	scripts/app-token.sh
-tests/identities.test.sh	scripts/linear-token.sh
 tests/identities.test.sh	scripts/trust-check.sh
 tests/identities.test.sh	scripts/verify-actors.sh
 tests/identities.test.sh	skills/breach/scripts/
@@ -166,28 +165,18 @@ tests/identities-trust.test.sh	tests/identities-trust.test.sh
 tests/identities-trust.test.sh	ops/identities.tsv
 tests/identities-trust.test.sh	scripts/identity.sh
 tests/identities-trust.test.sh	scripts/app-token.sh
-tests/identities-trust.test.sh	scripts/linear-token.sh
 tests/identities-trust.test.sh	scripts/trust-check.sh
 tests/identities-trust.test.sh	scripts/verify-actors.sh
 tests/identities-trust.test.sh	skills/breach/scripts/
 tests/identities-trust.test.sh	skills/dispatch/scripts/merge-gate.sh
 tests/identities-trust.test.sh	skills/sentinel/scripts/review.sh
 tests/identities-trust.test.sh	tests/fixtures/gh-trust.sh
-tests/linear-token-scopes.test.sh	tests/linear-token-scopes.test.sh
-tests/linear-token-scopes.test.sh	ops/identities.tsv
-tests/linear-token-scopes.test.sh	scripts/identity.sh
-tests/linear-token-scopes.test.sh	scripts/app-token.sh
-tests/linear-token-scopes.test.sh	scripts/linear-token.sh
-tests/linear-token-scopes.test.sh	scripts/trust-check.sh
-tests/linear-token-scopes.test.sh	tests/fixtures/gh-trust.sh
 tests/registry.test.sh	tests/registry.test.sh
 tests/registry.test.sh	ops/identities.tsv
 tests/registry.test.sh	scripts/identity.sh
-tests/registry.test.sh	scripts/linear-token.sh
 tests/token-env.test.sh	tests/token-env.test.sh
 tests/token-env.test.sh	scripts/identity.sh
 tests/token-env.test.sh	scripts/app-token.sh
-tests/token-env.test.sh	scripts/linear-token.sh
 tests/token-env.test.sh	scripts/trust-check.sh
 tests/verify-actors.test.sh	tests/verify-actors.test.sh
 tests/verify-actors.test.sh	ops/identities.tsv
@@ -293,9 +282,6 @@ tests/settings.test.sh	skills/dispatch/scripts/
 tests/settings.test.sh	ops/projects.tsv
 tests/settings.test.sh	ops/factory-settings.md
 tests/settings.test.sh	playbook/patterns/modes.md
-tests/settings-audit.test.sh	tests/settings-audit.test.sh
-tests/settings-audit.test.sh	skills/dispatch/
-tests/settings-audit.test.sh	playbook/patterns/modes.md
 tests/settings-main.test.sh	tests/settings-main.test.sh
 tests/settings-main.test.sh	skills/dispatch/scripts/
 tests/settings-main.test.sh	ops/factory-settings.md
@@ -317,17 +303,6 @@ tests/queue-github-write.test.sh	scripts/trust-check.sh
 tests/queue-github-write.test.sh	ops/projects.tsv
 tests/queue-github-write.test.sh	playbook/patterns/queue-interface.md
 tests/queue-github-write.test.sh	tests/fixtures/gh-trust.sh
-tests/migrate-linear-csv.test.sh	tests/migrate-linear-csv.test.sh
-tests/migrate-linear-csv.test.sh	scripts/migrate-linear-csv.py
-tests/migrate-linear-csv.test.sh	skills/dispatch/scripts/queue-github-write.sh
-tests/migrate-linear-csv.test.sh	ops/projects.tsv
-tests/migrate-linear-csv.test.sh	playbook/decisions/2026-12-10-github-system-of-record.md
-tests/migrate-linear-apply.test.sh	tests/migrate-linear-apply.test.sh
-tests/migrate-linear-apply.test.sh	scripts/migrate-linear-apply.sh
-tests/migrate-linear-apply.test.sh	scripts/migrate-linear-csv.py
-tests/migrate-linear-apply.test.sh	skills/dispatch/scripts/queue-github-write.sh
-tests/migrate-linear-apply.test.sh	ops/projects.tsv
-tests/migrate-linear-apply.test.sh	playbook/decisions/2026-12-10-github-system-of-record.md
 
 # ---- Sentinel (the reviewer) and the status report
 tests/sentinel-ac-lines.test.sh	tests/sentinel-ac-lines.test.sh
@@ -384,3 +359,5 @@ tests/breach.test.sh	skills/sentinel/scripts/
 tests/dispatch.test.sh	skills/dispatch/SKILL.md
 tests/bootstrap.test.sh	skills/sitrep/
 tests/bootstrap.test.sh	skills/status-report/
+tests/no-linear.test.sh	tests/no-linear.test.sh
+tests/no-linear.test.sh	*

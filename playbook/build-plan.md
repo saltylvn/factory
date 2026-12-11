@@ -1,8 +1,8 @@
 # The Factory: Build Plan
 
-Status: v1 in progress, 35 of 42 milestone tickets done (83%), as of 2026-12-10. Decision 2026-12-09: Linear is dropped; GitHub becomes the single system of record (D12, phase 6).
+Status: v1 in progress, 35 of 42 milestone tickets done (83%), as of 2026-12-10. Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
 
-The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is in Linear (project Factory) until phase 6 moves it to GitHub Issues and Projects.
+The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is GitHub Issues in this repo (one label per state, one per project), moved there in phase 6.
 
 The same plan lives in Notion ("The Factory: Build Plan"). When they differ, this file is the one that went through review.
 
@@ -13,7 +13,7 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 - The Factory turns a ticket into a reviewed, tested, merged pull request, with agents doing the work and tested scripts making every approve and merge decision.
 - The pipeline works today. What is left for v1 is the **trust layer**: every agent acts under its own identity, every claim is checked against that identity, and GitHub re-checks who did what. All of it is built and tested; none of it is switched on yet.
 - v1 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode.
-- Right after v1, the work queue moves from Linear to GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
+- The work queue is GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
 
 ## 2. The value: what this brings a software engineer
 
@@ -25,7 +25,7 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 | Maintenance at scale | One system keeps all my repos healthy (fixes, upgrades, docs drift) instead of each repo depending on me remembering it. |
 | Career proof | A working, senior-level system: orchestrator-worker, policy as code, maker-checker, least privilege, fail closed, observability. The habits it enforces become my habits. |
 
-The honest side: the controls have overhead (CI runs 8 to 10 minutes, so the job limit is now 15, the local builder fleet overloaded the Mac, Linear refused new tickets because the free plan's issue limit is reached). So far the Factory has spent most of its effort protecting itself. The value is real when product work flows through it faster and safer than I would build it by hand.
+The honest side: the controls have overhead (CI runs 8 to 10 minutes, so the job limit is now 15, the local builder fleet overloaded the Mac, the earlier tracker's free-plan issue limit refused new tickets, which is why the queue moved). So far the Factory has spent most of its effort protecting itself. The value is real when product work flows through it faster and safer than I would build it by hand.
 
 ## 3. Goals and Not Doing
 
@@ -50,7 +50,7 @@ Not doing:
 flowchart LR
   YOU(("You<br/>decide"))
   PL["Planner · Opus<br/>design doc + tickets"]
-  TP{{"Work queue<br/>Linear today → GitHub Issues + labels"}}
+  TP{{"Work queue<br/>GitHub Issues + labels"}}
   DS{{"Dispatch<br/>route.sh decides"}}
   BU["Builder · Sonnet<br/>one PR per ticket"]
   GH[("GitHub<br/>PR + CI")]
@@ -74,7 +74,7 @@ flowchart LR
 - **Shape:** orchestrator-worker. Dispatch is tested code that turns the board into actions; workers are subagents with a fresh context per ticket and one git worktree each.
 - **Models by stage:** Opus for judgment (plan, review), Sonnet for builds and checks, Haiku for research and status reports.
 - **Trust layer:** the guard enforces least privilege at the tool boundary; one GitHub App per role (builder, sentinel, merger) gives every action an issued identity; the attest job runs on GitHub's servers so the party that benefits never checks itself.
-- **Work queue:** moving from Linear to GitHub Issues with state labels (D12, Appendix A, decision record 2026-12-10).
+- **Work queue:** GitHub Issues with state labels (D12, Appendix A, decision record 2026-12-10).
 
 Principles, named (each explained in the decision that applies it): policy as code (D2), maker-checker and separation of duties (D3, D4), least privilege (D5), fail closed (D7), bounded loops (D3, D14), human on the loop (D8), one system of record (D12), no bottlenecks, ever (D14). Simple builds win: anything that does not serve the plan is cut, through a PR that is easy to reverse.
 
@@ -186,10 +186,10 @@ The strategic bet behind all of them: trust the boundaries, not the agents. Mode
 
 | Area | State (as of 2026-12-10) |
 | --- | --- |
-| Milestone "Factory v1 ready" | 35 of 42 tickets done (SLTY-180 parked; SLTY-73 and 74 cancelled: Linear is dropped) |
+| Milestone "Factory v1 ready" | 35 of 42 tickets done (SLTY-180 parked; SLTY-73 and 74 cancelled with the old tracker) |
 | Switches on main | Identity mode legacy, attest job report-only, merge gate off |
 
-Live PR and ticket status: the Linear milestone and the GitHub pull request list. This page holds the plan, not the daily status.
+Live PR and ticket status: the GitHub milestone, the queue (open issues in the queue repo) and the pull request list. This page holds the plan, not the daily status.
 
 ## 7. The plan, phase by phase
 
@@ -201,7 +201,7 @@ Live PR and ticket status: the Linear milestone and the GitHub pull request list
 | 3. Harden and rename | Close the gaps reviews found. A one-page threat model (a compromised agent, a prompt-injected ticket, a stolen key, a forged review), each threat mapped to its control and test. Runbooks: key rotation every 90 days and replacement in under 15 minutes; reverting a bad merge; rebuilding after losing the Mac. Alerts for four events only: main CI red, a hold that needs me, a free-tier limit near, the kill switch on. The repo name is `the-factory` everywhere | gate fail-closed fix, registry from remote main, threat model, runbooks, alerts, 277 | The strict gate holds on an empty review list; every threat has a control and a test; the rename has a test | Gate fix (#109), rename (#113), gate hardening (#115), threat model and runbooks (#125) and the guard follow-up (#127) merged. Alerts remain (the channel is my choice) |
 | 4. The drill | One throwaway ticket from plan to merge with every boundary tripped on purpose, plus a prompt-injected ticket and one end-to-end revert | 77 | Every item checked off with evidence on the ticket | Not started |
 | 5. Cutover | Identity strict and attest enforcing, together; then one PR through in strict mode | cutover PR | The strict-mode PR merges and its decision record shows verified actors | After the drill |
-| 6. Move the work queue to GitHub | Tickets, states, labels, milestones, settings and the decision log move from Linear to GitHub Issues, labels and the repo; dispatch and the skills read and write GitHub; Linear is switched off (Appendix A) | to be filed in GitHub | One ticket runs from plan to merge with no Linear call, and the issue's labels, comments and PR show every stage | First after v1; design needs my approval first |
+| 6. Move the work queue to GitHub | Tickets, states, labels, milestones, settings and the decision log move from Linear to GitHub Issues, labels and the repo; dispatch and the skills read and write GitHub; Linear is switched off (Appendix A) | to be filed in GitHub | One ticket runs from plan to merge with no Linear call, and the issue's labels, comments and PR show every stage | Done 2026-12-11, steps 1 to 7 of Appendix A: design approved 2026-12-10; queue interface and read adapter (#131); settings file in the repo (#133); migration tools (#134); queue write side (#135); the guard fix the switch needed (#136); the switch, where dispatch, skills and agents stop calling Linear (#138); removal of the Linear code, apps, scripts and docs (this PR; the last commit with the Linear code is tagged `linear-adapter-last`). Next: the drill (phase 4), the first run of one ticket from plan to merge on GitHub alone |
 | Beside phases 2 to 5: speed lane | Parallel tests and check slots, no builder cold start, automatic resume, worktree cleanup, STATUS.md, the "no bottlenecks" rule in code | 270, 269, 271, 272, 200, 275, 71 | Each ticket's own measure is met | 270 merged; the rest queued |
 | After phase 6 | A repo onboarding checklist (registry row, check command, risky paths, App install, CI); an eval run before any agent's model changes, and the Claude Code version pinned to the one the guard was tested on; Claude usage per run in the metrics; speed 1 to 4 (self-review, risk-tiered review, no overlapping builds, affected tests only); Actions-minutes tracking; then the declutter | 212, 264 to 267, 274, 276, 75 | Each has a measure before it starts | Waits, by my order |
 | 7. the-war-room (last phase) | The oversight tool: one view of how the agents orchestrate the pipeline, built on GitHub as the single source. Live board of every ticket's stage and which agent holds it; each agent's actions under its App identity; review rounds, holds and escalations with their reasons; the metrics in section 11 (cycle time, CI time, first-pass approvals, Actions minutes, Claude usage); the kill switch state. Read-only: it shows, it never acts. Once it covers their reports, Overwatch and `/status-report` are retired (approved 2026-12-09) | 212, 268 (metrics design) and new GitHub issues | Design approved first; every metric in section 11 shows live from GitHub data; nothing in it can change the pipeline; Overwatch and `/status-report` removed | After phase 6, so it is built once, on GitHub data. Until then: the GitHub Projects board, PR timelines and Actions give the view. Design approved 2026-12-11: [design record](design/war-room-phase-7.md) (slices S1 to S6; S4, the kill switch mirror on GH-189, is in the Factory repo) |
@@ -271,7 +271,7 @@ Also mine to do: confirm and close SLTY-175 once the live identity check passes,
 
 Next rung: from building controls to measuring outcomes. Service levels for CI time and cycle time, capacity planning for free-tier limits, and fewer, larger tickets. The question for every next ticket: does this make a product ticket ship faster or safer? Full lessons: [lessons.md](lessons.md).
 
-## Appendix A. Phase 6: moving the work queue from Linear to GitHub (draft design)
+## Appendix A. Phase 6: moving the work queue from Linear to GitHub (done 2026-12-11)
 
 Pattern: **one system of record**, reached through **one small interface** in dispatch, so the queue's tool is an adapter, not a dependency spread across every skill.
 
@@ -290,17 +290,18 @@ What moves where:
 
 How it gets built (one PR each, test first):
 
-1. **Design sign-off:** this appendix becomes a decision record; I approve it before any code.
-2. **Queue interface in dispatch** (`playbook/patterns/queue-interface.md`): list work, move work, sign a record, read the trail, read settings, with a contract test; Linear keeps working unchanged until the switch.
-3. **GitHub adapter:** the same contract test passes against GitHub Issues with state labels (with mocked API calls).
-4. **Migration script:** reads a Linear CSV export (the connector is disconnected; the CSV has no comments or relations, so blockers are linked again by hand), copies open and Backlog tickets to GitHub issues, idempotent (each issue carries its Linear id, so a re-run never duplicates), dry run first. Done and cancelled tickets stay in Linear as a read-only archive, with a CSV snapshot in the repo.
-5. **Switch:** dispatch, skills, agents and War Room read GitHub; one ticket runs plan to merge with no Linear call.
-6. **Remove** (approved 2026-12-09; not before step 5, so dispatch never runs without a replacement): the Linear MCP servers, `linear-token.sh`, the Linear apps, `settings-audit.sh` and the settings-doc audit, the dispatch-log and decision-log mirrors to Linear, and the log-issue pointers in `ops/dispatch.env` (they point at cancelled issues); close #108. Nothing in Linear is deleted. The current War Room is not extended on Linear data; it is rebuilt in phase 7 on GitHub.
+1. **Design sign-off** (done 2026-12-10): this appendix becomes a decision record; I approve it before any code.
+2. **Queue interface in dispatch** (done, #131; `playbook/patterns/queue-interface.md`): list work, move work, sign a record, read the trail, read settings, with a contract test; Linear keeps working unchanged until the switch.
+3. **GitHub adapter** (done, #131 read side, #135 write side): the same contract test passes against GitHub Issues with state labels (with mocked API calls).
+4. **Migration script** (done, #134; the 49 open tickets were migrated by the Commander): reads a Linear CSV export (the connector is disconnected; the CSV has no comments or relations, so blockers are linked again by hand), copies open and Backlog tickets to GitHub issues, idempotent (each issue carries its Linear id, so a re-run never duplicates), dry run first. Done and cancelled tickets stay in Linear as a read-only archive, with a CSV snapshot in the repo.
+5. **Switch** (done, #138, with the guard fix #136): dispatch, skills, agents and War Room read GitHub; one ticket runs plan to merge with no Linear call.
+6. **Remove** (done 2026-12-11, this PR; approved 2026-12-09; not before step 5, so dispatch never runs without a replacement): the Linear MCP servers, `linear-token.sh`, the Linear apps, `settings-audit.sh` and the settings-doc audit, the dispatch-log and decision-log mirrors to Linear, and the log-issue pointers in `ops/dispatch.env` (they point at cancelled issues); close #108. Nothing in Linear is deleted. The current War Room is not extended on Linear data; it is rebuilt in phase 7 on GitHub.
 
 Consider before approving: GitHub API rate limits (5,000 requests an hour per App, enough for this pace), how state labels get set (the Dispatcher App writes them; GitHub Apps cannot use user-owned Projects, so nothing moves items automatically and a board is only a view), and keeping Overwatch read-only.
 
 ## Changelog
 
+- 2026-12-11: Phase 6 step 7 (removal): the Linear connector code is gone from the repo (the token script, the settings-doc audit, the Linear identity column in `ops/identities.tsv`, the Linear-only guard rules, the `linear:` skill key, the log-issue pointers now name GitHub issues GH-188, GH-189, GH-190), and `tests/no-linear.test.sh` keeps it out. The last commit with the Linear code is tagged `linear-adapter-last`; bringing Linear back is one adapter plus its contract test (`playbook/patterns/queue-interface.md`). Next: the drill (phase 4).
 - 2026-12-10 (close): War Room watched repos renamed in code (the-war-room#45, e98ef2a); there was no Vercel setting for them. The Linear settings doc keeps its pre-rename repo key on purpose: nothing reads it with the connector off, and the phase 6 settings file starts with the current names.
 - 2026-12-10 (late): Phase 6 approved by the Commander, with five differences from the draft (decision record `2026-12-10-github-system-of-record.md`): state in labels (Apps cannot write user-owned Projects), one queue repo, ids `GH-<n>`, a CSV-based migration, no project priority. Done by the Commander: Linear connector disconnected; the War Room's `LINEAR_*` Vercel variables removed and redeployed. Built: the queue interface and `queue-github.sh` (read side, not wired). Next: settings file, migration, the Dispatcher App, then the switch and the removal.
 - 2026-12-10 (night): Merged #121 (`review.sh`, three Sentinel rounds; round 1 found that a tool taken from the caller's PATH could capture the token) and #127 (guard: quoted command words, path-qualified tools, git's dashed programs, `logs/` as a first operand; `review.sh` runs helpers only with a known bash). The review of #127 was the Sentinel App's first live token. #125 added the threat model and runbooks. The ship scripts no longer pass the token as an argument of `env` (#123). Open limits are issues, not surprises: #124 and #126 (agents share one macOS user, so the Sentinel key belongs off the Mac) and #128. Actions minutes estimated at about 61% used by day 10 (#118).

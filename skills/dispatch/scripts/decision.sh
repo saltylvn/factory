@@ -17,7 +17,7 @@
 #   decision.sh chain <file>        verify every prev and record; first break on stderr, exit 1
 # Env: FACTORY_ROOT (default ~/Builder), DECISION_LOG (default $FACTORY_ROOT/logs/decisions.jsonl).
 # Fails closed: first problem on stderr, exit 2 (bad input or state); chain break exits 1. Nothing here calls the queue or
-# Linear: the vocabularies keep "linear" (system, linear.app URLs) so the hash chain of earlier records still verifies.
+# Old tracker: the vocabularies keep "linear" (system, linear.app URLs) so the hash chain of earlier records still verifies.
 # Mirror to GitHub (not wired yet): `comment <file>` is the body; the writer posts it with `queue-github-write.sh comment
 # GH-<decision log issue> <key>`, and a record's key (it has # and /) is not a valid writer key: use decision-<24 hex of its sha256>.
 set -euo pipefail
@@ -129,7 +129,7 @@ def shape:
                (.claim | one_of("actors[\($i)].claim"; ["planner","breacher","sentinel","overwatch","merger","commander"])),
                (.system | one_of("actors[\($i)].system"; ["github","linear"])),
                (.login | select(type != "string" or (test("\\A[A-Za-z0-9][A-Za-z0-9-]{0,38}(\\[bot\\])?\\z") | not))
-                 | "actors[\($i)].login must be a GitHub or Linear login"),
+                 | "actors[\($i)].login must be a GitHub login (or an old tracker login)"),
                (.id | select((isint and . >= 0) or (type == "string" and test("\\A[0-9a-f-]{36}\\z")) | not)
                  | "actors[\($i)].id must be an integer >= 0 or a uuid"),
                (.verified | select(type != "boolean") | "actors[\($i)].verified must be a boolean")

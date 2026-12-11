@@ -6,7 +6,7 @@ disable-model-invocation: true
 disallowed-tools: Bash(git push:*), Bash(gh pr create:*), Bash(gh auth:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh repo delete:*), Bash(git reset --hard:*), Bash(git clean:*)
 metadata:
   team: special-ops
-  linear: none
+  queue: write
   agent-name: breacher
 ---
 

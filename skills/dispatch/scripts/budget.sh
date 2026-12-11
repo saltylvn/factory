@@ -9,7 +9,7 @@
 #                                    Missing or invalid stdin -> exit 2 (no dispatch). The comments come from
 #                                    `queue-github.sh trail <log issue>`.
 #                                    exit 4 when no actions are left today (stop; escalate once)
-#   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->][:ord=<key>] ...]
+#   budget.sh log <deferred> [GH-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->][:ord=<key>] ...]
 #                                 -> appends this run's line and prints it; a malformed item or metric -> exit 2
 #   budget.sh escalated           -> records that today's cap was escalated (once per day)
 #   budget.sh issue               -> prints the log issue id, GH-<n> (DISPATCH_LOG_ISSUE in ops/dispatch.env)

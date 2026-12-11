@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The work queue read from GitHub Issues (phase 6, D12). Prints the JSON the dispatch scripts already read from
-# Linear, so route.sh, auto-approve.sh and budget.sh need no change: playbook/patterns/queue-interface.md.
+# The work queue read from GitHub Issues (phase 6, D12). Prints the JSON the dispatch scripts read (the shapes in
+# playbook/patterns/queue-interface.md), so route.sh, auto-approve.sh and budget.sh never know which tracker it is.
 # Usage:
 #   queue-github.sh snapshot                       -> {missions:[...]} for route.sh: Todo, In Progress and In Review tickets
 #   queue-github.sh tickets backlog|needs-commander -> {tickets:[...]} for auto-approve.sh (backlog) and the merge gate

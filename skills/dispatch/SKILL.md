@@ -5,7 +5,7 @@ disable-model-invocation: true
 disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh api:*)
 metadata:
   team: special-ops
-  linear: write
+  queue: write
   agent-name: overwatch
 ---
 

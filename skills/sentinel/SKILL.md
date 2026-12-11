@@ -6,7 +6,7 @@ disable-model-invocation: true
 disallowed-tools: Write, Edit, NotebookEdit, Bash(git push:*), Bash(git commit:*), Bash(git checkout:*), Bash(git reset:*), Bash(git clean:*), Bash(gh pr merge:*), Bash(gh pr close:*), Bash(gh pr edit:*), Bash(gh pr ready:*), Bash(gh pr review:*), Bash(gh api:*), Bash(gh repo:*)
 metadata:
   team: special-ops
-  linear: none
+  queue: write
   agent-name: sentinel
 ---
 

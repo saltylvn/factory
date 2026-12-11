@@ -2,16 +2,16 @@
 # Reads the agent registry ops/identities.tsv (OPS-176 identities, OPS-196 roster). Fails closed: any bad row stops every command.
 # Usage: identity.sh validate                         (same as: registry validate)
 #        identity.sh get <role> <field>               (same as: registry get)
-#        identity.sh role-of <system> <id>            system: github (login or user id) | github-app | linear
+#        identity.sh role-of <system> <id>            system: github (login or user id) | github-app
 #        identity.sh registry validate
 #        identity.sh registry get <role> <field>      role: the row key (breacher) or the role id (build)
 #        identity.sh registry resolve <token> <iso>   alias table: role id(s) a token meant at that UTC time; may print several, one per line
 #   get and role-of match the row key only (a role id is not a second name); registry get matches the row key or the role id.
-# Fields, in column order: role github_login github_user_id github_app_id linear_app_user_id role_id display_name
+# Fields, in column order: role github_login github_user_id github_app_id role_id display_name
 #   kind stage model escalate_model skills reports_to tools_profile aliases   (role itself is the lookup key, not a field)
 # Registry path: <repo> (FACTORY_ROOT only under FACTORY_TESTING=1)/ops/identities.tsv
 # One parser: every command runs rows() (awk, -F'\t'), which validates the whole file and then prints it, so
-# validate, get, role-of and resolve can never read the same bytes differently. A row is exactly 15 tab-separated
+# validate, get, role-of and resolve can never read the same bytes differently. A row is exactly 14 tab-separated
 # fields; none empty, none containing whitespace except display_name (single spaces between words); the role key is one
 # of the 11 known keys and the role_id one of the 11 known ids, each once; kind human|agent|script; stage
 # approve|plan|build|review|merge|complete|all; model and escalate_model opus|sonnet|haiku|-; reports_to a role_id or "-"
@@ -25,7 +25,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 reg="$root/ops/identities.tsv"
 roles="commander breacher sentinel merger overwatch planner recon build-team review-team complete dispatch"
 role_ids="plan research commander build build-team review review-team merge report complete dispatch"
-fields="role github_login github_user_id github_app_id linear_app_user_id role_id display_name kind stage model escalate_model skills reports_to tools_profile aliases"
+fields="role github_login github_user_id github_app_id role_id display_name kind stage model escalate_model skills reports_to tools_profile aliases"
 
 # rows : prints the validated data rows (tab-separated), or exits 3 with the reason on stderr.
 rows() {
@@ -56,10 +56,10 @@ rows() {
     }
     /^#/ || $0 == "" { next }
     {
-      if (NF != 15) bad("need exactly 15 tab-separated fields, found " NF)
-      for (i = 1; i <= 15; i++) {
+      if (NF != 14) bad("need exactly 14 tab-separated fields, found " NF)
+      for (i = 1; i <= 14; i++) {
         if ($i == "") bad("empty field " i)
-        if (i != 7 && $i ~ /[[:space:]]/) bad("whitespace in field " i)
+        if (i != 6 && $i ~ /[[:space:]]/) bad("whitespace in field " i)
         if (secret($i)) bad("field " i " looks like a secret")
       }
       if (!($1 in known)) bad("unknown role")
@@ -67,23 +67,22 @@ rows() {
       seen[$1] = 1
       if ($2 !~ /^(-|[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?)$/) bad("bad github_login for " $1)
       if ($3 !~ /^(-|[0-9]+)$/ || $4 !~ /^(-|[0-9]+)$/) bad("bad numeric id for " $1)
-      if ($5 !~ /^(-|[A-Za-z0-9-]+)$/) bad("bad linear_app_user_id for " $1)
-      for (c = 2; c <= 5; c++) if ($c != "-") {
+      for (c = 2; c <= 4; c++) if ($c != "-") {
         k = (c <= 3 ? "gh" : c) ":" tolower($c); if (k in ids) bad("id " $c " is used by two roles"); ids[k] = 1
       }
-      if (!($6 in knownid)) bad("unknown or malformed role_id for " $1)
-      if ($6 in rid) bad("duplicate role_id " $6)
-      rid[$6] = 1; up[$6] = $13
-      if ($7 !~ /^[A-Za-z0-9][A-Za-z0-9\/_-]*( [A-Za-z0-9][A-Za-z0-9\/_-]*)*$/) bad("bad display_name for " $1)
-      if ($8 !~ /^(human|agent|script)$/) bad("unknown kind for " $1)
-      if ($9 !~ /^(approve|plan|build|review|merge|complete|all)$/) bad("unknown stage for " $1)
-      if ($10 !~ /^(opus|sonnet|haiku|-)$/) bad("bad model for " $1)
-      if ($11 !~ /^(opus|sonnet|haiku|-)$/) bad("bad escalate_model for " $1)
-      if ($12 !~ SK) bad("bad skills for " $1)
-      if ($13 != "-" && !($13 in knownid)) bad("reports_to is not a role id for " $1)
-      if ($14 !~ /^[a-z][a-z0-9-]*$/ && $14 != "-") bad("bad tools_profile for " $1)
-      if ($15 != "-") {
-        na = split($15, al, ",")
+      if (!($5 in knownid)) bad("unknown or malformed role_id for " $1)
+      if ($5 in rid) bad("duplicate role_id " $5)
+      rid[$5] = 1; up[$5] = $12
+      if ($6 !~ /^[A-Za-z0-9][A-Za-z0-9\/_-]*( [A-Za-z0-9][A-Za-z0-9\/_-]*)*$/) bad("bad display_name for " $1)
+      if ($7 !~ /^(human|agent|script)$/) bad("unknown kind for " $1)
+      if ($8 !~ /^(approve|plan|build|review|merge|complete|all)$/) bad("unknown stage for " $1)
+      if ($9 !~ /^(opus|sonnet|haiku|-)$/) bad("bad model for " $1)
+      if ($10 !~ /^(opus|sonnet|haiku|-)$/) bad("bad escalate_model for " $1)
+      if ($11 !~ SK) bad("bad skills for " $1)
+      if ($12 != "-" && !($12 in knownid)) bad("reports_to is not a role id for " $1)
+      if ($13 !~ /^[a-z][a-z0-9-]*$/ && $13 != "-") bad("bad tools_profile for " $1)
+      if ($14 != "-") {
+        na = split($14, al, ",")
         for (a = 1; a <= na; a++) {
           if (al[a] !~ AL) bad("bad alias for " $1)
           split(al[a], tk, "@"); split(tk[2], w, /[.][.]/)
@@ -119,7 +118,7 @@ do_get() { # <role> <field> <any|key> : "key" (legacy get) matches the row key o
   col="$(col_of "$2")"
   if [[ -z "$col" || "$2" == role ]]; then rows >/dev/null; echo "identity: unknown field '$2'" >&2; exit 2; fi
   data="$(rows)"
-  awk -F'\t' -v r="$1" -v c="$col" -v m="$3" '$1 == r || (m == "any" && $6 == r) { print $c; found = 1; exit } END { exit !found }' <<<"$data" \
+  awk -F'\t' -v r="$1" -v c="$col" -v m="$3" '$1 == r || (m == "any" && $5 == r) { print $c; found = 1; exit } END { exit !found }' <<<"$data" \
     || { echo "identity: unknown role '$1'" >&2; exit 1; }
 }
 
@@ -133,12 +132,12 @@ do_resolve() { # <token> <iso-utc-time>
       return m >= 1 && m <= 12 && d >= 1 && d <= dm && substr(t, 12, 2) + 0 < 24 && substr(t, 15, 2) + 0 < 60 && substr(t, 18, 2) + 0 < 60 }
     BEGIN { exit !rd(t) }' || { echo "identity: not a real date: $2" >&2; exit 2; }
   awk -F'\t' -v tok="$1" -v now="$2" '
-    $15 != "-" {
-      n = split($15, al, ",")
+    $14 != "-" {
+      n = split($14, al, ",")
       for (a = 1; a <= n; a++) {
         split(al[a], tk, "@"); if (tk[1] != tok) continue
         split(tk[2], w, /[.][.]/)
-        if ((w[1] == "-" || w[1] <= now) && (w[2] == "-" || now < w[2])) { print $6; found = 1; break }
+        if ((w[1] == "-" || w[1] <= now) && (w[2] == "-" || now < w[2])) { print $5; found = 1; break }
       }
     }
     END { exit !found }' <<<"$data" || exit 1
@@ -160,7 +159,7 @@ case "$cmd" in
     esac ;;
   role-of)
     [[ $# -eq 3 ]] || { echo "usage: identity.sh role-of <system> <id>" >&2; exit 2; }
-    case "$2" in github) cols="2 3" ;; github-app) cols="4" ;; linear) cols="5" ;;
+    case "$2" in github) cols="2 3" ;; github-app) cols="4" ;;
       *) rows >/dev/null; echo "identity: unknown system '$2'" >&2; exit 2 ;; esac
     data="$(rows)"
     [[ "$3" != "-" && -n "$3" ]] || exit 1

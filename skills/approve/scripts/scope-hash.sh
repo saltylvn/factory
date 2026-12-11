@@ -13,15 +13,15 @@
 #   line ends the block and is hashed, so criteria can never hide in it. It must have
 #   exactly one Acceptance criteria heading (`**Acceptance criteria**...`, `**Acceptance criteria:**...` or
 #   `#..###### Acceptance criteria`, case-insensitive, outside code fences) and at most one Readiness block.
-# Normalisation (kept from the Linear days, harmless on GitHub; changing it changes every hash: a Commander decision):
+# Normalisation (kept from the previous tracker, harmless on GitHub; changing it changes every hash: a Commander decision):
 #   - `\r\n` and a lone `\r` are line ends (never deleted inside a line).
 #   - Inside ``` / ~~~ fences (delimiter lines included) and inside backtick code spans nothing else changes.
-#   - Elsewhere: markdown backslash escapes are undone (`\_` -> `_`); Linear's autolinks become their text, only
+#   - Elsewhere: markdown backslash escapes are undone (`\_` -> `_`); the old tracker's autolinks become their text, only
 #     when the target is the text itself or `http://` + the text (`[route.sh](<http://route.sh>)` -> `route.sh`;
 #     an https -> http change stays a link and changes the hash); other links lose the `<>` around the target;
 #     runs of spaces/tabs become one space and line ends are trimmed; a `-`, `*` or `+` bullet becomes `-`;
 #     a checkbox `[ ]`/`[x]`/`[X]` after a bullet is dropped (ticking a box is not a change); blank lines are
-#     dropped (Linear adds or removes them between list items).
+#     dropped (the old tracker added or removed them between list items).
 #   - Lines are joined with LF, ending in LF.
 # Exit: 2 empty description (callers record scope=none); 3 no Acceptance criteria heading (scope=none);
 #   4 no sha256 tool; 5 more than one Acceptance criteria heading or Readiness block (callers hold/stop, never none);

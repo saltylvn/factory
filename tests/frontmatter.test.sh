@@ -43,7 +43,7 @@ t [ "$(code_of --heuristic-only "$tmp/open")" -eq 1 ]
 # Strict parser (Ruby Psych, preinstalled on macOS and GitHub's Ubuntu runners) catches what
 # the heuristic cannot, e.g. a bad indent. Skipped only when ruby is absent.
 if command -v ruby >/dev/null 2>&1; then
-  root indent; skill indent s $'---\nname: s\nmetadata:\n  team: special-ops\n linear: none\n---'
+  root indent; skill indent s $'---\nname: s\nmetadata:\n  team: special-ops\n queue: none\n---'
   t [ "$(code_of "$tmp/indent")" -eq 1 ]; t grep -q 'skills/s/SKILL.md' "$tmp/out"
 fi
 

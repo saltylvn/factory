@@ -40,7 +40,7 @@ test_bad_date()            { t bad '.caps.sprint.until = "12/14/2026"' 'caps.spr
 test_impossible_date()     { t bad '.caps.sprint.until = "2026-13-45"' 'caps.sprint.until'; }
 test_bad_log_issue()       { t bad '.logIssues.dispatch = "93"' 'logIssues.dispatch'; }
 test_bad_log_issue_old_id() { t bad '.logIssues.dispatch = "OPS-93"' 'logIssues.dispatch'; }   # Linear ids are gone (2026-12-11)
-test_bad_log_issue_inj()   { t bad '.logIssues.eval = "OPS-1; rm"' 'logIssues.eval'; }
+test_bad_log_issue_inj()   { t bad '.logIssues.eval = "GH-1; rm"' 'logIssues.eval'; }
 test_missing_stage()       { t bad 'del(.stages.review)' 'stages.review'; }
 test_bad_model()           { t bad '.stages.plan.model = "gpt"' 'stages.plan.model'; }
 test_model_array()         { t bad '.stages.plan.model = ["opus"]' 'stages.plan.model'; }

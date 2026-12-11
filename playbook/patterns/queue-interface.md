@@ -43,7 +43,7 @@ Field rules are the consumers' own (header of `skills/dispatch/scripts/route.sh`
 2. Make the contract test pass for it, including the fail-closed cases.
 3. Wire it in by the one switch the skills read; no consumer changes.
 
-Linear's last working code is tagged `linear-adapter-last` before it is removed.
+Linear's last working code is the git tag `linear-adapter-last`, set before the removal PR (phase 6 step 7, 2026-12-11) deleted it. To bring Linear back, start from that tag's adapter code and add it behind this interface with its contract test; nothing else in dispatch changes.
 
 ## Known gaps
 

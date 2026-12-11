@@ -73,7 +73,7 @@ facts() { # facts <kind> <decision> <repo> <pr> <head> <mergeSha|-> <ticket> [ex
 done_() { printf 'ACTIONS=%s\n' "${1:-[]}"; exit "$2"; }
 # OPS-171: every escalation ends with "Suggested reason: <slug>". The slug is checked by reason.sh (the list in
 # playbook/patterns/accountability.md), so a renamed or unknown slug fails loudly instead of reaching the Commander.
-suggest() { # suggest <OPS-N> <slug>: prints the last comment line; returns 1 (nothing printed) if reason.sh rejects the slug
+suggest() { # suggest <GH-N> <slug>: prints the last comment line; returns 1 (nothing printed) if reason.sh rejects the slug
   local l; l="$(bash "$root/skills/reason/scripts/reason.sh" line "$1" "$2" 2>/dev/null)" || {
     echo "merge-gate.sh: reason.sh rejected slug '$2'" >&2; return 1; }
   printf 'Suggested reason: %s' "${l#\[Commander\] Reason: }"

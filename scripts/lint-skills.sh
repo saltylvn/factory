@@ -6,10 +6,9 @@
 #    (warning from 400); keys limited to the spec's plus documented Claude Code extensions; every
 #    file the skill links to or runs exists. Agents: name and description.
 # 2. Factory conventions for Special Ops skills: each declares how it uses the work queue with
-#    'queue: read|write|none' (the old spelling 'linear:' is accepted until the Linear removal PR; every
-#    declaration present is checked) and names its agent with 'agent-name:', not the old 'call-sign:';
-#    every skill that writes the queue follows playbook/patterns/agent-comms.md; and Sentinel tags
-#    findings from review-categories.md.
+#    'queue: read|write|none' (the old spelling 'linear:' is refused, like the old 'call-sign:') and names its
+#    agent with 'agent-name:', not 'call-sign:'; every skill that writes the queue follows
+#    playbook/patterns/agent-comms.md; and Sentinel tags findings from review-categories.md.
 # Needs bash, jq and ruby (Psych, to read frontmatter values; preinstalled on macOS and GitHub's
 # Ubuntu runners). Usage: lint-skills.sh [skills-dir]   Exit: 0 ok (warnings allowed) · 1 violations · 2 bad input
 set -euo pipefail
@@ -162,8 +161,9 @@ done
 for f in "$dir"/*/SKILL.md; do
   grep -q '^  team: special-ops' "$f" || continue
   if grep -q '^  call-sign:' "$f"; then echo "  metadata key 'call-sign:' was renamed to 'agent-name:': $f"; fail=1; fi
-  modes="$(sed -nE 's/^  (queue|linear): *//p' "$f")"
-  if [[ -z "$modes" ]]; then echo "  missing 'queue: read|write|none' in metadata ('linear:' is the old spelling): $f"; fail=1; continue; fi
+  if grep -q '^  linear:' "$f"; then echo "  metadata key 'linear:' was removed with the old tracker (use 'queue: read|write|none'): $f"; fail=1; fi
+  modes="$(sed -nE 's/^  queue: *//p' "$f")"
+  if [[ -z "$modes" ]]; then echo "  missing 'queue: read|write|none' in metadata: $f"; fail=1; continue; fi
   while IFS= read -r mode; do
     case "$mode" in
       read|none) ;;

@@ -27,16 +27,16 @@ No note → no ` · `. The note is one line, control characters stripped, trunca
 Agents end every escalation with `Suggested reason: <slug>` (`agent-comms.md`), so most interventions need no line from the Commander.
 
 ## Intervention triggers and default reasons
-Derived from Linear and GitHub, so the Commander never logs the event itself.
+Derived from the GitHub queue and PRs, so the Commander never logs the event itself.
 
 | Trigger | Evidence | Default reason |
 |---|---|---|
-| Ticket enters Needs Commander | Linear history | the escalation's `Suggested reason:` line, else by escalation kind: approval, merge, outward/risky → `deliberate-approval`; scope question → `ambiguous-scope`; stalemate → `failed-verification` |
-| Backlog → Todo, not signed as an Express auto-approval | Linear history | `deliberate-approval` |
+| Ticket enters Needs Commander | GitHub issue timeline (state label) | the escalation's `Suggested reason:` line, else by escalation kind: approval, merge, outward/risky → `deliberate-approval`; scope question → `ambiguous-scope`; stalemate → `failed-verification` |
+| Backlog → Todo, not signed as an Express auto-approval | GitHub issue timeline (state label) | `deliberate-approval` |
 | PR merged | GitHub `mergedAt`/`mergedBy` | `deliberate-approval` |
 | Commit on a Factory PR (`saltylvn/ops-N` branch) not authored by the agent App | GitHub commits | `unexplained` |
-| Unsigned comment on a ticket while it is not in Needs Commander (agents always sign) | Linear comment `createdAt` (body never kept) | `unexplained` |
-| Done → any other state | Linear history | `unexplained` |
+| Unsigned comment on a ticket while it is not in Needs Commander (agents always sign) | GitHub issue comment `created_at` (body never kept) | `unexplained` |
+| Done → any other state | GitHub issue timeline (closed, reopened, state label) | `unexplained` |
 
 ## Agent commit identity
 Since OPS-167, Breacher commits as the agent App: author and committer `factory-builder-agent[bot]` <`366234702+factory-builder-agent[bot]@users.noreply.github.com`>, unsigned. `breach-prepare.sh` sets it in each Breacher worktree's own git config; `breach-push.sh` refuses (exit 11) new commits made by anyone else, except GitHub's update-branch merge commits (committer `noreply@github.com`).
@@ -48,8 +48,8 @@ Since OPS-167, Breacher commits as the agent App: author and committer `factory-
 Every approval records which revision of the ticket was approved, as a content hash (a content-addressed revision id; design doc 3.4, Open question 3). Later changes and the acceptance record are checked against it.
 
 - **Where:** `/approve` comments `[Commander] Human approval via /approve. scope=<hash>`; Express auto-approval comments `[Overwatch] Auto-approved (Express) scope=<hash>`.
-- **Hash:** `skills/approve/scripts/scope-hash.sh` (`--json` takes get_issue's JSON). It prints 32 hex characters (128 bits of sha256) of the **whole description minus the Readiness block** (the column-0 `**Readiness:**` line and, directly under it, only blank lines and the `Clarity|Complexity|Verifiability <1-3>:` and `To raise:` reason bullets; any other line is hashed). Any edit to the ticket body voids the approval.
-- **Normalisation:** only what Linear rewrites on save. Line ends (`\r\n` and a lone `\r`) are handled everywhere. Code fences and backtick spans are hashed as written. Outside code:
+- **Hash:** `skills/approve/scripts/scope-hash.sh` (`--json` takes the ticket JSON that `queue-github.sh show` prints). It prints 32 hex characters (128 bits of sha256) of the **whole description minus the Readiness block** (the column-0 `**Readiness:**` line and, directly under it, only blank lines and the `Clarity|Complexity|Verifiability <1-3>:` and `To raise:` reason bullets; any other line is hashed). Any edit to the ticket body voids the approval.
+- **Normalisation:** only what a tracker rewrites on save (the old tracker's autolinks and list spacing; GitHub's web editor saves CRLF line ends). Line ends (`\r\n` and a lone `\r`) are handled everywhere. Code fences and backtick spans are hashed as written. Outside code:
   - markdown escapes are undone;
   - bare-name autolinks (`[route.sh](<http://route.sh>)`) read as their text, but an https → http change does not;
   - whitespace is trimmed and collapsed;

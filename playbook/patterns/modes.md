@@ -18,7 +18,7 @@ How dispatch knows the Factory's mode and each repo's setting on every run. Desi
 **Express is not on yet:** see the preconditions under "Who may change the settings" and "Merge gate".
 
 ## Where the settings live
-**`ops/factory-settings.md`** in the repo, changed only by a pull request the Commander merges (the path is on `ops/risky-paths.txt`, so no agent can merge a change to it). Since phase 6 (decision record `2026-12-10-github-system-of-record.md`) it replaces the Linear document of the same name, which can no longer be read (the connector was removed on 2026-12-10).
+**`ops/factory-settings.md`** in the repo, changed only by a pull request the Commander merges (the path is on `ops/risky-paths.txt`, so no agent can merge a change to it). Since phase 6 (decision record `2026-12-10-github-system-of-record.md`) it replaces the old tracker's document of the same name, which can no longer be read (the connector was removed on 2026-12-10).
 Read it with `bash skills/dispatch/scripts/settings-main.sh <root> ops/factory-settings.md`: it prints `STATE=ok` and the copy merged on the remote `main` branch, verified against its own git blob sha, or `STATE=dirty|unreadable` (on either, dispatch holds and uses Guarded). Drop the first line (`STATE=ok`) and pipe the rest into `skills/dispatch/scripts/settings.sh`. Dispatch reads the settings this way since phase 6 step 5.
 
 The doc holds prose plus exactly **one** fenced `json` block:
@@ -82,7 +82,7 @@ A detective control on GitHub Free (branch protection is not available for priva
 - The workflow is not built yet (design only).
 
 ## Who may change the settings (OPS-170)
-**Preconditions for Express: do not set any repo or the mode to `express` until OPS-165 and OPS-170 are merged.** The settings are the file `ops/factory-settings.md`, and it changes only by a pull request the Commander merges: the path is on `ops/risky-paths.txt`, so no agent can merge a change to it, and dispatch reads the copy merged on `main` (`settings-main.sh`), never the local checkout. This replaces the Linear settings document, its audit comment and the audit script (`settings-audit.sh`, removed in a later PR), so there is no document-write tool left to guard.
+**Preconditions for Express: do not set any repo or the mode to `express` until OPS-165 and OPS-170 are merged.** The settings are the file `ops/factory-settings.md`, and it changes only by a pull request the Commander merges: the path is on `ops/risky-paths.txt`, so no agent can merge a change to it, and dispatch reads the copy merged on `main` (`settings-main.sh`), never the local checkout. This replaces the old tracker's settings document, its audit comment and the audit script (`settings-audit.sh`, deleted with the tracker's removal on 2026-12-10), so there is no document-write tool left to guard.
 
 - **No agent writes the file.** Planner's `/plan` may create new design files but never edits this one (its skill text says so, a prompt rule); no subagent has a write path to the queue or to `main`.
 - **Forged sign-offs.** Queue comments are posted by the Dispatcher App from an agent's `QUEUE comment` lines, so the caller must refuse a body signed `[Commander]` or as another agent (`agent-comms.md`); a `[Commander]` line on a ticket is only real when the Commander's own session posted it.
