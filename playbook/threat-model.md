@@ -22,8 +22,7 @@ Status words: **on** = enforced today; **built, off** = built and tested but swi
 
 ## Known gaps (not hidden)
 - Agents on the same macOS user can reach the review script through a script file (#124; the real fix is to keep the Sentinel key off the Mac, for example posting from GitHub Actions), and can replace `gh` or `bash` in a folder they can write and capture an App token (#126). Until fixed, these are caught by detection (verify-actors, attest), not prevented.
-- Ship scripts pass the App token as an argument of `env` for an instant, visible in the process list (#123).
-- The guard reads text, so a command built at run time is not seen: a variable or substitution as the command word, or a glob that expands to a name. Closed with #122: quoted command words, path-qualified tools, git's dashed programs (`git-push`) and `rm logs/x`.
+- The guard reads text, so a command built at run time is not seen: a variable or substitution as the command word, or a glob that expands to a name. Closed with #122: quoted command words, path-qualified tools, git's dashed programs (`git-push`) and `rm logs/x`. Still missed, by design of a text match: brace-built command words (`{git,push}`) and odd path spellings (#128).
 - After #121 new Sentinel verdicts come from `factory-sentinel-agent[bot]`, so the legacy gate (which reads `MERGE_GATE_REVIEWER`) will not count them. Safe only because the gate is off until the cutover.
 - Guard bypasses by writing a script file, or by string tricks inside an interpreter, are not blocked by text rules; T2 is the real wall.
 - AC5 (launching the token scripts in a privileged mode) is undecided.
