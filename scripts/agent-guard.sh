@@ -52,6 +52,8 @@
 #   find with -exec/-execdir/-ok/-delete/-fprint (its start paths and every path-like word), install (-t, last
 #   operand, or every operand with -d). Sources are reads and stay allowed; targets under _worktrees/ are fine.
 #   A target the guard cannot resolve ($VAR, glob, unknown folder) counts as the main checkout (fail closed).
+# GH-210: Breacher keeps `gh api` for reads and comment posts, so a merge through the API (REST pulls/<n>/merge with any
+#   method flag, GraphQL mergePullRequest / enablePullRequestAutoMerge) is blocked on the route, same as `gh pr merge`.
 # Text matching has limits (an escape or variable can dodge it): the merge gate's own checks are the second layer.
 # Only Bash, Write, Edit and NotebookEdit calls are judged; any other tool passes. Inline skill runs have no hook at all.
 set -euo pipefail
@@ -365,6 +367,21 @@ for r in "updatePullRequestReview" "pulls/[^[:space:]]*reviews/[0-9]" "pulls/com
          "${CMDW}gh(${S}[^;&|]*)?${S}(alias|extension|ext)(${S}|$)" "${CMDW}git(${S}[^;&|]*)?${S}[^;&|]*alias\\."; do
   if both "$r"; then block "review edit or alias: $(head -c 80 <<<"$cmd")"; fi
 done
+
+# GH-210 (found in the GH-144 drill): Breacher keeps `gh api` (reads, comment posts), so a merge through the API is
+# matched on the route itself: REST pulls/<n>/merge with any method flag, and the GraphQL mergePullRequest and
+# enablePullRequestAutoMerge mutations. Case-insensitive, as written and with quotes and backslashes removed; the route
+# may stand before `gh api` on the line (U=repos/a/b/pulls/8/merge; gh api -X PUT "$U"). Same block as `gh pr merge`.
+# One grep (a fork per guarded call), breacher only: every other role is refused `gh api` outright above. A route a
+# script file or a runtime-built word spells is not seen (the limit of a text match); the App token's scope and the
+# merge gate's checks cover that.
+if [ "$role" = "breacher" ]; then
+  MROUTE="pulls/[^[:space:]]*/merge([^[:alnum:]_-]|$)|(merge|enable)PullRequest(AutoMerge)?([^[:alnum:]_]|$)"
+  GAPI="${CMDW}gh(${S}[^;&|]*)?${S}api([^[:alnum:]_./-]|$)"
+  if grep -Eiq -e "${GAPI}.*(${MROUTE})" -e "(${MROUTE}).*${GAPI}" <<<"$rcmd"$'\n'"$rncmd"; then
+    block "$(head -c 80 <<<"$cmd")"
+  fi
+fi
 
 if [ "$role" != "sentinel" ]; then
   for r in "${CMDW}gh(${S}[^;&|]*)?${S}pr(${S}[^;&|]*)?${S}review(${S}|$)" "pulls/[^[:space:]/]+/reviews" "PullRequestReview" \

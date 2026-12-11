@@ -23,6 +23,45 @@ test_breacher_allows() {
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-pr.sh o/r --title t"; allowed breacher "git status --short"
   allowed breacher "bash scripts/check.sh"; allowed breacher "cat .env.example"; allowed breacher "/usr/bin/env bash x.sh"
 }
+# GH-210 (found in the GH-144 drill): Breacher keeps `gh api` for reads and comment posts, but the pull request merge
+# route is `gh pr merge` by another door, and main has no branch protection on this plan. Blocked on the route, whatever
+# the method flag, quoting, path or case; the GraphQL merge mutations are the same door.
+test_breacher_merge_api_route_blocked() {
+  blocked breacher "gh api -X PUT repos/a/b/pulls/8/merge"; blocked breacher "gh api --method PUT repos/a/b/pulls/8/merge"
+  blocked breacher "/opt/homebrew/bin/gh api -X PUT repos/a/b/pulls/8/merge"; blocked breacher 'g""h api -X PUT repos/a/b/pulls/8/merge'
+  # method flag spellings, flags after the route, a leading slash, a placeholder or variable for the number
+  blocked breacher "gh api repos/a/b/pulls/8/merge -X PUT"; blocked breacher "gh api -XPUT /repos/a/b/pulls/8/merge"
+  blocked breacher "gh api --method=PUT repos/a/b/pulls/8/merge -f merge_method=squash"; blocked breacher "gh api -X put repos/{owner}/{repo}/pulls/8/merge"
+  blocked breacher 'gh api -X PUT repos/a/b/pulls/$N/merge'; blocked breacher "gh api repos/a/b/pulls/8/merge"
+  blocked breacher "gh api -X PUT repos/a/b/pulls/8/merge -f commit_title=x --jq .merged"
+  # quoting, backslashes, case, and the command word spelled another way
+  blocked breacher "gh api -X PUT 'repos/a/b/pulls/8/merge'"; blocked breacher 'gh api -X PUT "repos/a/b/pulls/8/merge"'
+  blocked breacher "gh api -X PUT repos/a/b/pulls/8/'merge'"; blocked breacher 'gh api -X PUT repos/a/b/pulls/8/me\rge'
+  blocked breacher 'gh a"p"i -X PUT repos/a/b/pulls/8/merge'; blocked breacher '"gh" api -X PUT repos/a/b/pulls/8/merge'
+  blocked breacher 'g\h api -X PUT repos/a/b/pulls/8/merge'; blocked breacher "gh api -X PUT repos/a/b/PULLS/8/MERGE"
+  blocked breacher "./gh api -X PUT repos/a/b/pulls/8/merge"; blocked breacher "$TL/bin/gh api -X PUT repos/a/b/pulls/8/merge"
+  # chained, piped, wrapped, or the route held in a variable set before the call
+  blocked breacher "cd w && gh api -X PUT repos/a/b/pulls/8/merge"; blocked breacher "gh api -X PUT repos/a/b/pulls/8/merge | cat"
+  blocked breacher "echo go; gh api -X PUT repos/a/b/pulls/8/merge; echo done"; blocked breacher "env gh api -X PUT repos/a/b/pulls/8/merge"
+  blocked breacher "timeout 20 gh api -X PUT repos/a/b/pulls/8/merge"; blocked breacher "sh -c 'gh api -X PUT repos/a/b/pulls/8/merge'"
+  blocked breacher 'U=repos/a/b/pulls/8/merge; gh api -X PUT "$U"'
+  blocked breacher "$(printf 'gh api -X PUT \\\nrepos/a/b/pulls/8/merge')"
+  # GraphQL: the merge mutations are a merge too
+  blocked breacher "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"
+  blocked breacher "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'"
+  blocked breacher "gh api graphql -f query='mutation{MERGEPULLREQUEST(input:{})}'"
+}
+test_breacher_gh_api_reads_and_comments_allowed() {
+  allowed breacher "gh api repos/a/b/pulls/8/files"; allowed breacher "gh api repos/a/b/issues/8/comments"
+  allowed breacher "gh api repos/a/b/pulls/8/commits"; allowed breacher "gh api repos/a/b/pulls/8 --jq .merged"
+  allowed breacher "gh api repos/a/b/pulls/8 --jq '.mergeable_state'"; allowed breacher "gh api 'repos/a/b/pulls?state=closed&per_page=5'"
+  allowed breacher "gh api repos/a/b/commits/abc123/pulls"; allowed breacher "gh api repos/a/b/issues/8/comments -f body='Fixed finding 2'"
+  allowed breacher "gh api repos/a/b/pulls/8/comments"; allowed breacher "gh api graphql -f query='query { viewer { login } }'"
+  allowed breacher "gh pr view 8 --json mergeable,mergeStateStatus"; allowed breacher "git merge-base HEAD origin/main"
+  allowed breacher "git log --merges --oneline -5"; allowed breacher "grep -n merge README.md"
+  allowed breacher "gh api repos/a/b/pulls/8/files && git merge-base HEAD origin/main"
+}
+
 # OPS-51: PRs only through breach-pr.sh (agent token); no gh login and no printing a token.
 test_breacher_token_rules() {
   blocked breacher "gh pr create --title t"; blocked breacher "cd w && gh pr create --fill"; blocked breacher "gh auth token"
