@@ -1,102 +1,113 @@
-# Factory
+# The Factory
 
 My agentic software building system: the playbook, tools, skills and templates that every project I build starts from, plus the agent runtime my products use.
 
 Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is its history and backup.
 
-**War Room:** https://war-room-salty17.vercel.app (live ops dashboard; Vercel login required; repo `saltylvn/the-war-room`).
+## Status: v1.0, built and locally verified (2026-12-11)
+[Release notes](https://github.com/saltylvn/the-factory/releases/tag/v1.0) · [build plan](playbook/build-plan.md) · next: milestone `v2.0`
+
+| | What | Evidence |
+|---|---|---|
+| **Works today** | A ticket goes from plan to a reviewed, tested pull request; I merge. The work queue, the agents' actions and the reviews sit on one GitHub timeline, each under its role's own identity | 137 merged PRs; builder and Sentinel post as their own GitHub Apps |
+| **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 64 test files with negative controls; `bash scripts/check.sh` |
+| **Not proven yet (v2.0)** | The end-to-end drill's last items, the cutover, one pull request merged in strict mode | Needs GitHub Actions, out of free minutes until 2027-01-01 ([reset-day runbook](playbook/runbooks.md)) |
+
+**New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams: the pipeline, the safety layers, when I am in the loop and when agents work alone, how time is saved, and what was left out on purpose.
+
+**Reading this repo in 10 minutes:** this page (architecture and team), then the [build plan](playbook/build-plan.md) (decisions D1 to D14 with alternatives and trade-offs), the [threat model](playbook/threat-model.md), the [runbooks](playbook/runbooks.md), and [lessons](playbook/lessons.md).
+
+**War Room:** the read-only ops dashboard for this pipeline, in its own repo (`saltylvn/the-war-room`). The live deployment is private (Vercel login required): https://war-room-salty17.vercel.app
+
+## Daily use: the short loop
+| I want to | I run | I get |
+|---|---|---|
+| Turn an idea into work | `/plan <project> <idea>` | A design doc and tickets in the backlog |
+| Start work | `/approve GH-N` | The ticket moves to Todo |
+| Build it | `/breach GH-N` | A branch, tests first, a pull request with evidence |
+| Check it | `/sentinel GH-N` | A signed verdict against the acceptance criteria (at most 3 rounds) |
+| Ship it | I merge the pull request | Done; the ticket closes |
+| See where things stand | `/status-report` | What moved, what is held, what needs me |
+| Stop everything | `/kill-switch` | Every agent run stops before any change |
+
+My two decisions per ticket are the approval and the merge. Everything between them is the agents' work.
 
 ## Architecture (one page)
-Agents do the work; tested scripts make every approval and merge decision; every agent action passes a guard; every role has its own identity. Full reasoning: [decision record](playbook/decisions/2026-12-09-factory-v1-architecture.md). Notion mirror (read-only copy; the repo is the source of truth): [FACTORY Master Page](https://app.notion.com/p/431a12ce44918111bc40f8654cc75664).
+Agents do the work; tested scripts make every approval and merge decision; every agent action passes a guard; every role has its own identity. Full reasoning: [decision record](playbook/decisions/2026-12-09-factory-v1-architecture.md). A private Notion page mirrors this plan; the repo is the source of truth.
 
 ```mermaid
-flowchart LR
-  CMD(("Commander"))
-  LN[("GitHub Issues<br/>tickets = work queue")]
-  GH[("GitHub<br/>PRs + CI")]
+flowchart TB
+  CMD1(("Commander<br/>idea · approval"))
 
-  subgraph PLAN["Plan and approve"]
-    PL["Planner · Opus<br/>design doc + tickets"]
-    RC["Recon · Haiku<br/>research"]
-    AA{{"auto-approve.sh<br/>Express, low risk only"}}
+  subgraph PLAN["1 · Plan"]
+    direction LR
+    RC["Recon · Haiku<br/>research"] -.-> PL["Planner · Opus<br/>design doc + tickets"]
   end
 
-  subgraph ORCH["Orchestrator: /dispatch (every 20 min configured, not yet measured)"]
-    RT{{"route.sh · caps.sh · budget.sh<br/>decides every action"}}
-    KS{{"kill switch"}}
+  Q[("Work queue<br/>GitHub issues · state labels")]
+
+  subgraph RUN["2 · Dispatch: tested scripts decide"]
+    direction LR
+    KS{{"Kill switch<br/>+ daily caps"}} -.->|stops all| RT{{"route.sh"}}
   end
 
-  subgraph WORK["Workers: hooked subagents, in parallel"]
-    BR["Breacher × 4–5 · Sonnet<br/>one worktree per ticket"]
-    SE["Sentinel · Opus<br/>+ Teams Alpha/Bravo · Sonnet"]
+  subgraph WORK["3 · Build and review"]
+    direction LR
+    BR["Breacher · Sonnet<br/>own worktree · tests first"] -->|PR + evidence| SE["Sentinel · Opus<br/>max 3 rounds"]
+    SE -.->|changes| BR
   end
 
-  GD["agent-guard.sh<br/>hook on every tool call"]
+  GH[("GitHub<br/>pull request + CI")]
+  CMD2(("Commander<br/>merges today"))
+  MG{{"Merge gate<br/>off until v2.0"}}
+  MAIN[("main")]
 
-  subgraph GATES["Gates: policy as code"]
-    MG{{"merge-gate.sh<br/>CI · review · labels · settings · risk · attest"}}
-    VA{{"verify-actors.sh · factory-attest<br/>(built, report-only until cutover)"}}
+  subgraph TRUST["Trust layer"]
+    direction LR
+    GD["Guard hook<br/>every tool call · on"]
+    ID["App identity per role<br/>builder + Sentinel on"]
+    AT["Attest on GitHub<br/>report-only until v2.0"]
   end
 
-  subgraph IDS["Identities"]
-    GA["GitHub Apps<br/>builder live · sentinel, merger wired, off until cutover"]
-  end
-
-  OBS["Audit trail<br/>run log · decision records · War Room"]
-
-  CMD -->|idea| PL
-  RC -.->|research| PL
-  PL -->|tickets| LN
-  CMD -->|approve| LN
-  AA -->|approve low risk| LN
-  LN --> RT
-  KS -.->|stops everything| RT
-  RT -->|build, fix| BR
-  RT -->|review| SE
-  GD -.->|guards| BR
-  GD -.->|guards| SE
-  GA -.->|"builder token (live)"| BR
-  GA -.->|"sentinel token (planned)"| SE
-  BR -->|PR + test evidence| GH
-  SE -->|signed verdict| GH
-  GH --> MG
-  VA --> MG
-  MG -->|"merge low risk (gate off until identities land)"| GH
-  CMD -->|merge risky| GH
-  RT --> OBS
-  MG --> OBS
-  OBS -->|status report| CMD
+  CMD1 --> PLAN --> Q --> RUN --> WORK --> GH
+  GH --> CMD2 --> MAIN
+  GH -.-> MG -.->|"low risk, after v2.0"| MAIN
+  TRUST -.->|guards| WORK
 
   classDef cmd fill:#629c5b,color:#0b0b0b,stroke:#629c5b
   classDef pl fill:#ffac00,color:#0b0b0b,stroke:#ffac00
   classDef rc fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
   classDef br fill:#78afd7,color:#0b0b0b,stroke:#78afd7
   classDef se fill:#e94826,color:#0b0b0b,stroke:#e94826
-  classDef ow fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
-  class CMD cmd
+  classDef ops fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
+  classDef off fill:#eeeeee,color:#555555,stroke:#999999,stroke-dasharray:4 3
+  class CMD1,CMD2 cmd
   class PL pl
   class RC rc
   class BR br
   class SE se
-  class RT ow
+  class RT,KS ops
+  class MG,AT off
 ```
+
+Solid lines run today. Dashed grey boxes are built and tested but switched off until the v2.0 cutover.
 
 | Component | Why it is there | Status |
 |---|---|---|
 | GitHub issues as the work queue | One board for people and agents; the state is a label (`state:todo`), so the ticket, PR, CI and review sit on one timeline. The queue is an interface ([`queue-interface.md`](playbook/patterns/queue-interface.md)): Linear ran it until 2026-12-10 and can come back as one adapter plus its contract test | live (phase 6) |
-| Orchestrator (`/dispatch` + `route.sh`) | Routing is tested code, not model judgment: same snapshot, same actions | live; parallel actions (OPS-61) |
+| Orchestrator (`/dispatch` + `route.sh`) | Routing is tested code, not model judgment: same snapshot, same actions | live |
 | Hooked worker subagents | Parallel work, a fresh focused context per ticket, the guard on every call | live |
 | Model per stage | Opus for judgment (plan, review), Sonnet for builds, Haiku for reports; up one model only after two failures | live |
 | Worktree per ticket | Parallel builds never collide; `main` is never touched | live |
-| Agent guard (PreToolUse hook) | Enforcement at the tool boundary, not in prompts; least privilege per role; fails closed | live; env-tampering rules in progress (OPS-254) |
+| Agent guard (PreToolUse hook) | Enforcement at the tool boundary, not in prompts; least privilege per role; fails closed | live; a deny-list, so the scoped App tokens are the real boundary (hardening sweep: GH-186) |
 | Maker-checker review (≤ 3 rounds) | An independent check of every PR against its acceptance criteria; the loop is bounded | live |
-| Gates as policy as code | Approve and merge are decided by scripts with tests; risky paths never auto-merge | live; merge gate off until OPS-165, then on at the cutover for low-risk paths |
-| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder App live; Sentinel and Merger ids wired into the gate, off until the cutover (OPS-179); one tracker, so one identity model (GitHub Apps), since the queue moved to GitHub |
-| Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | built (OPS-182, OPS-183); enforcing only after the cutover |
+| Gates as policy as code | Approve and merge are decided by scripts with tests; risky paths never auto-merge | live; merge gate off until the cutover (v2.0), then on for low-risk paths only |
+| One identity per role | Every claim is checkable by an issued actor id; no role can pose as another | builder and Sentinel Apps live (their PRs and reviews post under their own ids); the merger App is first used at the cutover; strict checking is off until then (v2.0) |
+| Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | built, report-only; enforcing after the cutover (v2.0) |
 | Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
 | Audit trail | Human-on-the-loop needs every action and its reason visible | live |
-| Context engineering | Builders start at the test, not the search (baseline: 13 tool calls, 83 s before the first edit) | planned (SLTY-269) |
-| **No bottlenecks, ever** (build rule) | The system moves at its slowest step: every design names it, every phase retro measures it, every one found gets a ticket. Limits and fixes: [speed and bottlenecks](playbook/patterns/speed-and-bottlenecks.md) | rule and evidence live; wired into `CLAUDE.md` by SLTY-275 |
+| Context engineering | Builders start at the test, not the search (baseline: 13 tool calls, 83 s before the first edit) | planned (GH-180) |
+| **No bottlenecks, ever** (build rule) | The system moves at its slowest step: every design names it, every phase retro measures it, every one found gets a ticket. Limits and fixes: [speed and bottlenecks](playbook/patterns/speed-and-bottlenecks.md) | rule and evidence live; wired into `CLAUDE.md` by GH-184 |
 
 ## The team: Special Ops
 
@@ -113,75 +124,7 @@ I am the **Commander**. Five named agents work for me; helpers spin up per task.
 | **Teams** (Alpha, Bravo…) | Subagents | Short-lived helpers Breacher and Sentinel send out for independent tasks | — | Outlive their task | Live | tint of lead: light blue `#cfe3f2` (Breacher), light red `#f8c8bc` (Sentinel) |
 | **Operators** | Product agents | Strands agents inside my apps (`createAgent()`, Gemini → Groq) | — | Act outside their app's tools | Pilot | pink `#e58fb5` |
 
-```mermaid
-flowchart TB
-  CMD(("Commander<br/>(me)"))
-  subgraph HQ["Factory HQ"]
-    OW["Overwatch<br/>chief of staff"]
-    PL["Planner<br/>architect"]
-    BR["Breacher<br/>builder"]
-    SE["Sentinel<br/>inspector"]
-    RC["Recon<br/>scout"]
-    TM["Teams<br/>subagents"]
-  end
-  LN[("GitHub issues<br/>backlog")]
-  GH[("GitHub<br/>PRs + CI")]
-  subgraph APPS["My apps"]
-    OP["Operators<br/>Strands agents"]
-  end
-
-  CMD -->|"idea: /plan"| PL
-  PL -->|"design doc + tickets in Backlog"| LN
-  CMD -->|"approval: Todo"| LN
-  LN -->|"/breach GH-N"| BR
-  BR -->|sends| TM
-  SE -->|sends| TM
-  RC -.->|research| PL
-  RC -.->|research| BR
-  BR -->|"PR + evidence"| GH
-  GH --> SE
-  SE -->|verdict| GH
-  OW -->|reads| LN
-  OW -->|reads| GH
-  OW -->|"status report"| CMD
-  CMD -->|merge| GH
-  GH -. ships .-> APPS
-
-  %% Agent colors: playbook/decisions/2026-12-07-agent-colors.md
-  classDef cmd fill:#629c5b,color:#0b0b0b,stroke:#629c5b
-  classDef ow fill:#1d1d1d,color:#ededed,stroke:#1d1d1d
-  classDef pl fill:#ffac00,color:#0b0b0b,stroke:#ffac00
-  classDef rc fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
-  classDef br fill:#78afd7,color:#0b0b0b,stroke:#78afd7
-  classDef tm fill:#cfe3f2,color:#0b0b0b,stroke:#f8c8bc,stroke-width:3px
-  classDef se fill:#e94826,color:#0b0b0b,stroke:#e94826
-  classDef op fill:#e58fb5,color:#0b0b0b,stroke:#e58fb5
-  class CMD cmd
-  class OW ow
-  class PL pl
-  class RC rc
-  class BR br
-  class TM tm
-  class SE se
-  class OP op
-```
-
-**Vocabulary**, in software development lifecycle (SDLC) order. The Factory uses standard SDLC terms; agent and role names (Commander, Overwatch, Planner, Breacher, Sentinel, Recon, Teams, Operators) stay. Commands, scripts, labels and the Needs Commander status keep their old names until their rename tickets land ([decision](playbook/decisions/2026-12-07-sdlc-wording.md)).
-
-| SDLC phase | term | formerly |
-|---|---|---|
-| Requirements | research (spike) | intel |
-| Design | design doc | OPORD |
-| Planning | ticket | mission |
-| Planning | backlog | ops board |
-| Planning | human approval | green light |
-| Operate | status report | sitrep |
-| Operate | ops dashboard | mission control |
-| Operate | kill switch | stand down |
-| All phases | agent name | call sign |
-| All phases | operating rules | rules of engagement |
-
-Operating rules and phases: [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
+Team chart, operating rules, phases and the vocabulary (SDLC terms and what each replaced): [`playbook/design/special-ops-team.md`](playbook/design/special-ops-team.md). Agent definitions: [`agents/`](agents/).
 
 ## How it works: the SDLC is the core method
 Every piece of work runs the **software development life cycle (SDLC)**, one ticket at a time. The build loop is the SDLC with agents doing the work and me holding the gates (approve, merge). War Room shows the same loop at the top of the page, with each stage's SDLC phase and live counts.
@@ -213,11 +156,14 @@ Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fa
 |---|---|
 | `playbook/` | How I build: system design, stack, patterns, decisions, lessons |
 | `toolbox/` | Audited open-source tools: `registry.md` (pinned versions, verdicts), audits |
-| `skills/` | Claude skills (`new-project`, `update-index`, `audit-oss`), symlinked into `~/.claude/skills` |
+| `skills/` | Claude skills, symlinked into `~/.claude/skills`: the pipeline (`plan`, `approve`, `breach`, `sentinel`, `recon`, `dispatch`, `status-report`, `kill-switch`) and the workspace (`new-project`, `update-index`, `audit-oss`, `system-design`) |
+| `agents/` | The hooked subagents (Planner, Breacher, Sentinel and its Teams, Recon, Overwatch) |
+| `ops/` | Settings, the identity registry, the project registry, the risky-paths list |
+| `tests/` | 64 test files for the scripts, gates and guard |
 | `projects/_templates/starter` | Starter for every new project, including the agent kit |
 | `projects/_sandbox/strands-pilot` | Reference agent: DuckDB analyst with evals |
 | `projects/INDEX.md` | Catalog of my projects (each is its own repo, gitignored here) |
-| `scripts/` | `bootstrap.sh` (set up a machine), `check.sh` (what CI runs) |
+| `scripts/` | `bootstrap.sh` (set up a machine), `check.sh` (what CI runs), the guard and the token scripts |
 
 ## Set up on a new machine
 ```bash
@@ -228,7 +174,7 @@ Then clone the project repos listed in `projects/INDEX.md` into `~/Builder/proje
 
 ## Working on the Factory itself
 - Branch + PR for every change; `main` only moves through merged PRs.
-- `bash scripts/check.sh` before pushing (same as CI): scripts parse, agent kit copies match, no secrets, pilot typechecks.
+- `bash scripts/check.sh` before pushing (same as CI): scripts parse, agent kit copies match, no secrets, the script tests pass, pilot typechecks.
 - Decisions go in `playbook/decisions/`; tools need an audit and a registry row before use.
 
 ## Adding to it
@@ -241,3 +187,6 @@ Then clone the project repos listed in `projects/INDEX.md` into `~/Builder/proje
 | A change to the agent kit | Edit the starter copy, mirror it to the pilot (CI fails on drift) |
 
 Budget: $0. Claude Code subscription plus free tiers only.
+
+## License and security
+[MIT](LICENSE). To report a security problem, see [SECURITY.md](SECURITY.md).

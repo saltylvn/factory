@@ -1,4 +1,4 @@
-# Design: the Special Ops team (Factory build agents)
+# Design: the Special Ops team (The Factory's build agents)
 
 Status: **approved** by the Commander 2026-12-04 (naming and structure as-is) · Extends `../system-design.md` (Factory, roadmap 4 and 6)
 
@@ -19,7 +19,20 @@ A small team of AI agents that plans, builds, reviews and reports on my projects
 Why five agents: scale comes from running **more Breacher sessions in parallel** (one worktree each), not more roles. Builder and inspector are separate (separation of duties).
 
 ## Vocabulary
-SDLC terms, with the Factory term each replaced, in SDLC order: see the vocabulary table in [`README.md`](../../README.md).
+SDLC terms, with the Factory term each replaced, in SDLC order. Agent and role names stay; commands, scripts and labels keep their old names until their rename tickets land ([decision](../decisions/2026-12-07-sdlc-wording.md)).
+
+| SDLC phase | term | formerly |
+|---|---|---|
+| Requirements | research (spike) | intel |
+| Design | design doc | OPORD |
+| Planning | ticket | mission |
+| Planning | backlog | ops board |
+| Planning | human approval | green light |
+| Operate | status report | sitrep |
+| Operate | ops dashboard | mission control |
+| Operate | kill switch | stand down |
+| All phases | agent name | call sign |
+| All phases | operating rules | rules of engagement |
 
 ## Flow
 ```mermaid
