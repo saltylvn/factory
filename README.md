@@ -15,6 +15,8 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is i
 
 **New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams: the pipeline, the safety layers, when I am in the loop and when agents work alone, what runs on my computer and what runs in the cloud, how to set it up on another machine, how time is saved, and what was left out on purpose.
 
+**Want the reasons?** [Decisions](DECISIONS.md) lists every important choice, why it was made, and the options that were turned down.
+
 **Reading this repo in 10 minutes:** this page (architecture and team), then the [build plan](playbook/build-plan.md) (decisions D1 to D14 with alternatives and trade-offs), the [threat model](playbook/threat-model.md), the [runbooks](playbook/runbooks.md), and [lessons](playbook/lessons.md).
 
 **War Room:** the read-only ops dashboard for this pipeline, in its own repo (`saltylvn/the-war-room`). The live deployment is private (Vercel login required): https://war-room-salty17.vercel.app
@@ -112,6 +114,38 @@ Solid lines run today. Dashed grey boxes are built and tested but switched off u
 ## The team: Special Ops
 
 I am the **Commander**. Five named agents work for me; helpers spin up per task.
+
+```mermaid
+flowchart TB
+  C["<b>Commander</b><br/>me, the human<br/>―――<br/>Approves tickets<br/>Merges changes"]
+  P["<b>Planner</b><br/>the architect<br/>―――<br/>Turns an idea into<br/>a design and tickets<br/><i>model: Opus</i>"]
+  R["<b>Recon</b><br/>the scout<br/>―――<br/>Researches tools<br/>and docs first<br/><i>model: Haiku</i>"]
+  B["<b>Breacher</b><br/>the builder<br/>―――<br/>Writes tests and code<br/>for one ticket<br/><i>model: Sonnet</i>"]
+  S["<b>Sentinel</b><br/>the inspector<br/>―――<br/>Reviews every change<br/>max 3 rounds<br/><i>model: Opus</i>"]
+  O["<b>Overwatch</b><br/>the chief of staff<br/>―――<br/>Reports what moved<br/>and what needs me<br/><i>model: Haiku</i>"]
+  BT["<b>Build Teams</b><br/>optional helpers for<br/>independent tasks"]
+  ST["<b>Review Teams</b><br/>Alpha: security<br/>Bravo: tests"]
+  B -.->|"sends out"| BT
+  S -.->|"sends out"| ST
+  classDef commander fill:#629c5b,color:#0b0b0b,stroke:#629c5b
+  classDef planner fill:#ffac00,color:#0b0b0b,stroke:#ffac00
+  classDef recon fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
+  classDef breacher fill:#78afd7,color:#0b0b0b,stroke:#78afd7
+  classDef sentinel fill:#e94826,color:#0b0b0b,stroke:#e94826
+  classDef overwatch fill:#1d1d1d,color:#f5f5f5,stroke:#1d1d1d
+  classDef bteam fill:#cfe3f2,color:#0b0b0b,stroke:#78afd7
+  classDef steam fill:#f8c8bc,color:#0b0b0b,stroke:#e94826
+  class C commander
+  class P planner
+  class R recon
+  class B breacher
+  class S sentinel
+  class O overwatch
+  class BT bteam
+  class ST steam
+```
+
+Each colour belongs to one agent everywhere it is drawn. The light boxes are short-lived helpers that the agent above them sends out and that stop when their task is done.
 
 | Agent name | Role | What it does | Command | Never does | Status | Color |
 |---|---|---|---|---|---|---|

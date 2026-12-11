@@ -78,6 +78,40 @@ flowchart LR
 
 ## The team
 
+Six names, side by side: me and five agents. Each has one job and its own colour.
+
+```mermaid
+flowchart TB
+  C["<b>Commander</b><br/>me, the human<br/>―――<br/>Approves tickets<br/>Merges changes"]
+  P["<b>Planner</b><br/>the architect<br/>―――<br/>Turns an idea into<br/>a design and tickets<br/><i>model: Opus</i>"]
+  R["<b>Recon</b><br/>the scout<br/>―――<br/>Researches tools<br/>and docs first<br/><i>model: Haiku</i>"]
+  B["<b>Breacher</b><br/>the builder<br/>―――<br/>Writes tests and code<br/>for one ticket<br/><i>model: Sonnet</i>"]
+  S["<b>Sentinel</b><br/>the inspector<br/>―――<br/>Reviews every change<br/>max 3 rounds<br/><i>model: Opus</i>"]
+  O["<b>Overwatch</b><br/>the chief of staff<br/>―――<br/>Reports what moved<br/>and what needs me<br/><i>model: Haiku</i>"]
+  BT["<b>Build Teams</b><br/>optional helpers for<br/>independent tasks"]
+  ST["<b>Review Teams</b><br/>Alpha: security<br/>Bravo: tests"]
+  B -.->|"sends out"| BT
+  S -.->|"sends out"| ST
+  classDef commander fill:#629c5b,color:#0b0b0b,stroke:#629c5b
+  classDef planner fill:#ffac00,color:#0b0b0b,stroke:#ffac00
+  classDef recon fill:#a98bd9,color:#0b0b0b,stroke:#a98bd9
+  classDef breacher fill:#78afd7,color:#0b0b0b,stroke:#78afd7
+  classDef sentinel fill:#e94826,color:#0b0b0b,stroke:#e94826
+  classDef overwatch fill:#1d1d1d,color:#f5f5f5,stroke:#1d1d1d
+  classDef bteam fill:#cfe3f2,color:#0b0b0b,stroke:#78afd7
+  classDef steam fill:#f8c8bc,color:#0b0b0b,stroke:#e94826
+  class C commander
+  class P planner
+  class R recon
+  class B breacher
+  class S sentinel
+  class O overwatch
+  class BT bteam
+  class ST steam
+```
+
+Each colour belongs to one agent everywhere it is drawn. The light boxes are short-lived helpers that the agent above them sends out and that stop when their task is done.
+
 | Agent | Job | Real-world comparison | Never allowed to |
 |---|---|---|---|
 | **Me (Commander)** | Approve tickets, merge changes | The manager | (I am the one in charge) |
@@ -138,7 +172,7 @@ Every big choice was judged against four facts: **one engineer, a budget of $0, 
 9. **GitHub is the single source of truth.** Tickets, code, tests, reviews and merges all live in one place, on one timeline. An earlier tracking tool was removed because it hit its free limit and needed a second set of identities.
 10. **Free tiers only, every limit tracked.** The budget is $0, so every free limit (test minutes, AI usage) is watched before it runs out.
 
-The full list, with the alternatives considered and the trade-offs accepted, is in the [build plan](playbook/build-plan.md) (decisions D1 to D14).
+Every decision, with the options that were turned down and what each choice costs, is on the [decisions page](DECISIONS.md).
 
 ## When I am in the loop, and when I am not
 
