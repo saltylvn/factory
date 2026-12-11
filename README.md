@@ -15,7 +15,7 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is i
 
 **Reading this repo in 10 minutes:** this page (architecture and team), then the [build plan](playbook/build-plan.md) (decisions D1 to D14 with alternatives and trade-offs), the [threat model](playbook/threat-model.md), the [runbooks](playbook/runbooks.md), and [lessons](playbook/lessons.md).
 
-**War Room:** https://war-room-salty17.vercel.app (live ops dashboard; Vercel login required; repo `saltylvn/the-war-room`).
+**War Room:** the read-only ops dashboard for this pipeline, in its own repo (`saltylvn/the-war-room`). The live deployment is private (Vercel login required): https://war-room-salty17.vercel.app
 
 ## Daily use: the short loop
 | I want to | I run | I get |
@@ -31,7 +31,7 @@ Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is i
 My two decisions per ticket are the approval and the merge. Everything between them is the agents' work.
 
 ## Architecture (one page)
-Agents do the work; tested scripts make every approval and merge decision; every agent action passes a guard; every role has its own identity. Full reasoning: [decision record](playbook/decisions/2026-12-09-factory-v1-architecture.md). Notion mirror (read-only copy; the repo is the source of truth): [FACTORY Master Page](https://app.notion.com/p/431a12ce44918111bc40f8654cc75664).
+Agents do the work; tested scripts make every approval and merge decision; every agent action passes a guard; every role has its own identity. Full reasoning: [decision record](playbook/decisions/2026-12-09-factory-v1-architecture.md). A private Notion page mirrors this plan; the repo is the source of truth.
 
 ```mermaid
 flowchart LR
@@ -200,3 +200,6 @@ Then clone the project repos listed in `projects/INDEX.md` into `~/Builder/proje
 | A change to the agent kit | Edit the starter copy, mirror it to the pilot (CI fails on drift) |
 
 Budget: $0. Claude Code subscription plus free tiers only.
+
+## License and security
+[MIT](LICENSE). To report a security problem, see [SECURITY.md](SECURITY.md).

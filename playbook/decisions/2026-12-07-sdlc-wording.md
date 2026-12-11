@@ -1,5 +1,5 @@
 # Terms: standard SDLC wording, agent names stay
-Date: 2026-12-07 · Status: accepted · Design doc: [Switch Factory terms to SDLC wording](https://linear.app/saltylvn/document/design-doc-switch-factory-terms-to-sdlc-wording-e0f68ad4a1c3) · Ticket: OPS-68
+Date: 2026-12-07 · Status: accepted · Design doc: Switch Factory terms to SDLC wording (in the old tracker, private) · Ticket: OPS-68
 
 ## Decision
 - Factory prose (README, `playbook/`, `agents/`, every `skills/*/SKILL.md`) uses standard software development lifecycle (SDLC) terms: design doc (was OPORD), ticket (mission), backlog (ops board), approval (green light), status report (sitrep), kill switch (stand down), research or spike (intel), agent name (call sign), operating rules (rules of engagement), ops dashboard (mission control). The full map is the vocabulary table in `README.md`.
