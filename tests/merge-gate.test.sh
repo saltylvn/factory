@@ -7,7 +7,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/scripts"
-cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/settings-audit.sh" "$here/skills/dispatch/scripts/decision.sh" "$tmp/scripts/"
+cp "$here/skills/dispatch/scripts/merge-gate.sh" "$here/skills/dispatch/scripts/settings.sh" "$here/skills/dispatch/scripts/decision.sh" "$tmp/scripts/"
 script="$tmp/scripts/merge-gate.sh"
 
 cat > "$tmp/scripts/risk-check.sh" <<'STUB'
@@ -85,12 +85,9 @@ pr_fix() { jq -n --arg h "$HEAD" --argjson ci "$1" --argjson rv "$2" --argjson l
   '{state: "OPEN", headRefOid: $h, baseRefName: "main", body: "What and why\n\nCloses OPS-7\n", labels: $lb, reviews: $rv, statusCheckRollup: $ci, mergeCommit: null}' > "$FIX_PR"; }
 set_pr() { jq "$1" "$FIX_PR" > "$tmp/x" && mv "$tmp/x" "$FIX_PR"; }
 doc() { printf 'Factory settings\n\n```json\n%s\n```\n' "$(jq -cn --arg m "$MODE" --argjson r "$REPOS" '{version: 1, mode: $m, repos: $r, updatedAt: "2026-12-08T00:00:00Z"}')"; }
-input() { jq -cn --arg d "$(doc)" --argjson l "$LABELS" '{doc: $d, ticket: {id: "OPS-7", labels: $l}}'; }
+input() { jq -cn --arg d "$(doc)" --argjson l "$LABELS" --arg id "${TICKET:-OPS-7}" '{doc: $d, ticket: {id: $id, labels: $l}}'; }
 automerged() { [ -e "$DISPATCH_LOG" ] && grep -c 'Auto-merged' "$DISPATCH_LOG" || echo 0; }
-# audited: the stamp settings-audit.sh writes for the audited doc (OPS-170); NOAUDIT=1 leaves it out.
-audited() { jq -rn --arg d "$(doc)" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/root/logs/settings-audited"; }
-gate() { if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/root/logs/settings-audited"; else audited; fi
-  m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
+gate() { m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "${1:-$R}" "${2:-7}" 2>"$tmp/err")" && code=0 || code=$?; }
 watch() { out="$(bash "$script" watch </dev/null 2>"$tmp/err")" && code=0 || code=$?; }
 actions() { grep '^ACTIONS=' <<<"$out" | cut -d= -f2-; }
 merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
@@ -98,7 +95,7 @@ merged_calls() { grep -c '^pr merge' "$GH_LOG" || true; }
 slug_for() { case "$1" in ci|sentinel|merge|identity*|attest*) echo failed-verification ;; *) echo deliberate-approval ;; esac; }
 hold() { # hold <reason>: no merge, GATE=hold REASON=<reason>, ticket to Needs Commander with the reason
   t [ "$code" -eq 1 ]; t grep -qx "GATE=hold REASON=$1" <<<"$out"; t [ "$(merged_calls)" -eq "$m0" ]
-  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = OPS-7 ]
+  t [ "$(actions | jq -r '.[0].state')" = "Needs Commander" ]; t [ "$(actions | jq -r '.[0].id')" = "${TICKET:-OPS-7}" ]
   t grep -q "^\[Overwatch\] Needs Commander: merge gate held $R#7: $1" < <(actions | jq -r '.[0].comment')
   t [ "$(actions | jq -r '.[0].comment' | tail -1)" = "Suggested reason: $(slug_for "$1")" ]   # OPS-171: the last line
   t [ "$(automerged)" -eq "$a0" ]; }
@@ -158,6 +155,11 @@ test_latest_verdict_wins() { reset; set_pr ".reviews = [$(review APPROVE "$HEAD"
 test_stale_approval_after_push() { reset; set_pr ".reviews = [$(review APPROVE "$OLD" 2026-12-08T09:00:00Z)]"; gate; hold sentinel
   t grep -q "latest Sentinel verdict is on 0000000, head is 1111111" < <(actions | jq -r '.[0].comment'); }
 test_non_sentinel_review_ignored() { reset; set_pr '.reviews = [{body: "LGTM, APPROVE", submittedAt: "2026-12-08T09:00:00Z", commit: {oid: "'"$HEAD"'"}}]'; gate; hold sentinel; }
+# GitHub ticket ids (GH-<n>): the gate closes them on "Closes GH-<n>" at a word boundary, and ACTIONS name them.
+test_gh_ticket_merges_and_is_done() { reset; TICKET=GH-7; set_pr '.body = "What and why\n\nCloses GH-7\n"'; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"
+  t [ "$(actions | jq -c '[.[0].id, .[0].state]')" = '["GH-7","Done"]' ]; TICKET=; }
+test_gh_ticket_prefix_of_another_does_not_close() { reset; TICKET=GH-7; set_pr '.body = "Closes GH-70\n"'; gate; hold labels; TICKET=; }
+test_gh_ticket_hold_names_the_ticket() { reset; TICKET=GH-7; set_pr '.body = "Closes GH-7\n"'; LABELS='["Feature"]'; gate; hold labels; TICKET=; }
 test_ticket_not_agent_ok() { reset; LABELS='["Feature"]'; gate; hold labels; }
 test_ticket_human()   { reset; LABELS='["agent-ok","human"]'; gate; hold labels; }
 test_pr_customer_facing() { reset; set_pr '.labels = [{name: "customer-facing"}]'; gate; hold labels; }
@@ -166,9 +168,8 @@ test_repo_guarded()   { reset; REPOS="{\"$R\": \"guarded\"}"; gate; hold setting
 test_repo_unlisted()  { reset; REPOS='{}'; gate; hold settings; }
 test_repo_off()       { reset; REPOS="{\"$R\": \"off\"}"; gate; hold settings; }
 test_bad_settings_doc() { reset; out="$(jq -cn --argjson l "$LABELS" '{doc: "no json here", ticket: {id: "OPS-7", labels: $l}}' | bash "$script" "$R" 7 2>/dev/null)" && code=0 || code=$?; hold settings; }
-test_settings_unaudited() { reset; NOAUDIT=1 gate; hold settings-changed-unaudited; }
-test_settings_edited_after_audit() { reset; audited; REPOS="{\"$R\": \"express\", \"saltylvn/proto-p1\": \"prototype\"}"
-  m0="$(merged_calls)"; a0="$(automerged)"; out="$(input | bash "$script" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; hold settings-changed-unaudited; }
+# No per-run audit: the settings are the file on main (changed only by PR); a leftover stamp is ignored.
+test_settings_audit_stamp_is_not_read() { reset; echo stale > "$tmp/root/logs/settings-audited"; gate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
 test_express_paused() { reset; echo "main CI red" > "$tmp/root/logs/express-paused"; gate; hold settings; }
 test_risky()          { reset; export RISK_EXIT=1; gate; hold risk; t grep -q 'scripts/check.sh matches' < <(actions | jq -r '.[0].comment'); }
 test_risk_error()     { reset; export RISK_EXIT=2; gate; hold risk; }
@@ -365,14 +366,15 @@ derived() { local d="$tmp/derived"; rm -rf "$d"; mkdir -p "$d/skills/dispatch/sc
   cp "$tmp/root/playbook/patterns/accountability.md" "$d/playbook/patterns/"
   git -C "$d" init -q; git -C "$d" add ops/dispatch.env; git -C "$d" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init; }
 dgate() { out="$(input | bash "$tmp/derived/skills/dispatch/scripts/merge-gate.sh" "$R" 7 2>"$tmp/err")" && code=0 || code=$?; }
-test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-switch"; audited
+test_ops238_root_from_script_path() { reset; derived; touch "$tmp/derived/.kill-switch"
   FACTORY_TEST=0 dgate; t [ "$code" -eq 3 ]; t grep -qx 'GATE=hold REASON=kill-switch' <<<"$out"
   local keep="$FACTORY_TEST"; unset FACTORY_TEST; dgate; export FACTORY_TEST="$keep"; t [ "$code" -eq 3 ]
   dgate; t [ "$code" -eq 0 ]; t grep -qx 'GATE=merge REASON=all-checks' <<<"$out"; }
-# The decoy root has the audit stamp, the derived root does not: settings-audit.sh must look in the derived root.
-test_ops238_children_get_the_derived_root() { reset; derived; audited; mkdir -p "$tmp/dlogs"
-  FACTORY_TEST=0 DISPATCH_LOG="$tmp/dlogs/dispatch.log" dgate; t [ "$code" -eq 1 ]
-  t grep -qx 'GATE=hold REASON=settings-changed-unaudited' <<<"$out"; t [ "$(merged_calls)" -eq 0 ]; }
+# Under FACTORY_TEST=0 the decoy FACTORY_ROOT is ignored: the child scripts (decision.sh) get the derived root and write
+# the decision record there, never into the decoy's logs.
+test_ops238_children_get_the_derived_root() { reset; derived; mkdir -p "$tmp/dlogs"
+  FACTORY_TEST=0 DISPATCH_LOG="$tmp/dlogs/dispatch.log" dgate; t [ "$code" -eq 0 ]
+  t [ -s "$tmp/derived/logs/decisions.jsonl" ]; t [ ! -e "$tmp/root/logs/decisions.jsonl" ]; }
 
 # --- OPS-178: decision records (decision.sh emit) ---
 dlog() { echo "$tmp/root/logs/decisions.jsonl"; }

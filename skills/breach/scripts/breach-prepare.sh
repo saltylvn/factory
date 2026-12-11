@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Breacher pre-flight: resolve a Linear project to its repo and create an isolated worktree on a new branch.
-# Usage: breach-prepare.sh <linear-project> <branch> [--reenter]
+# Breacher pre-flight: resolve a queue project (the ticket's project: label, a row of ops/projects.tsv) to its repo and
+# create an isolated worktree on a new branch (SKILL.md Step 3 names it saltylvn/gh-<n>-<slug> for ticket GH-<n>).
+# Usage: breach-prepare.sh <project> <branch> [--reenter]
 #   --reenter (fix mode): the branch and its worktree already exist; re-enter it instead of creating one.
 # Prints KEY=value facts (REPO, GITHUB, DEFAULT_BRANCH, WORKTREE, CHECK, PR_MODE, UI_CHECK; UI_CHECK=- means no UI check).
-# OPS-167: the worktree commits as the agent App. Its own git config (--worktree, never --global or the main
+# The worktree commits as the agent App. Its own git config (--worktree, never --global or the main
 # checkout's) gets user.name/user.email from ops/dispatch.env (agent-identity.sh) and commit.gpgsign=false, so agent
 # commits are never signed with the Commander's key. Set on every run, including --reenter.
 # Exit: 2 bad input/unknown project · 3 kill switch on · 4 repo not a checkout · 5 branch exists (or, with --reenter,
 #       no worktree to re-enter) · 6 repo busy (lock timeout) · 7 agent identity config missing, bad or uncommitted
-# Parallel dispatch (OPS-61): fetch, the branch check and worktree add run under a per-repo lock, a directory
+# Parallel dispatch: fetch, the branch check and worktree add run under a per-repo lock, a directory
 # (mkdir is atomic; no flock on macOS) in the repo's git dir holding the owner's pid. A lock whose owner is
 # dead is stale and broken once, under a $lock.break guard; a live one is waited on for up to BREACH_LOCK_TIMEOUT seconds (default 120).
 set -euo pipefail
@@ -17,7 +18,7 @@ root="${FACTORY_ROOT:-$HOME/Builder}"
 registry="$root/ops/projects.tsv"
 project="${1:-}"; branch="${2:-}"; mode="${3:-}"
 [[ -n "$project" && -n "$branch" && $# -le 3 && ( -z "$mode" || "$mode" == --reenter ) ]] \
-  || { echo "usage: breach-prepare.sh <linear-project> <branch> [--reenter]" >&2; exit 2; }
+  || { echo "usage: breach-prepare.sh <project> <branch> [--reenter]" >&2; exit 2; }
 
 bash "$root/skills/kill-switch/scripts/kill-switch.sh" check || exit 3
 ident="$(bash "$root/skills/breach/scripts/agent-identity.sh" "$root")" || exit 7
@@ -49,7 +50,7 @@ release() {
 }
 trap release EXIT
 trap 'exit 130' INT TERM
-# Break a stale lock at most once (Sentinel OPS-61): only the waiter that wins the $lock.break guard may
+# Break a stale lock at most once: only the waiter that wins the $lock.break guard may
 # break it, and only if the lock still holds the dead pid it saw. A newer lock (another pid, or no pid yet)
 # is left alone. The lock is renamed away atomically before it is removed.
 break_stale() { # <dead pid>
@@ -100,7 +101,7 @@ else
   git -C "$repo" worktree add -q -b "$branch" "$worktree" "origin/$default"
 fi
 
-# Agent identity, worktree-local (OPS-167). extensions.worktreeConfig only switches on per-worktree config files;
+# Agent identity, worktree-local. extensions.worktreeConfig only switches on per-worktree config files;
 # it sets no identity, so the main checkout and other worktrees keep the Commander's.
 [[ "$(git -C "$repo" config --bool extensions.worktreeConfig 2>/dev/null)" == true ]] \
   || git -C "$repo" config extensions.worktreeConfig true

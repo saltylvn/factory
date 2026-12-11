@@ -46,10 +46,7 @@ route() { jq -cs "{missions: .}" | DISPATCH_NOW="$NOW" bash "$S/route.sh"; }
 # tk <id> <state> <labels csv> <project> [blockers json] -> one auto-approve ticket.
 tk() { jq -cn --arg id "$1" --arg s "$2" --arg l "$3" --arg p "$4" --argjson b "${5:-[]}" \
   '{id:$id, state:$s, labels:($l | split(",") | map(select(. != ""))), project:$p, blockers:$b, description:null}'; }
-# audited <doc>: the stamp settings-audit.sh writes for an audited doc (OPS-170). NOAUDIT=1 leaves it out.
-audited() { mkdir -p "$tmp/logs"; jq -rn --arg d "$1" '$d' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 > "$tmp/logs/settings-audited"; }
 auto() { local d="$1"; shift; local rc=0
-  if [ "${NOAUDIT:-0}" = 1 ]; then rm -f "$tmp/logs/settings-audited"; else audited "$d"; fi
   jq -cs --arg doc "$d" '{doc: $doc, tickets: .}' | bash "$S/auto-approve.sh" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
 approved() { jq -r '.approve | join(",")' <<<"$(auto "$@" < "$tmp/in")"; }
 # OPS-192: auto-approve.sh reads ops/dispatch.env from the main checkout's HEAD. headsync makes $tmp a checkout whose
@@ -140,18 +137,9 @@ test_auto_bad_input() { fresh; local r=0; bash "$S/auto-approve.sh" <<<'{"doc":"
   tk OPS-1 Backlog agent-ok Factory '[{"id":"OPS-9"}]' > "$tmp/in"; auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(rc)" = 2 ]; }
 test_auto_unreadable_settings_is_guarded() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(approved 'not a settings doc')" = "" ]; t [ "$(auto 'x' < "$tmp/in" | jq -r .mode)" = guarded ]; }
-# OPS-170: no matching audit of the settings doc (or a doc edited since) -> nothing is auto-approved.
-test_auto_held_unaudited() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; local o
-  o="$(NOAUDIT=1 auto "$EXPRESS" < "$tmp/in")"; t [ "$(rc)" = 0 ]
-  t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-changed-unaudited"]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
-  audited "$GUARDED"; t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c .approve)" = '[]' ]; }
-# A stamp from an earlier run never counts: mode.sh (Step 1a, every run) clears it, so a run that skips the audit
-# (Step 1a2) holds even when the doc text matches the old stamp (Sentinel round 1: audit D1, save D2, restore D1).
-test_auto_held_stale_stamp() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; audited "$EXPRESS"
-  mode "$EXPRESS" 2026-12-08T10:00:00-0700 >/dev/null; t [ ! -e "$tmp/logs/settings-audited" ]
-  t [ "$(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.approve, .held]')" = '[[],"settings-changed-unaudited"]' ]; }
-test_mode_skip_also_clears_stamp() { fresh; mode "$EXPRESS" >/dev/null; audited "$EXPRESS"
-  mode "$EXPRESS" 2026-12-08T09:05:00-0700 >/dev/null; t [ "$(rc)" = 5 ]; t [ ! -e "$tmp/logs/settings-audited" ]; }
+# The settings are the file on main (settings-main.sh); there is no per-run audit, so a leftover stamp changes nothing.
+test_auto_needs_no_audit_stamp() { fresh; tk GH-1 Backlog agent-ok Factory > "$tmp/in"; mkdir -p "$tmp/logs"; echo stale > "$tmp/logs/settings-audited"
+  t [ "$(approved "$EXPRESS")" = GH-1 ]; mode "$EXPRESS" 2026-12-08T10:00:00-0700 >/dev/null; t [ "$(approved "$EXPRESS")" = GH-1 ]; }
 # Scope revision (OPS-140): each approved ticket's comment ends with scope=<scope-hash.sh of its description>.
 desc() { jq -c --arg d "$1" '. + {description: $d}'; }
 test_auto_comment_has_scope() { fresh
@@ -208,7 +196,7 @@ auto192() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; auto_base "$EX
 test_ops192_auto_clean_approves() { headsync; local o; o="$(auto192)"; t [ "$(jq -r '.approve | join(",")' <<<"$o")" = OPS-1 ]; t [ "$(jq -r '.held // "none"' <<<"$o")" = none ]; }
 test_ops192_auto_dirty_holds() { headsync; printf 'MERGE_GATE_ENABLED=1\n' >> "$ENVF"; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; t [ "$(jq -c .comments <<<"$o")" = '{}' ]
-  audited "$EXPRESS"; t grep -q 'settings-dirty' < <(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>&1 >/dev/null); headsync; }
+  t grep -q 'settings-dirty' < <(jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>&1 >/dev/null); headsync; }
 test_ops192_auto_deleted_copy_holds() { headsync; rm -f "$ENVF"; local o; o="$(auto192 2>/dev/null)"
   t [ "$(jq -c '[.approve, .held]' <<<"$o")" = '[[],"settings-dirty"]' ]; headsync; }
 test_ops192_auto_no_head_copy_holds() { headsync; g_ rm -q --cached ops/dispatch.env; g_ commit -q -m rm; local o; o="$(auto192 2>/dev/null)"
@@ -249,7 +237,7 @@ test_ops238_auto_remote_malformed_holds() { local m; for m in dir badjson nocont
 # kill switch on, the decoy FACTORY_ROOT ($tmp) does not.
 test_ops238_auto_root_from_script_path() { fresh; headsync; local d="$tmp/derived" rc
   rm -rf "$d"; mkdir -p "$d/skills"; cp -R "$here/skills/dispatch" "$here/skills/approve" "$d/skills/"; touch "$d/.kill-switch"
-  tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; audited "$EXPRESS"
+  tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   run238() { rc=0; jq -cs --arg doc "$EXPRESS" '{doc: $doc, tickets: .}' < "$tmp/in" | "$@" bash "$d/skills/dispatch/scripts/auto-approve.sh" >/dev/null 2>&1 || rc=$?; }
   run238 env FACTORY_TEST=0; t [ "$rc" = 3 ]; run238 env -u FACTORY_TEST; t [ "$rc" = 3 ]; run238 env; t [ "$rc" = 0 ]; rm -rf "$d"; }
 

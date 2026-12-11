@@ -5,25 +5,31 @@
 #   queue-github.sh snapshot                       -> {missions:[...]} for route.sh: Todo, In Progress and In Review tickets
 #   queue-github.sh tickets backlog|needs-commander -> {tickets:[...]} for auto-approve.sh (backlog) and the merge gate
 #   queue-github.sh trail <GH-n>                   -> [{body, createdAt}], oldest first, a log issue's comments for budget.sh
+#                                                     (the writer's trailing "<!-- factory-key: ... -->" marker line is dropped)
+#   queue-github.sh show <GH-n>                    -> {id, title, state, labels, project, description, blockers:[{id, state}]}:
+#                                                     one ticket, for the agent working on it. A closed issue shows Done (completed)
+#                                                     or Canceled (anything else), by its state_reason, as a blocker does.
 # Data model (queue-interface.md): a ticket is an open issue in saltylvn/the-factory with ONE state: label
 #   (state:backlog|todo|in-progress|in-review|needs-commander) and ONE project: label naming a project in
 #   ops/projects.tsv. Done and Canceled are closed issues. Its id is GH-<issue number>. Optional priority:urgent|high|
 #   medium|low, the milestone's due date, and issue dependencies ("blocked by"). Other labels pass through unchanged.
-#   A ticket that breaks these rules is skipped with a note on stderr (its number only, never its text) and never acted on.
-# Read-only: GET requests only, as the caller's gh login. Writes (moves, comments) arrive with the Dispatcher App.
+#   A ticket that breaks these rules is skipped with a note on stderr (its number only, never its text) and never acted on;
+#   `show` of such a ticket, or of a pull request, prints nothing and exits 8.
+# Read-only: GET requests only, as the caller's gh login. Writes (moves, comments) are queue-github-write.sh's, as the Dispatcher App.
 # Exit: 2 bad usage · 8 gh or the API failed, or answered something unexpected, or the registry is missing:
 #   nothing is printed on stdout (fail closed). Issue text is data: parsed with jq, never evaluated, never echoed.
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"
 QUEUE_REPO=saltylvn/the-factory        # fixed: the queue lives in one repo
 die() { echo "queue-github: $1" >&2; exit 8; }
-usage() { echo "usage: queue-github.sh snapshot | tickets backlog|needs-commander | trail GH-<n>" >&2; exit 2; }
+usage() { echo "usage: queue-github.sh snapshot | tickets backlog|needs-commander | trail GH-<n> | show GH-<n>" >&2; exit 2; }
+ID_RE='^GH-[1-9][0-9]*$'
 
 op="${1:-}"; [ -n "$op" ] || usage
 case "$op" in
   snapshot) [ $# -eq 1 ] || usage ;;
   tickets)  [ $# -eq 2 ] && [[ "$2" == backlog || "$2" == needs-commander ]] || usage ;;
-  trail)    [ $# -eq 2 ] && [[ "$2" =~ ^GH-[0-9]+$ ]] || usage ;;
+  trail|show) [ $# -eq 2 ] && [[ "$2" =~ $ID_RE ]] || usage ;;
   *) usage ;;
 esac
 
@@ -36,28 +42,41 @@ api_list() {
     || die "unexpected answer from GitHub: ${1%%\?*}"
 }
 
+# One object (a single issue): the same failure rules, nothing at all is a fault.
+api_obj() {
+  local o
+  o="$(gh api --hostname github.com "$1")" || die "gh api failed: ${1%%\?*}"
+  [ -n "$o" ] || die "empty answer from GitHub: ${1%%\?*}"
+  jq -ec 'if type == "object" then . else error("not an object") end' <<<"$o" 2>/dev/null \
+    || die "unexpected answer from GitHub: ${1%%\?*}"
+}
+
 SMAP='{"state:backlog":"Backlog","state:todo":"Todo","state:in-progress":"In Progress","state:in-review":"In Review","state:needs-commander":"Needs Commander"}'
 reg="$root/ops/projects.tsv"; [ -f "$reg" ] || die "project registry not found"
 projects="$(awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\t" $2 }' "$reg" | jq -Rnc '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries')" \
   || die "project registry unreadable"
 
-# Open issues with one state label -> {missions, skipped}. Pull requests (the issues API lists them too) are dropped.
+# Issues -> {missions, skipped}. Pull requests (the issues API lists them too) are dropped. An open issue needs exactly one
+# state: label; a closed one is Done or Canceled by its state_reason, whatever labels it still carries.
 NORM='
 def names: [(.labels // [])[] | if type == "object" then .name else . end];
 def pri: {"urgent": {"value": 1, "name": "Urgent"}, "high": {"value": 2, "name": "High"},
           "medium": {"value": 3, "name": "Medium"}, "low": {"value": 4, "name": "Low"}};
 def prefixed: startswith("state:") or startswith("project:") or startswith("priority:");
 if type != "array" then error("not a list") else . end
-| if all(.[]; type == "object" and (.number | type) == "number" and .number >= 1 and (.number | floor) == .number) then . else error("bad issue number") end
+| if all(.[]; type == "object" and (.number | type) == "number" and .number >= 1 and (.number | floor) == .number
+              and (.state == "open" or .state == "closed")) then . else error("bad issue") end
 | map(select(has("pull_request") | not))
 | map(. as $i | ($i | names) as $n
     | [$n[] | select(startswith("state:"))] as $st
     | [$n[] | select(startswith("project:")) | .[8:]] as $pj
     | [$n[] | select(startswith("priority:")) | .[9:]] as $pr
-    | if ($st | length) != 1 or $smap[$st[0]] == null then {skip: $i.number, why: "needs exactly one known state: label"}
+    | (if $i.state == "closed" then (if $i.state_reason == "completed" then "Done" else "Canceled" end)
+       elif ($st | length) == 1 then ($smap[$st[0]] // null) else null end) as $sname
+    | if $sname == null then {skip: $i.number, why: "needs exactly one known state: label"}
       elif ($pj | length) != 1 or $reg[$pj[0]] == null then {skip: $i.number, why: "needs exactly one project: label of a registered project"}
       elif ($pr | length) > 1 or (($pr | length) == 1 and pri[$pr[0]] == null) then {skip: $i.number, why: "bad priority: label"}
-      else {m: ({id: "GH-\($i.number)", number: $i.number, state: $smap[$st[0]],
+      else {m: ({id: "GH-\($i.number)", number: $i.number, title: $i.title, state: $sname,
                  labels: [$n[] | select(prefixed | not)], project: $pj[0],
                  dueDate: (($i.milestone // null) | if type == "object" and (.due_on | type) == "string" then .due_on[0:10] else null end),
                  description: $i.body}
@@ -127,7 +146,7 @@ case "$op" in
         p="$(pr_for "$n" "$repo")" || exit 8
         extra="$(jq -cn --argjson p "$p" '{pr: $p}')" || exit 8
       fi
-      one="$(jq -c --argjson x "$extra" 'del(.number, .description) + $x' <<<"$m")" || exit 8
+      one="$(jq -c --argjson x "$extra" 'del(.number, .description, .title) + $x' <<<"$m")" || exit 8
       out+="$one"$'\n'
     done <<<"$rows"
     res="$(printf '%s' "$out" | jq -cs '{missions: .}')" || exit 8
@@ -154,8 +173,22 @@ case "$op" in
   trail)
     n="${2#GH-}"
     raw="$(api_list "repos/$QUEUE_REPO/issues/$n/comments?per_page=100")" || exit 8
-    jq -c 'if all(.[]; type == "object" and (.body | type) == "string" and (.created_at | type) == "string")
-           then map({body, createdAt: .created_at}) | sort_by(.createdAt) else error("bad comment") end' <<<"$raw" 2>/dev/null \
+    # The writer ends every comment with a "<!-- factory-key: <key> -->" marker line (its idempotency key): not part of the text.
+    jq -c 'def clean: sub("(\\r?\\n)+<!-- factory-key: [A-Za-z0-9._:-]{1,80} -->\\s*\\z"; "");
+           if all(.[]; type == "object" and (.body | type) == "string" and (.created_at | type) == "string")
+           then map({body: (.body | clean), createdAt: .created_at}) | sort_by(.createdAt) else error("bad comment") end' <<<"$raw" 2>/dev/null \
       || die "unexpected comment data"
+    ;;
+  show)
+    n="${2#GH-}"
+    raw="$(api_obj "repos/$QUEUE_REPO/issues/$n")" || exit 8
+    jq -e --argjson n "$n" '.number == $n and (.title | type) == "string"' >/dev/null 2>&1 <<<"$raw" || die "unexpected issue data for GH-$n"
+    jq -e 'has("pull_request") | not' >/dev/null 2>&1 <<<"$raw" || die "GH-$n is a pull request, not a ticket"
+    norm="$(jq -c --argjson smap "$SMAP" --argjson reg "$projects" "[.] | $NORM" <<<"$raw" 2>/dev/null)" || die "unexpected issue data for GH-$n"
+    m="$(jq -c '.missions[0] // empty' <<<"$norm")" || exit 8
+    if [ -z "$m" ]; then jq -r '.skipped[] | "queue-github: GH-\(.skip): \(.why)"' <<<"$norm" >&2 || true; exit 8; fi
+    b="$(blockers_named "$n")" || exit 8
+    out="$(jq -c --argjson b "$b" '{id, title, state, labels, project, description, blockers: $b}' <<<"$m")" || exit 8
+    printf '%s\n' "$out"
     ;;
 esac

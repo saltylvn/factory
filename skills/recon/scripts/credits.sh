@@ -32,7 +32,7 @@ case "${1:-}" in
   spend)
     n="${2:-}"; mission="${3:-}"
     [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "amount must be a positive integer"
-    [[ "$mission" =~ ^[A-Z]+-[0-9]+$ ]] || die "mission must look like SLTY-14"
+    [[ "$mission" =~ ^GH-[1-9][0-9]*$ ]] || die "mission must look like GH-14"
     u="$(used)"; mkdir -p "$(dirname "$ledger")"
     printf '%s\t%s\t%s\n' "$now" "$n" "$mission" >> "$ledger"
     u=$(( u + n )); echo "recorded $n for $mission (used=$u stop_at=$stop_at)"

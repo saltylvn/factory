@@ -121,31 +121,50 @@ skill() {
   [[ -d "$tmp/$1" ]] || { case_from "$1"; printf 'x\n' > "$tmp/$1/playbook/patterns/agent-comms.md"; printf 'x\n' > "$tmp/$1/playbook/patterns/review-categories.md"; }
   mkdir -p "$tmp/$1/skills/$2"; printf -- '---\nname: %s\ndescription: d\n%s\n' "$2" "$3" > "$tmp/$1/skills/$2/SKILL.md"
 }
-ok_write=$'metadata:\n  team: special-ops\n  linear: write\n---\nRun kill-switch.sh check. Follow ~/Builder/playbook/patterns/agent-comms.md.'
-ok_read=$'metadata:\n  team: special-ops\n  linear: read\n---\nRun kill-switch.sh check.'
+# The queue is declared with `queue: read|write|none`; the old `linear:` spelling is accepted until the Linear removal PR.
+ok_write=$'metadata:\n  team: special-ops\n  queue: write\n---\nRun kill-switch.sh check. Follow ~/Builder/playbook/patterns/agent-comms.md.'
+ok_read=$'metadata:\n  team: special-ops\n  queue: read\n---\nRun kill-switch.sh check.'
+ok_none=$'metadata:\n  team: special-ops\n  queue: none\n---\nRun kill-switch.sh check.'
+old_write=${ok_write/queue: write/linear: write}
+old_read=${ok_read/queue: read/linear: read}
 other=$'---\nNot special ops; no rules apply.'
 
-skill good a "$ok_write"; skill good b "$ok_read"; skill good c "$other"
+skill good a "$ok_write"; skill good b "$ok_read"; skill good c "$other"; skill good d "$ok_none"
 t [ "$(code_of "$tmp/good/skills")" -eq 0 ]
+skill oldgood a "$old_write"; skill oldgood b "$old_read"      # the old spelling still passes
+t [ "$(code_of "$tmp/oldgood/skills")" -eq 0 ]
 
 skill nocomms a "${ok_write/Follow ~\/Builder\/playbook\/patterns\/agent-comms.md./}"
-t [ "$(code_of "$tmp/nocomms/skills")" -eq 1 ]               # writes to Linear without the protocol
+t [ "$(code_of "$tmp/nocomms/skills")" -eq 1 ]               # writes to the queue without the protocol
+t said 'writes to the queue without agent-comms.md'
+skill oldnocomms a "${old_write/Follow ~\/Builder\/playbook\/patterns\/agent-comms.md./}"
+t [ "$(code_of "$tmp/oldnocomms/skills")" -eq 1 ]            # ... under either spelling
 
-skill nolinear a $'metadata:\n  team: special-ops\n---\nRun kill-switch.sh check.'
-t [ "$(code_of "$tmp/nolinear/skills")" -eq 1 ]              # must declare linear: read|write|none
+skill noqueue a $'metadata:\n  team: special-ops\n---\nRun kill-switch.sh check.'
+t [ "$(code_of "$tmp/noqueue/skills")" -eq 1 ]               # must declare queue: read|write|none
+t said "missing 'queue: read|write|none'"
 
-skill badvalue a $'metadata:\n  team: special-ops\n  linear: sometimes\n---\nRun kill-switch.sh check.'
-t [ "$(code_of "$tmp/badvalue/skills")" -eq 1 ]
+skill badvalue a $'metadata:\n  team: special-ops\n  queue: sometimes\n---\nRun kill-switch.sh check.'
+t [ "$(code_of "$tmp/badvalue/skills")" -eq 1 ]; t said "bad 'queue: read|write|none' in metadata ('sometimes')"
+skill oldbadvalue a $'metadata:\n  team: special-ops\n  linear: sometimes\n---\nRun kill-switch.sh check.'
+t [ "$(code_of "$tmp/oldbadvalue/skills")" -eq 1 ]
+
+# Both spellings at once: every declaration is checked, so a write cannot hide behind a harmless old line.
+skill bothhide a $'metadata:\n  team: special-ops\n  linear: none\n  queue: write\n---\nRun kill-switch.sh check.'
+t [ "$(code_of "$tmp/bothhide/skills")" -eq 1 ]
+skill bothok a "${ok_write/  queue: write/  linear: read
+  queue: write}"
+t [ "$(code_of "$tmp/bothok/skills")" -eq 0 ]
 
 skill sentinelok sentinel "$ok_write"$'\nTag every finding from ~/Builder/playbook/patterns/review-categories.md.'
 t [ "$(code_of "$tmp/sentinelok/skills")" -eq 0 ]
 skill nocats sentinel "$ok_write"
 t [ "$(code_of "$tmp/nocats/skills")" -eq 1 ]                # Sentinel must tag findings from review-categories.md
 
-skill oldkey a "${ok_write/  linear: write/  linear: write
+skill oldkey a "${ok_write/  queue: write/  queue: write
   call-sign: a}"
 t [ "$(code_of "$tmp/oldkey/skills")" -eq 1 ]                # metadata key is agent-name:, not call-sign:
-skill newkey a "${ok_write/  linear: write/  linear: write
+skill newkey a "${ok_write/  queue: write/  queue: write
   agent-name: a}"
 t [ "$(code_of "$tmp/newkey/skills")" -eq 0 ]
 

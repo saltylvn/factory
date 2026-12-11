@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Approved scope revision (OPS-140, design doc "Accountability" 3.4): a content hash of a ticket's description,
 # recorded at approval (`scope=<hash>`) so later edits and the acceptance record can be checked against it.
-# Usage: scope-hash.sh          stdin = the description text, exactly as Linear's get_issue returns it
-#        scope-hash.sh --json   stdin = a JSON object with `description` (string or null), e.g. get_issue's output
+# Usage: scope-hash.sh          stdin = the description text, exactly as the queue holds it
+#        scope-hash.sh --json   stdin = a JSON object with `description` (string or null), e.g. the ticket object that
+#                               `queue-github.sh show GH-<n>` prints: pipe it in as it is, never retype the text
+# Since phase 6 the description comes from the GitHub issue body; WHAT is hashed and how it is normalised did not change
+# (every hash recorded earlier stays valid), and only `description` counts: title, state, labels and blockers do not.
 # Out:   32 lowercase hex chars (the first 128 bits of sha256; shasum -a 256, else sha256sum).
 # What is hashed: the WHOLE description except the Readiness block (OPS-147 writes it; it holds the hash itself):
 #   a column-0 line starting `**Readiness:**`, then directly under it only blank lines and OPS-147's reason
@@ -10,7 +13,7 @@
 #   line ends the block and is hashed, so criteria can never hide in it. It must have
 #   exactly one Acceptance criteria heading (`**Acceptance criteria**...`, `**Acceptance criteria:**...` or
 #   `#..###### Acceptance criteria`, case-insensitive, outside code fences) and at most one Readiness block.
-# Normalisation (only what Linear rewrites on save; changing it changes every hash: a Commander decision):
+# Normalisation (kept from the Linear days, harmless on GitHub; changing it changes every hash: a Commander decision):
 #   - `\r\n` and a lone `\r` are line ends (never deleted inside a line).
 #   - Inside ``` / ~~~ fences (delimiter lines included) and inside backtick code spans nothing else changes.
 #   - Elsewhere: markdown backslash escapes are undone (`\_` -> `_`); Linear's autolinks become their text, only

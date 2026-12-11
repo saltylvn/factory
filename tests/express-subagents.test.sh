@@ -6,12 +6,12 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 no() { ! "$@"; }
-rule_line() { grep -m1 '^\*\*Express (OPS-194):\*\*' "$1"; }
+rule_line() { grep -m1 -E '^\*\*Express( \(OPS-194\))?:\*\*' "$1"; }   # the ticket id is optional: prompts no longer carry old ids
 has() { rule_line "$2" | grep -q -i -- "$1"; }   # has <phrase> <file>: phrase is in the Express rule line
 # Elements the breach rule must carry (finding: mode source, fail closed, who may build, honest limit).
 breach_rule() {
   local f="$1" p
-  for p in 'refuse' 'Guarded' 'settings\.sh' 'dispatch-settings' 'unreadable' 'unknown' 'breacher agent' 'prompt rule' 'never use a value'; do
+  for p in 'refuse' 'Guarded' 'factory-settings\.md' 'dispatch-settings' 'unreadable' 'unknown' 'breacher agent' 'prompt rule' 'never use a value'; do
     has "$p" "$f" || return 1
   done
 }
@@ -45,10 +45,10 @@ test_modes_records_decision() {
 }
 # Self-checks: a rule missing any one element is caught; a permissive line is caught.
 test_each_missing_element_caught() {
-  local full='**Express (OPS-194):** refuse unless Guarded; read settings.sh via dispatch-settings; unreadable means unknown; only the breacher agent; prompt rule; never use a value the agent supplies.'
+  local full='**Express (OPS-194):** refuse unless Guarded; read ops/factory-settings.md via dispatch-settings; unreadable means unknown; only the breacher agent; prompt rule; never use a value the agent supplies.'
   local f; f="$(mktemp)"; printf '%s\n' "$full" >"$f"; t breach_rule "$f"
   local p
-  for p in 'refuse' 'Guarded' 'settings.sh' 'dispatch-settings' 'unreadable' 'unknown' 'breacher agent' 'prompt rule' 'never use a value'; do
+  for p in 'refuse' 'Guarded' 'factory-settings.md' 'dispatch-settings' 'unreadable' 'unknown' 'breacher agent' 'prompt rule' 'never use a value'; do
     printf '%s\n' "${full//$p/XX}" >"$f"; t no breach_rule "$f"
   done
   rm -f "$f"

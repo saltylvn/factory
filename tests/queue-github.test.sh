@@ -43,6 +43,9 @@ case "${1:-}" in
       repos/saltylvn/the-factory/issues/*/comments\?*)
         n="${p#repos/saltylvn/the-factory/issues/}"; n="${n%%/*}"
         f="$FIX/comments-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
+      repos/saltylvn/the-factory/issues/[0-9]*)   # one issue (show); a missing fixture is a 404
+        n="${p#repos/saltylvn/the-factory/issues/}"
+        f="$FIX/issue-$n.json"; [ -f "$f" ] && cat "$f" || { echo "gh: HTTP 404" >&2; exit 1; } ;;
       *) echo "gh stub: unexpected api $p" >&2; exit 1 ;;
     esac ;;
   pr)
@@ -181,6 +184,71 @@ test_trail_feeds_budget_check() { fresh
   local c; c="$(code bash -c "bash '$qg' trail GH-93 | DISPATCH_NOW=2026-12-10T10:00:00-0800 DISPATCH_LOG='$tmp/none.log' bash '$here/skills/dispatch/scripts/budget.sh' check")"
   t [ "$c" -eq 0 ]; t grep -q 'breacher_left=5' "$tmp/out"; }
 test_trail_bad_id() { fresh; t [ "$(code bash "$qg" trail 93)" -eq 2 ]; t [ "$(code bash "$qg" trail 'GH-1; rm')" -eq 2 ]; t [ "$(code bash "$qg" trail)" -eq 2 ]; }
+
+# ---- show: one ticket for an agent (read-only) ----
+# one <n> <state-label|-> <labels csv> [body] [state_reason] -> $fix/issue-<n>.json, the issue as GET issues/<n> returns it
+one() { iss "$1" "$2" "$3" "" "${4-text}" "${5:-}" | jq -c --arg t "${6-A title}" '. + {title: $t}' > "$fix/issue-$1.json"; }
+show() { bash "$qg" show "$1" 2>"$tmp/err"; }
+test_show_shape() { fresh; one 40 state:todo agent-ok,project:Factory,priority:high,Feature $'Goal\n\n## Acceptance criteria\n- x' '' 'Fix the thing'
+  { iss 9 state:in-progress ''; iss 8 - '' '' text completed; iss 7 - '' '' text not_planned; iss 6 state:todo ''; } | jq -cs '.' > "$fix/blocked-40.json"
+  show GH-40 > "$tmp/o"
+  t [ "$(jq -c 'keys' "$tmp/o")" = '["blockers","description","id","labels","project","state","title"]' ]
+  t [ "$(jq -c '[.id, .title, .state, .labels, .project]' "$tmp/o")" = '["GH-40","Fix the thing","Todo",["agent-ok","Feature"],"Factory"]' ]
+  t [ "$(jq -r .description "$tmp/o")" = "$(printf 'Goal\n\n## Acceptance criteria\n- x')" ]
+  t [ "$(jq -c .blockers "$tmp/o")" = '[{"id":"GH-9","state":"In Progress"},{"id":"GH-8","state":"Done"},{"id":"GH-7","state":"Canceled"},{"id":"GH-6","state":"Todo"}]' ]; }
+test_show_every_open_state() { fresh; local s name
+  for s in backlog:Backlog todo:Todo in-progress:"In Progress" in-review:"In Review" needs-commander:"Needs Commander"; do
+    one 41 "state:${s%%:*}" project:Factory; t [ "$(show GH-41 | jq -r .state)" = "${s#*:}" ]; done; }
+test_show_closed_issue_is_done_or_canceled() { fresh
+  one 42 - project:Factory text completed; t [ "$(show GH-42 | jq -r .state)" = Done ]
+  one 43 - project:Factory text not_planned; t [ "$(show GH-43 | jq -r .state)" = Canceled ]
+  one 44 state:todo project:Factory text completed; t [ "$(show GH-44 | jq -r .state)" = Done ]; }   # a leftover state: label never reopens it
+test_show_no_blockers_and_null_body() { fresh; jq -cn '{number: 45, title: "T", body: null, state: "open", state_reason: null, labels: [{name:"state:backlog"},{name:"project:frame"}], milestone: null}' > "$fix/issue-45.json"
+  show GH-45 > "$tmp/o"; t [ "$(jq -c '[.description, .blockers, .project]' "$tmp/o")" = '[null,[],"frame"]' ]; }
+test_show_pull_request_is_refused() { fresh; jq -cn '{number: 46, title: "T", body: "x", state: "open", labels: [{name: "state:todo"}, {name: "project:Factory"}], pull_request: {}}' > "$fix/issue-46.json"
+  t closed bash "$qg" show GH-46; t grep -q 'GH-46' "$tmp/err"; }
+test_show_breaking_the_label_rules_is_refused() { fresh
+  one 47 state:todo project:Factory,state:in-review; t closed bash "$qg" show GH-47      # two states
+  one 48 - project:Factory; t closed bash "$qg" show GH-48                                # open with no state
+  one 49 state:todo agent-ok; t closed bash "$qg" show GH-49                              # no project
+  one 50 state:todo project:Nowhere; t closed bash "$qg" show GH-50                       # project not in the registry
+  one 51 state:todo project:Factory,project:frame; t closed bash "$qg" show GH-51         # two projects
+  one 52 state:todo project:Factory,priority:soon; t closed bash "$qg" show GH-52         # unknown priority
+  one 53 state:todo project:Factory,priority:low,priority:high; t closed bash "$qg" show GH-53   # two priorities
+  one 54 state:nope project:Factory; t closed bash "$qg" show GH-54; }                    # unknown state label
+test_show_unknown_issue_exit_8() { fresh; t closed bash "$qg" show GH-999; }
+test_show_wrong_issue_number_exit_8() { fresh; one 55 state:todo project:Factory; cp "$fix/issue-55.json" "$fix/issue-56.json"; t closed bash "$qg" show GH-56; }   # GitHub answered for #55
+test_show_gh_failures_exit_8() { fresh; one 57 state:todo project:Factory
+  STUB_GH_FAIL=1 t closed bash "$qg" show GH-57
+  STUB_GH_FAIL_ON='*dependencies*' t closed bash "$qg" show GH-57                          # a failing blocker lookup never reads as "no blockers"
+  echo '{"message":"Not Found"}' > "$fix/blocked-57.json"; t closed bash "$qg" show GH-57
+  rm "$fix/blocked-57.json"; echo '[1]' > "$fix/issue-57.json"; t closed bash "$qg" show GH-57          # a list, not an issue
+  : > "$fix/issue-57.json"; t closed bash "$qg" show GH-57; }                              # nothing at all
+test_show_malformed_issue_exit_8() { fresh
+  jq -cn '{number: "58", title: "T", body: "x", state: "open", labels: [{name:"state:todo"},{name:"project:Factory"}]}' > "$fix/issue-58.json"; t closed bash "$qg" show GH-58
+  jq -cn '{number: 59, body: "x", state: "open", labels: [{name:"state:todo"},{name:"project:Factory"}]}' > "$fix/issue-59.json"; t closed bash "$qg" show GH-59        # no title
+  jq -cn '{number: 60, title: "T", body: "x", labels: [{name:"state:todo"},{name:"project:Factory"}]}' > "$fix/issue-60.json"; t closed bash "$qg" show GH-60; }     # no state
+test_show_usage() { fresh; t [ "$(code bash "$qg" show)" -eq 2 ]; t [ "$(code bash "$qg" show 40)" -eq 2 ]; t [ "$(code bash "$qg" show GH-)" -eq 2 ]
+  t [ "$(code bash "$qg" show 'GH-1; rm')" -eq 2 ]; t [ "$(code bash "$qg" show GH-1 GH-2)" -eq 2 ]; t [ "$(code bash "$qg" show GH-0)" -eq 2 ]; t [ "$(code bash "$qg" show GH-01)" -eq 2 ]; }
+test_show_text_never_reaches_stderr() { fresh; one 61 state:todo project:Factory 'SECRET-BODY' '' 'SECRET-TITLE'; show GH-61 >/dev/null
+  t [ "$(grep -c 'SECRET' "$tmp/err")" -eq 0 ]
+  one 62 state:todo project:Factory,state:in-review 'SECRET-BODY' '' 'SECRET-TITLE'; bash "$qg" show GH-62 >/dev/null 2>"$tmp/err" || true; t [ "$(grep -c 'SECRET' "$tmp/err")" -eq 0 ]; }
+test_show_makes_only_gets() { fresh; one 63 state:todo project:Factory; show GH-63 >/dev/null
+  t [ "$(grep -c 'issues/63' "$fix/calls.log")" -ge 1 ]; t [ "$(grep -cE -- '-X|--method|-f |-F |--field|--input' "$fix/calls.log")" -eq 0 ]; }
+test_show_the_ticket_it_describes_is_the_one_the_snapshot_lists() { board   # same facts through both reads
+  jq -c --argjson n 1 '{number: $n, title: "T"} + (.)' <<<"$(iss 1 state:todo agent-ok,project:Factory,priority:urgent,Feature 2026-12-14T08:00:00Z)" > "$fix/issue-1.json"
+  t [ "$(show GH-1 | jq -c '[.state, .labels, .project]')" = "$(snap | jq -c '.missions[0] | [.state, .labels, .project]')" ]; }
+
+# ---- trail hides the writer's marker ----
+test_trail_strips_the_writers_key_marker() { fresh
+  jq -cn '[{body:"[Overwatch] Dispatch run A\tactions=0\tdeferred=0\t-\n\n<!-- factory-key: overwatch-run-0123456789abcdef -->", created_at:"2026-12-10T17:00:00Z"},
+           {body:"keep <!-- factory-key: mid --> in the middle\nand text after", created_at:"2026-12-10T18:00:00Z"},
+           {body:"plain", created_at:"2026-12-10T19:00:00Z"}]' > "$fix/comments-93.json"
+  t [ "$(bash "$qg" trail GH-93 2>/dev/null | jq -c 'map(.body)')" = '["[Overwatch] Dispatch run A\tactions=0\tdeferred=0\t-","keep <!-- factory-key: mid --> in the middle\nand text after","plain"]' ]; }
+test_trail_with_markers_feeds_budget_check() { fresh   # the dispatcher mirrors each run through the writer, which appends the marker: budget.sh must still read the trail
+  jq -cn '[{body:"[Overwatch] Dispatch run 2026-12-10T09:00:00-0800\tactions=1\tdeferred=0\tGH-1:breacher:build:ok\n\n<!-- factory-key: overwatch-run-0123456789abcdef -->", created_at:"2026-12-10T17:00:00Z"}]' > "$fix/comments-93.json"
+  local c; c="$(code bash -c "bash '$qg' trail GH-93 | DISPATCH_NOW=2026-12-10T10:00:00-0800 DISPATCH_LOG='$tmp/none.log' bash '$here/skills/dispatch/scripts/budget.sh' check")"
+  t [ "$c" -eq 0 ]; t grep -q 'breacher_left=5' "$tmp/out"; }
 
 # ---- failing closed ----
 test_gh_failure_prints_nothing_exit_8() { board; local c; c="$(STUB_GH_FAIL=1 code bash "$qg" snapshot)"; t [ "$c" -eq 8 ]; t [ ! -s "$tmp/out" ]; }

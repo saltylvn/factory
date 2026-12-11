@@ -6,7 +6,7 @@ disable-model-invocation: true
 allowed-tools: Bash(bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh:*)
 metadata:
   team: special-ops
-  linear: none
+  queue: none
   agent-name: overwatch
   exempt-from-kill-switch-check: "true"
 ---
@@ -20,6 +20,6 @@ Arguments: `$ARGUMENTS`
 1. If the argument is `off`: run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh off`.
 2. If it is `status` or empty: run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh status`.
 3. Otherwise treat the whole argument as the reason: run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh on "<reason>"`.
-4. Reply with the script's output in one line. Do nothing else: no other commands, no Linear or GitHub changes.
+4. Reply with the script's output in one line. Do nothing else: no other commands, no queue or GitHub changes.
 
 The kill switch stops agents at their next check; it does not kill a step already running. Stop a running session from the app if needed.

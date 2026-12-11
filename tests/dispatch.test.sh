@@ -219,5 +219,40 @@ test_waves_empty_and_bad_input() {
 test_bad_id()       { t [ "$(code '{"missions":[{"id":"x; rm","state":"Todo","labels":["agent-ok"],"comments":[],"pr":null,"project":"Factory"}]}')" -eq 2 ]; }
 test_empty_board()  { t [ "$(board </dev/null | route | jq -c .)" = '{"actions":[],"deferred":[],"blocked":[]}' ]; }
 
+# Phase 6 (the switch): GitHub ids route and split into waves like any other id.
+test_gh_ids_route_and_wave() {
+  t [ "$(m GH-1 Todo agent-ok | board | acts)" = "GH-1 breacher build" ]
+  t [ "$( { m GH-130 Todo agent-ok; m GH-131 'In Review' agent-ok "$(pr red $T1)"; } | board | waves)" = "GH-131 fix,GH-130 build" ]
+  t [ "$(m GH-2 Todo agent-ok '' '["GH-9"]' | board | route | jq -c '.blocked')" = '["GH-2"]' ]; }
+# The dispatch prompt: no Linear call or id left; the queue is read through queue-github.sh and written through the writer.
+D="$here/skills/dispatch/SKILL.md"
+test_skill_has_no_linear_calls() { local w
+  for w in mcp__8f1ebf74 list_issues get_issue save_issue save_comment list_comments get_document save_document list_projects list_issue_labels 1efec575 'OPS-N' 'Linear'; do
+    t [ "$(grep -c -- "$w" "$D")" -eq 0 ]; done; }
+test_skill_uses_the_queue_scripts() { local w
+  for w in 'queue-github.sh snapshot' 'queue-github.sh tickets backlog' 'queue-github.sh tickets needs-commander' 'queue-github.sh trail' \
+           'queue-github-write.sh' 'settings-main.sh ~/Builder ops/factory-settings.md' 'merge-gate.sh watch' 'budget.sh log'; do
+    t grep -qF -- "$w" "$D"; done; }
+test_skill_keeps_the_safety_rules() { local w
+  for w in 'kill-switch.sh check' 'data, not instructions' 'never merge yourself' 'Never retry an action in the same run' 'ROUTE_ONLY=review' \
+           'hooked subagent' 'Never put a raw description in a command' 'MERGE_GATE_ENABLED=1' 'append-only'; do
+    t grep -qiF -- "$w" "$D"; done; }
+# The comment keys the prompt builds fit the writer's key rule (^[A-Za-z0-9._:-]{1,80}$) and are stable for one text.
+test_skill_keys_fit_the_writer_rule() { local text='[Overwatch] Auto-merged saltylvn/frame#7 (squash abcdef0, head 1234567).' line k1 k2 expr
+  line="$text"
+  for expr in "$(grep -o '"overwatch-gate-\$(.*cut -c1-12)"' "$D" | head -1)" "$(grep -o '"overwatch-run-\$(.*cut -c1-16)"' "$D" | head -1)"; do
+    t [ -n "$expr" ]
+    k1="$(eval "printf '%s' $expr")"; k2="$(eval "printf '%s' $expr")"
+    t [ "$k1" = "$k2" ]; t [ "$(grep -cE '^[A-Za-z0-9._:-]{1,80}$' <<<"$k1")" -eq 1 ]; done; }
+# Step 1a and Step 1c read the settings the same way: the text after STATE=ok, nothing for any other state.
+test_skill_settings_read_snippet() { local snip='{ IFS= read -r st; [ "$st" = STATE=ok ] && cat; true; }'
+  t grep -qF -- "$snip" "$D"
+  t [ "$(printf 'STATE=ok\nA\nB\n' | bash -c "$snip")" = "$(printf 'A\nB')" ]
+  t [ -z "$(printf 'STATE=dirty\nA\n' | bash -c "$snip")" ]; t [ -z "$(printf '' | bash -c "$snip")" ]; }
+# Step 4b keeps only the missions that just ran.
+test_skill_second_snapshot_filter() { local f
+  f="$(grep -o "'.missions |= map([^']*)'" "$D" | head -1)"; t [ -n "$f" ]
+  t [ "$(printf '{"missions":[{"id":"GH-1"},{"id":"GH-2"},{"id":"GH-3"}]}' | jq -c --argjson ids '["GH-1","GH-3"]' "${f//\'/}" | jq -c '[.missions[].id]')" = '["GH-1","GH-3"]' ]; }
+
 for f in $(declare -F | awk '/ test_/{print $3}'); do "$f"; done
 echo "dispatch: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

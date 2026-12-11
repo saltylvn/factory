@@ -6,7 +6,7 @@ disable-model-invocation: true
 allowed-tools: Bash(bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh:*)
 metadata:
   team: special-ops
-  linear: none
+  queue: none
   agent-name: overwatch
   exempt-from-kill-switch-check: "true"
 ---

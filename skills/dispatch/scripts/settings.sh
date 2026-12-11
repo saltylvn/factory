@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Factory settings: reads the "Factory settings" Linear doc (markdown) and prints the mode and per-repo settings.
-# Usage: settings.sh [file]   (no file -> stdin; dispatch passes the get_document markdown)
+# Factory settings: reads the settings file ops/factory-settings.md (markdown) and prints the mode and per-repo settings.
+# Usage: settings.sh [file]   (no file -> stdin; dispatch passes the copy settings-main.sh read and verified on main)
 # Prints:  MODE=guarded|express, then one "REPO <owner/repo> <guarded|express|prototype|off>" line per listed repo.
 #          Unlisted repos print nothing and mean guarded.
 # Anything missing or invalid (no json block, more than one, bad JSON, bad version/enum/repo name)

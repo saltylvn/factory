@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Express auto-approval (OPS-85): decides which Backlog tickets dispatch moves to Todo on its own.
 # Deterministic (jq only), no model judgment. Reuses approve-check.sh for the state/label gate.
-# Stdin: {doc: "<Factory settings doc markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}], description}]}
-#        project = the Linear project name; blockers = every blockedBy issue with its status name;
-#        description = the ticket description exactly as get_issue returns it (string or null; the key is required,
-#        a missing key is bad input, exit 2, never scope=none).
+# Stdin: {doc: "<Factory settings markdown>", tickets: [{id, state, labels[], project, blockers: [{id, state}], description}]}
+#        (queue-github.sh tickets backlog, plus doc) project = the project name; blockers = every blocking issue with its
+#        state name; description = the ticket description exactly as the queue returns it (string or null; the key is
+#        required, a missing key is bad input, exit 2, never scope=none).
 # Out:   {mode, approve: [ids], skip: [{id, reason}], comment: "[Overwatch] Auto-approved (Express)",
 #         comments: {<approved id>: "<comment> scope=<hash|none>"}} (scope revision, OPS-140: hash by
 #        skills/approve/scripts/scope-hash.sh --json; none when there is no description or no Acceptance criteria heading).
@@ -12,8 +12,6 @@
 #        every blocker is Done; its project's repo (ops/projects.tsv) is set to express or prototype (settings.sh,
 #        so the locked rules apply). Unlisted repo = guarded. Reasons: not-backlog|human|no-agent-ok|blocked|
 #        unknown-project|repo-<guarded|off>. Guarded or unreadable settings -> approve nothing.
-#        Express but the doc is not the one settings-audit.sh audited this run (OPS-170) -> approve nothing and
-#        print held: "settings-changed-unaudited".
 #        Express but ops/dispatch.env on disk differs from the local HEAD (OPS-192) -> approve nothing, held
 #        "settings-dirty". Express but the copy merged on the remote main branch cannot be read and verified (OPS-238:
 #        unreachable, missing, sha/size mismatch; or no local git checkout) -> held "settings-unreadable".
@@ -50,11 +48,6 @@ case "$main_state" in
   STATE=dirty) held settings-dirty ;;
   *) held settings-unreadable ;;   # unreadable or any unexpected output
 esac
-# OPS-170: only the exact doc text settings-audit.sh audited this run; otherwise approve nothing.
-if ! jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify; then
-  jq -cn --arg c "$C" '{mode: "express", approve: [], skip: [], comment: $c, comments: {}, held: "settings-changed-unaudited"}'
-  echo "auto-approve.sh: settings-changed-unaudited; approving nothing" >&2; exit 0
-fi
 repos="$({ grep -E '^REPO ' <<<"$settings" || true; } | jq -Rn '[inputs | split(" ") | {key: (.[1] | ascii_downcase), value: .[2]}] | from_entries')"
 registry="$({ grep -v '^#' "$root/ops/projects.tsv" 2>/dev/null || true; } \
   | jq -Rn '[inputs | split("\t") | select(length >= 2) | {key: .[0], value: (.[1] | ascii_downcase)}] | from_entries')"

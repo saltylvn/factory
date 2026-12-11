@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Merge gate (OPS-88): in Express, a PR merges only when this script proves every check below passes (the five numbered ones, plus identity and attest). No agent judges it.
 # Usage:
-#   merge-gate.sh <owner/repo> <pr>   stdin: {"doc": "<Factory settings doc markdown>", "ticket": {"id": "OPS-N", "labels": [...]}}
+#   merge-gate.sh <owner/repo> <pr>   stdin: {"doc": "<Factory settings markdown>", "ticket": {"id": "GH-N", "labels": [...]}}
 #   merge-gate.sh watch               the post-merge watch: main CI of every auto-merge not yet seen green or red
 # Checks, every time, in this order (the first failure is the REASON):
 #   1 ci        CI green on the head commit (gh statusCheckRollup: non-empty, all SUCCESS/NEUTRAL/SKIPPED)
@@ -17,14 +17,13 @@
 #               unreachable remote, a missing remote file or content that does not match its sha/size holds
 #               REASON=settings-unreadable. Fail closed.
 #   4 settings  MERGE_GATE_ENABLED=1 in the remote copy of ops/dispatch.env (unset until OPS-165 merges); settings.sh: repo is express
-#               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists;
-#               the doc must be the one settings-audit.sh audited this run, else REASON=settings-changed-unaudited
+#               (and MODE=express) or prototype (exempt from the mode); held while logs/express-paused exists
 #   5 risk      risk-check.sh <repo> <pr> [prototype] exits 0, and the head is unchanged after it
 # All pass -> gh pr merge --squash --match-head-commit <head> (a push after the checks makes the merge fail),
 #   body "Merged-by: merge-gate"; appends "<now>\t[Overwatch] Auto-merged <repo>#<n>" to logs/dispatch.log
 #   (budget.sh and metrics.sh skip that line), records it in logs/merge-gate.tsv; ticket -> Done.
-# Output: "GATE=merge|hold|skip REASON=<...>", "DETAIL=<...>", then last "ACTIONS=<json>": the Linear changes for
-#   dispatch to apply, [{id, state, comment}] (never Linear calls from here). A hold moves the ticket to Needs
+# Output: "GATE=merge|hold|skip REASON=<...>", "DETAIL=<...>", then last "ACTIONS=<json>": the queue changes for
+#   dispatch to apply, [{id, state, comment}] (never queue writes from here). A hold moves the ticket to Needs
 #   Commander once per head commit and reason (logs/merge-gate.tsv); a repeat prints ACTIONS=[].
 # Fail closed: anything missing or unreadable is a hold on the check that needed it (bad stdin/args: REASON=input).
 # Strict identity (SLTY-179): the registry (ops/identities.tsv, identity.sh, verify-actors.sh) must be byte-identical to
@@ -307,8 +306,6 @@ case "${set_:-guarded}" in
   express) [ "$mode" = express ] || hold settings "repo is express but the mode is ${mode:-unreadable}" ;;
   *) hold settings "repo is ${set_:-guarded} (unlisted means guarded)" ;;
 esac
-jq -r .doc <<<"$input" | bash "$here/settings-audit.sh" verify 2>/dev/null \
-  || hold settings-changed-unaudited "the settings doc has no matching War Room Setup audit this run (OPS-170)"
 
 # 5. risk
 risk="$(bash "$here/risk-check.sh" "$repo" "$pr" ${lane:+"$lane"} 2>/dev/null)" \

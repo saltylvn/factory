@@ -7,7 +7,7 @@ agent: overwatch
 background: false
 metadata:
   team: special-ops
-  linear: read
+  queue: read
   agent-name: overwatch
 ---
 

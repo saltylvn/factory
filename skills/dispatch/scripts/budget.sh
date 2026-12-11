@@ -1,29 +1,30 @@
 #!/usr/bin/env bash
-# Dispatcher daily budget and run log (one line per run) in logs/dispatch.log, mirrored to Linear.
+# Dispatcher daily budget and run log (one line per run) in logs/dispatch.log, mirrored to the log issue on GitHub.
 #   budget.sh check < comments.json -> breacher_left=N actions_left=N run_breacher=N run_actions=N escalated=yes|no mode=normal|sprint|express|express-sprint [drift=yes]
 #                                    stdin: the log issue's comments as a JSON array of {body, createdAt}.
 #                                    Only bodies that START with "[Overwatch] Dispatch run " count, parsed
 #                                    with the same line rules (tabs or spaces between fields). Each counter
-#                                    uses max(local, Linear) for today, so deleting or truncating the local
+#                                    uses max(local, log issue) for today, so deleting or truncating the local
 #                                    log never raises the budget. drift=yes when the two disagree.
-#                                    Missing or invalid stdin -> exit 2 (no Linear, no dispatch).
+#                                    Missing or invalid stdin -> exit 2 (no dispatch). The comments come from
+#                                    `queue-github.sh trail <log issue>`.
 #                                    exit 4 when no actions are left today (stop; escalate once)
 #   budget.sh log <deferred> [OPS-N:agent:action:outcome[:dur=<s>:tok=<n|->:fix=<n|->:round=<n|->][:ord=<key>] ...]
 #                                 -> appends this run's line and prints it; a malformed item or metric -> exit 2
 #   budget.sh escalated           -> records that today's cap was escalated (once per day)
-#   budget.sh issue               -> prints the Linear log issue id (DISPATCH_LOG_ISSUE in ops/dispatch.env)
+#   budget.sh issue               -> prints the log issue id, GH-<n> (DISPATCH_LOG_ISSUE in ops/dispatch.env)
 # Eval lane (OPS-110), separate from the dispatch budget; caps from `caps.sh eval`:
 #   budget.sh eval-check < comments.json -> cases_left=N breacher_left=N run_sentinel=N run_breacher=N [drift=yes]
 #                                    stdin: the eval log issue's comments as [{body, createdAt}]. Only bodies
 #                                    that START with "[Overwatch] Eval run " count; their first line must be
 #                                    "<sentinel|breacher> <runId> passed=<p>/<n>" (n cases), dated by createdAt
-#                                    in DISPATCH_NOW's offset. Counts use max(local, Linear) for today.
+#                                    in DISPATCH_NOW's offset. Counts use max(local, log issue) for today.
 #                                    exit 3 when the kill switch (or legacy .stand-down) is on (checked first),
 #                                    exit 4 when no cases are left today, exit 2 on bad input or a corrupt log.
 #   budget.sh eval-log <sentinel|breacher> <cases> <passed> <runId>
 #                                 -> appends "<ts>\tsuite=..\tcases=..\tpassed=..\trun=.." to EVAL_LOG
 #                                    (default $FACTORY_ROOT/logs/evals.log) and prints it; bad args -> exit 2
-#   budget.sh eval-issue          -> prints the Linear eval log issue id (EVAL_LOG_ISSUE in ops/dispatch.env)
+#   budget.sh eval-issue          -> prints the eval log issue id, GH-<n> (EVAL_LOG_ISSUE in ops/dispatch.env)
 # "Today" is the local date of DISPATCH_NOW. Env: DISPATCH_LOG (default ~/Builder/logs/dispatch.log),
 # DISPATCH_DAILY_BREACHER, DISPATCH_DAILY_ACTIONS (defaults from caps.sh: 6/20, or the sprint/express values),
 # MODE lines (mode.sh, one per run) are skipped when counting.
@@ -65,8 +66,8 @@ used() {
   [ -f "$log" ] || { echo "0 0 no"; return; }
   count "$log" || die "run log is corrupt: $log"
 }
-# linear -> same counts from the log issue's comments on stdin (fail closed).
-linear() {
+# trail -> same counts from the log issue's comments on stdin (fail closed).
+trail() {
   local input lines
   [ -t 0 ] && die "check needs the log issue's comments as JSON on stdin"
   input="$(cat)"
@@ -76,7 +77,7 @@ linear() {
         | (.body // "") | select(type == "string" and startswith($p))
         | ltrimstr($p) | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; "\t") ]
     | join("\n")' <<<"$input" 2>/dev/null)" || die "comments must be a JSON array of {body, createdAt}"
-  count <(printf '%s\n' "$lines") || die "a Linear dispatch run comment is malformed"
+  count <(printf '%s\n' "$lines") || die "a dispatch run comment on the log issue is malformed"
 }
 min() { [ "$1" -lt "$2" ] && echo "$1" || echo "$2"; }
 # cfg_issue KEY -> the issue id from ops/dispatch.env. Read KEY=VALUE only; never source the file.
@@ -107,8 +108,8 @@ eval_used() {
   [ -f "$elog" ] || { echo "0 0"; return; }
   eval_count "$elog" || die "eval log is corrupt: $elog"
 }
-# eval_linear -> same counts from the eval log issue's comments on stdin (fail closed).
-eval_linear() {
+# eval_trail -> same counts from the eval log issue's comments on stdin (fail closed).
+eval_trail() {
   local input tz off
   [ -t 0 ] && die "eval-check needs the eval log issue's comments as JSON on stdin"
   tz="${now:19}"; off=0
@@ -133,7 +134,7 @@ eval_linear() {
 case "${1:-}" in
   check)
     u="$(used)" || exit 2; read -r lb la lesc <<<"$u"
-    r="$(linear)" || exit 2; read -r rb_ ra_ resc <<<"$r"
+    r="$(trail)" || exit 2; read -r rb_ ra_ resc <<<"$r"
     ub=$(( lb > rb_ ? lb : rb_ )); ua=$(( la > ra_ ? la : ra_ ))
     esc=no; if [ "$lesc" = yes ] || [ "$resc" = yes ]; then esc=yes; fi
     drift=""; if [ "$lb" -ne "$rb_" ] || [ "$la" -ne "$ra_" ]; then drift=" drift=yes"; fi
@@ -160,7 +161,7 @@ case "${1:-}" in
     if [ -e "$froot/.kill-switch" ] || [ -e "$froot/.stand-down" ]; then echo "budget.sh: kill switch on, no evals" >&2; exit 3; fi
     read -r ers erb edc edb <<<"$(bash "$(dirname "$0")/caps.sh" eval)"
     u="$(eval_used)" || exit 2; read -r lc lb <<<"$u"
-    r="$(eval_linear)" || exit 2; read -r rc_ rb_ <<<"$r"
+    r="$(eval_trail)" || exit 2; read -r rc_ rb_ <<<"$r"
     uc=$(( lc > rc_ ? lc : rc_ )); ub=$(( lb > rb_ ? lb : rb_ ))
     drift=""; if [ "$lc" -ne "$rc_" ] || [ "$lb" -ne "$rb_" ]; then drift=" drift=yes"; fi
     cl=$(( edc > uc ? edc - uc : 0 )); bl=$(min "$(( edb > ub ? edb - ub : 0 ))" "$cl")
