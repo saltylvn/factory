@@ -168,7 +168,7 @@ test_tickets_null_body_is_null() { fresh; jq -cn '{number: 22, body: null, state
   t [ "$(bash "$qg" tickets backlog 2>/dev/null | jq -c '.tickets[0].description')" = null ]; }
 test_tickets_needs_commander() { fresh; iss 30 state:needs-commander agent-ok,project:Factory | list state_needs-commander
   t [ "$(bash "$qg" tickets needs-commander 2>/dev/null | jq -c '.tickets[0] | [.id, .state, .labels]')" = '["GH-30","Needs Commander",["agent-ok"]]' ]; }
-test_tickets_unknown_state_is_usage_error() { fresh; t [ "$(code bash "$qg" tickets done)" -eq 2 ]; t [ "$(code bash "$qg" tickets)" -eq 2 ]; }
+test_tickets_unknown_state_is_usage_error() { fresh; t [ "$(code bash "$qg" tickets 'done')" -eq 2 ]; t [ "$(code bash "$qg" tickets)" -eq 2 ]; }
 
 # ---- trail: the log issue's comments for budget.sh ----
 test_trail_oldest_first_with_both_pages() { fresh
