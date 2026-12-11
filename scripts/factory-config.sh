@@ -25,7 +25,7 @@ def datechk($p): getpath($p) as $v
        or (try ($v + "T00:00:00Z" | fromdate | strftime("%Y-%m-%d")) catch "") != $v
     then pth($p) + ": must be a real YYYY-MM-DD date" else empty end;
 def issuechk($p): getpath($p) as $v
-  | if ($v | type) != "string" or ($v | test("^OPS-[0-9]+$") | not) then pth($p) + ": must be OPS-<n>" else empty end;
+  | if ($v | type) != "string" or ($v | test("^GH-[0-9]+$") | not) then pth($p) + ": must be GH-<n>" else empty end;
 def stagechk($s): ["stages", $s] as $b
   | (getpath($b) | type) as $ty
   | if $ty != "object" then pth($b) + ": missing"

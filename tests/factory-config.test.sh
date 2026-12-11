@@ -39,6 +39,7 @@ test_at_ceiling_ok()       { mut '.caps.sprint.dailyBreacher = 25'; t bash "$fc"
 test_bad_date()            { t bad '.caps.sprint.until = "12/14/2026"' 'caps.sprint.until'; }
 test_impossible_date()     { t bad '.caps.sprint.until = "2026-13-45"' 'caps.sprint.until'; }
 test_bad_log_issue()       { t bad '.logIssues.dispatch = "93"' 'logIssues.dispatch'; }
+test_bad_log_issue_old_id() { t bad '.logIssues.dispatch = "OPS-93"' 'logIssues.dispatch'; }   # Linear ids are gone (2026-12-11)
 test_bad_log_issue_inj()   { t bad '.logIssues.eval = "OPS-1; rm"' 'logIssues.eval'; }
 test_missing_stage()       { t bad 'del(.stages.review)' 'stages.review'; }
 test_bad_model()           { t bad '.stages.plan.model = "gpt"' 'stages.plan.model'; }
@@ -53,7 +54,7 @@ test_time_string()         { t bad '.stages.check.timeLimitMin = "5"' 'stages.ch
 test_first_bad_path()      { mut '.version = 3 | .stages.plan.model = "x"'; local out; out="$(bash "$fc" validate "$tmp/m.json" 2>&1 || true)"; t m "$out" "*version*"; t nm "$out" "*stages.plan.model*"; }
 
 test_get_scalar()          { t [ "$(bash "$fc" get caps.normal.dailyBreacher "$real")" = 6 ]; }
-test_get_string()          { t [ "$(bash "$fc" get logIssues.dispatch "$real")" = OPS-93 ]; }
+test_get_string()          { t [ "$(bash "$fc" get logIssues.dispatch "$real")" = GH-188 ]; }
 test_get_nested()          { t [ "$(bash "$fc" get stages.plan.agent "$real")" = planner ]; }
 test_get_missing()         { local rc=0; bash "$fc" get stages.nope.agent "$real" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]; }
 test_get_object_rejected() { local rc=0; bash "$fc" get caps "$real" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]; }
