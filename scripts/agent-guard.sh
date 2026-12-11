@@ -270,6 +270,10 @@ case "$role" in
   *) block "unknown role" ;;
 esac
 
+# The queue writer (skills/dispatch/scripts/queue-github-write.sh) runs only from dispatch's own scripts, never from an agent:
+# an agent that ran it would pass app-token.sh's caller check (the parent really is the writer) and write the queue as the
+# Dispatcher App. Every role is blocked from any command that names it.
+rules+=("queue-github-write\\.sh")   # the file name, so tests/queue-github-write.test.sh stays runnable
 rules+=("${spoof_rules[@]}")   # OPS-254: every role, breacher too (its ship scripts must not run under a caller's start-up code)
 
 # OPS-239: the role rules read the command, not the data in a quoted heredoc body (a Sentinel review may say "git commit" or

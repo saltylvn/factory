@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test fixture (OPS-238): what `gh api repos/<o>/<r>/contents/ops/dispatch.env?ref=refs/heads/main` returns, built from a local
 # file that stands in for the copy merged on the remote default branch. No network.
-# Usage: gh-contents.sh <file>
+# Usage: gh-contents.sh <file>      (REMOTE_PATH = the repo path it claims to be, default ops/dispatch.env)
 # Env: REMOTE_MODE = ok (default) | fail (HTTP 502) | dir (a directory entry) | badsha (sha of other content) |
 #      badsize (size off by one) | badjson (not JSON) | nocontent (encoding "none", as for a file over 1 MB).
 # A missing <file> is HTTP 404, exit 1, like GitHub.
@@ -19,5 +19,6 @@ case "$mode" in
   badsize) size=$((size + 1)) ;;
 esac
 enc=base64; [ "$mode" != nocontent ] || { enc=none; content=""; }
-jq -n --arg c "$content" --arg s "$sha" --argjson n "$size" --arg e "$enc" \
-  '{type: "file", name: "dispatch.env", path: "ops/dispatch.env", encoding: $e, content: $c, sha: $s, size: $n}'
+rp="${REMOTE_PATH:-ops/dispatch.env}"
+jq -n --arg c "$content" --arg s "$sha" --argjson n "$size" --arg e "$enc" --arg p "$rp" \
+  '{type: "file", name: ($p | split("/") | last), path: $p, encoding: $e, content: $c, sha: $s, size: $n}'

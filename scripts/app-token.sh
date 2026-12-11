@@ -7,6 +7,7 @@
 #   breacher  contents:write  pull_requests:write   callers: breach-push.sh, breach-pr.sh
 #   sentinel  contents:read   pull_requests:write   callers: skills/sentinel/scripts/review.sh (arrives with Identities 2)
 #   merger    contents:write  pull_requests:write   callers: skills/dispatch/scripts/merge-gate.sh
+#   dispatch  issues:write    (labels, comments, issues, milestones, dependencies)   callers: skills/dispatch/scripts/queue-github-write.sh
 # Other roles (commander, overwatch, planner, recon) have no GitHub App token: exit 2.
 # Config in ${FACTORY_CONFIG_DIR:-~/.config/factory}: breacher uses app.env + agent-app.pem (unchanged);
 #   other roles use app-<role>.env + app-<role>.pem. The .env holds FACTORY_APP_ID, FACTORY_APP_INSTALLATION_ID,
@@ -53,6 +54,9 @@ case "$role" in
   merger)   perms='{"contents":"write","pull_requests":"write"}'
             allowed="skills/dispatch/scripts/merge-gate.sh"
             envname=app-merger.env; keyname=app-merger.pem ;;
+  dispatch) perms='{"issues":"write"}'
+            allowed="skills/dispatch/scripts/queue-github-write.sh"
+            envname=app-dispatch.env; keyname=app-dispatch.pem ;;
   *) usage ;;
 esac
 die() { echo "app-token: $1" >&2; exit 8; }

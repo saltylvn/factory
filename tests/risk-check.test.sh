@@ -84,6 +84,7 @@ test_rails_new_test()       { pr 1 0 tests/brand-new.test.sh:ADDED; run; risky "
 test_fixture_not_rail()     { pr 1 0 tests/fixtures/x.json; run; low; }
 test_rails_skill()        { pr 1 0 skills/recon/SKILL.md; run; risky "matches skills/*/SKILL.md"; }
 test_rails_dispatch_env()  { pr 1 0 ops/dispatch.env; run; risky "ops/dispatch.env matches ops/dispatch.env"; }
+test_rails_factory_settings() { pr 1 0 ops/factory-settings.md; run; risky "ops/factory-settings.md matches ops/factory-settings.md"; }
 test_rails_registry()     { pr 1 0 toolbox/registry.md; run; risky "toolbox/registry.md matches toolbox/registry.md"; }
 test_rails_claude_md()    { pr 1 0 projects/x/CLAUDE.md; run; risky "matches CLAUDE.md"; }
 test_ci_workflow()        { pr 1 0 .github/workflows/ci.yml; run; risky "matches .github/*"; }

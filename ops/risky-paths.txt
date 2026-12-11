@@ -55,6 +55,8 @@ scripts/linear-token.sh
 scripts/trust-check.sh
 ops/sprint.env
 ops/dispatch.env
+# The Factory settings (mode and per-repo settings; phase 6 moved them out of Linear into the repo).
+ops/factory-settings.md
 # Static Factory config and the script that validates it (OPS-158).
 ops/factory.json
 scripts/factory-config.sh
