@@ -21,8 +21,8 @@ w.writerow([i, "team", title, desc, status, "", prio, "", proj, "someone", "", l
 EOF
 }
 mk() { { printf '\xef\xbb\xbf%s\n' "$HEAD"; cat; } > "$tmp/in.csv"; }   # the export starts with a BOM; the tool must strip it (a BOM left in would rename the first column)
-run() { rc=0; python3 -I "$py" "$1" "$tmp/in.csv" "$tmp/projects.tsv" >"$tmp/out" 2>"$tmp/err" || rc=$?; }
-plan() { run plan; }
+run() { rc=0; python3 -I "$py" "$1" "$tmp/in.csv" "$tmp/projects.tsv" "${@:2}" >"$tmp/out" 2>"$tmp/err" || rc=$?; }
+plan() { run plan "$@"; }
 j() { jq -r "$1" "$tmp/out"; }
 
 base() {
@@ -97,6 +97,17 @@ test_a_label_the_writer_would_refuse_is_a_problem() {
   { row SLTY-26 'T' 'b' Todo 'No priority' 'Bad<>' '' '' '' ''; } | mk
   printf 'Bad<>\tsaltylvn/x\t.\t-\tready\t-\n' >> "$tmp/projects.tsv"; plan
   t [ "$rc" -eq 1 ]; t grep -q "SLTY-26: label 'project:Bad<>' is not allowed" "$tmp/err"; }
+
+test_skip_leaves_a_ticket_out_and_drops_blockers_on_it() { base; plan --skip SLTY-10
+  t [ "$rc" -eq 0 ]; t [ "$(j '[.[].linear_id] | join(",")')" = "SLTY-12" ]; t [ "$(j '.[0].blocked_by | length')" = 0 ]
+  run table --skip SLTY-10; t grep -q '1 skipped by request' "$tmp/out"; }
+
+test_skip_with_a_name_that_is_not_an_open_ticket_is_a_problem() { base
+  plan --skip SLTY-11; t [ "$rc" -eq 1 ]; t [ ! -s "$tmp/out" ]; t grep -q 'SLTY-11: --skip names no open ticket' "$tmp/err"   # done, so nothing to skip
+  plan --skip SLTY-999; t [ "$rc" -eq 1 ]; }
+
+test_a_malformed_skip_is_a_usage_error() { base
+  plan --skip 'not an id'; t [ "$rc" -eq 2 ]; plan --skip ''; t [ "$rc" -eq 2 ]; plan --skip; t [ "$rc" -eq 2 ]; plan --only SLTY-10; t [ "$rc" -eq 2 ]; }
 
 test_usage_errors_exit_2() {
   rc=0; python3 -I "$py" >/dev/null 2>&1 || rc=$?; t [ "$rc" -eq 2 ]

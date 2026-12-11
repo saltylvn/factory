@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Plan the move of open Linear tickets to GitHub issues (phase 6). Reads a Linear CSV export; writes nothing.
 
-  python3 -I scripts/migrate-linear-csv.py table <export.csv> <ops/projects.tsv>   the dry-run list for a human
-  python3 -I scripts/migrate-linear-csv.py plan  <export.csv> <ops/projects.tsv>   JSON for the apply step
+  python3 -I scripts/migrate-linear-csv.py table <export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2]   the dry-run list for a human
+  python3 -I scripts/migrate-linear-csv.py plan  <export.csv> <ops/projects.tsv> [--skip SLTY-1,SLTY-2]   JSON for the apply step
+
+--skip leaves the named open tickets out (they stay in the CSV archive); a name that is not an open ticket is a problem
+(a typo must not silently migrate what the user meant to leave).
 
 One issue per OPEN Linear ticket (Backlog, Todo, In Progress, In Review, Needs Commander). Done, Canceled and
 Duplicate tickets stay in the CSV, which is the archive. Each planned issue carries the data model of
@@ -49,7 +52,7 @@ def split_ids(cell):
     return [x.strip() for x in (cell or "").split(",") if x.strip()]
 
 
-def build(csv_path, projects_path):
+def build(csv_path, projects_path, skip=()):
     projects = registry_projects(projects_path)
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
@@ -68,6 +71,12 @@ def build(csv_path, projects_path):
             continue
         items.append(r)
     items.sort(key=lambda r: int(r["ID"].rsplit("-", 1)[1]))
+    for sid in skip:
+        if not any(r["ID"] == sid for r in items):
+            problems.append(f"{sid}: --skip names no open ticket")
+    if skip:
+        skipped["skipped by request"] = sum(1 for r in items if r["ID"] in skip)
+        items = [r for r in items if r["ID"] not in skip]
     open_ids = {r["ID"] for r in items}
     plan = []
     for r in items:
@@ -125,10 +134,17 @@ def table(plan, skipped, problems):
 
 
 def main(argv):
+    skip = []
+    if len(argv) == 6 and argv[4] == "--skip":
+        skip = [x for x in argv[5].split(",") if x]
+        argv = argv[:4]
+        if not skip or not all(ID_RE.match(x) for x in skip):
+            print("--skip takes a comma-separated list of Linear ids", file=sys.stderr)
+            return 2
     if len(argv) != 4 or argv[1] not in ("table", "plan"):
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         return 2
-    plan, skipped, problems = build(argv[2], argv[3])
+    plan, skipped, problems = build(argv[2], argv[3], set(skip))
     if argv[1] == "plan":
         if problems:
             for x in problems:
