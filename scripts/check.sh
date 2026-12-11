@@ -1,7 +1,22 @@
 #!/usr/bin/env bash
-# The same checks CI runs. Usage: bash scripts/check.sh
+# The same checks CI runs. Usage: bash scripts/check.sh [--changed <base>]
+#   --changed <base>  step 6 runs only the script tests the change from <base> affects (scripts/affected-tests.sh reads
+#                     ops/test-map.tsv); every other step runs as usual. Anything it cannot decide, and any failure of the
+#                     selector, runs every test (fail closed). No flag: every test, as CI runs on main. (GH-178)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+changed_base=""; want_base=0
+for a in "$@"; do
+  if (( want_base )); then
+    [[ "$a" != -* && "$a" =~ ^[A-Za-z0-9._/@^~{}+-]+$ ]] || { echo "check.sh: --changed needs a base ref, got: $a" >&2; exit 2; }
+    changed_base="$a"; want_base=0; continue
+  fi
+  case "$a" in
+    --changed) want_base=1 ;;
+    *) echo "check.sh: unknown argument: $a" >&2; echo "usage: bash scripts/check.sh [--changed <base>]" >&2; exit 2 ;;
+  esac
+done
+(( ! want_base )) || { echo "check.sh: --changed needs a base ref" >&2; echo "usage: bash scripts/check.sh [--changed <base>]" >&2; exit 2; }
 # Local runs share one Mac: hold one of CHECK_SLOTS machine-wide slots (default 3) for the whole run.
 # CI has its own runner; CHECK_SLOT_HELD marks the re-run inside the slot. (SLTY-270)
 if [[ -z "${CI:-}" && -z "${CHECK_SLOT_HELD:-}" ]]; then
@@ -43,7 +58,34 @@ bash scripts/lint-skills.sh || fail=1
 
 echo "6. Script tests"
 # Concurrent, at most CHECK_JOBS at a time; results print in file order (scripts/run-script-tests.sh).
-bash scripts/run-script-tests.sh tests || fail=1
+run_all_tests=1
+if [[ -n "$changed_base" ]]; then
+  # Only the tests the change affects. Every doubt falls back to run_all_tests=1: a selector that is missing, crashes, prints
+  # something else, a short list or a test that is not a tests/*.test.sh file.
+  plan="$(bash scripts/affected-tests.sh "$changed_base" 2>/dev/null)" || plan=""
+  plan_head="$(head -n 1 <<<"$plan")"
+  if [[ "$plan_head" =~ ^mode=some\ count=([0-9]+)\ total=([0-9]+)$ ]]; then
+    plan_count="${BASH_REMATCH[1]}"; plan_total="${BASH_REMATCH[2]}"
+    plan_tests=(); plan_ok=1
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      [[ "$f" =~ ^tests/[A-Za-z0-9._-]+\.test\.sh$ && -f "$f" ]] || plan_ok=0
+      plan_tests+=("$f")
+    done < <(tail -n +2 <<<"$plan")
+    if (( plan_ok )) && (( ${#plan_tests[@]} == plan_count )); then
+      run_all_tests=0
+      echo "  --changed $changed_base: $plan_count of $plan_total tests are affected"
+      if (( plan_count > 0 )); then bash scripts/run-script-tests.sh tests "${plan_tests[@]}" || fail=1; fi
+    else
+      echo "  --changed $changed_base: the selection could not be trusted; running every test"
+    fi
+  elif [[ "$plan_head" =~ ^mode=full\ reason=(.*)$ ]]; then
+    echo "  --changed $changed_base: running every test (${BASH_REMATCH[1]})"
+  else
+    echo "  --changed $changed_base: no usable selection; running every test"
+  fi
+fi
+if (( run_all_tests )); then bash scripts/run-script-tests.sh tests || fail=1; fi
 
 echo "7. Lessons entries match the format, newest first"
 bash scripts/lessons-format.sh || fail=1

@@ -212,6 +212,31 @@ test_fresh_ownerless_slot_is_waited_for() {
   t [ "$(nslots)" -eq 0 ]
 }
 
+# GH-178: an explicit list of test files runs only those, in the order given; anything not a test file in the folder fails closed.
+test_explicit_list_runs_only_those() {
+  bash "$runner" "$fake" "$fake/c.test.sh" "$fake/a.test.sh" >"$tmp/o8" 2>&1; local rc=$?
+  t [ "$rc" -eq 0 ]
+  t has "$tmp/o8" "a-pass: 3 passed, 0 failed"; t has "$tmp/o8" "c-slow: 1 passed, 0 failed"
+  t lacks "$tmp/o8" "b-fail"; t lacks "$tmp/o8" "d-noisy"
+  # the results follow the order given
+  t [ "$(line_of "$tmp/o8" c-slow)" -lt "$(line_of "$tmp/o8" a-pass)" ]
+}
+test_explicit_list_failure_exits_one() {
+  bash "$runner" "$fake" "$fake/a.test.sh" "$fake/b.test.sh" >"$tmp/o9" 2>&1; t [ $? -eq 1 ]
+  t has "$tmp/o9" "failed: $fake/b.test.sh (exit 1)"
+}
+test_explicit_list_rejects_bad_names() {
+  bash "$runner" "$fake" "$fake/nope.test.sh" >/dev/null 2>&1; t [ $? -eq 2 ]                  # a test that does not exist
+  printf '#!/usr/bin/env bash\necho hi\n' >"$tmp/stray.sh"
+  bash "$runner" "$fake" "$tmp/stray.sh" >/dev/null 2>&1; t [ $? -eq 2 ]                        # not a *.test.sh
+  cp "$fake/a.test.sh" "$tmp/elsewhere.test.sh"
+  bash "$runner" "$fake" "$tmp/elsewhere.test.sh" >/dev/null 2>&1; t [ $? -eq 2 ]               # a test from another folder
+  bash "$runner" "$fake" "" >/dev/null 2>&1; t [ $? -eq 2 ]                                      # an empty name
+}
+test_explicit_list_dedupes() {
+  bash "$runner" "$fake" "$fake/a.test.sh" "$fake/a.test.sh" >"$tmp/o10" 2>&1; t [ "$(grep -c 'a-pass' "$tmp/o10")" -eq 1 ]
+}
+
 # ---- check.sh wiring (static: the full run is the check itself)
 test_check_sh_uses_both() {
   local c="$here/scripts/check.sh"
@@ -229,5 +254,6 @@ test_passthrough_and_release; test_limit_blocks_second_run; test_two_slots_run_t
 test_dead_holder_slot_is_reclaimed; test_ownerless_old_slot_is_reclaimed; test_term_releases_slot_and_stops_command
 test_term_stops_grandchildren; test_int_stops_command_and_releases_slot; test_reclaim_race_never_double_holds
 test_fresh_ownerless_slot_is_waited_for
+test_explicit_list_runs_only_those; test_explicit_list_failure_exits_one; test_explicit_list_rejects_bad_names; test_explicit_list_dedupes
 test_check_sh_uses_both
 echo "check-parallel: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

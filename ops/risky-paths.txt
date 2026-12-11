@@ -48,6 +48,10 @@ ops/projects.tsv
 ops/identities.tsv
 scripts/identity.sh
 scripts/run-script-tests.sh
+# Which tests run on a change (GH-178): the map, the selector and the CI entry point decide what the checks skip, so they are rails.
+ops/test-map.tsv
+scripts/affected-tests.sh
+scripts/ci-check.sh
 scripts/with-check-slot.sh
 scripts/verify-actors.sh
 scripts/app-token.sh

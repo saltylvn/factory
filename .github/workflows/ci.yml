@@ -5,6 +5,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  pull-requests: read  # scripts/ci-check.sh asks risk-check.sh, which reads the PR's file list (read-only)
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -14,6 +15,8 @@ jobs:
     timeout-minutes: 15  # headroom: the suite takes 8 to 10 min after #114; shard agent-guard, then lower this again (issue below)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # scripts/ci-check.sh diffs a PR against origin/<base> (GH-178)
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -22,5 +25,12 @@ jobs:
       - name: Install pilot deps
         working-directory: projects/_sandbox/strands-pilot
         run: npm ci
+      # Push to main and any risky PR run the full suite; a low-risk PR runs only the tests its diff affects (scripts/ci-check.sh).
       - name: Checks
-        run: bash scripts/check.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash scripts/ci-check.sh
