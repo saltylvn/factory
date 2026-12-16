@@ -103,7 +103,9 @@ fresh() { reap; rm -rf "$stub"; mkdir -p "$stub"; rm -f "$tmp/.kill-switch" "$tm
 ksrun() { local t0; t0="$(date +%s)"; set +e; "$BASH" "$ks" "$@" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; secs=$(( $(date +%s) - t0 )); }
 ncalls() { if [ -e "$stub/calls.log" ]; then wc -l < "$stub/calls.log" | tr -d ' '; else echo 0; fi; }
 body_reason() { sed -E 's/^\[Commander\] Kill switch on: (.*) since=[0-9TZ:-]+$/\1/' "$stub/last-body" 2>/dev/null || true; }
-dead() { [ -n "${1:-}" ] || return 1; local _; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+# dead <pid>: gone, or a zombie (killed, waiting for a PID 1 that does not reap orphans, as in CI containers).
+dead() { [ -n "${1:-}" ] || return 1; local _ st; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$1" 2>/dev/null || return 0
+  st="$(ps -o stat= -p "$1" 2>/dev/null || true)"; [[ "$st" == Z* ]] && return 0; sleep 0.1; done; return 1; }
 one_warning() { [ "$(wc -l < "$tmp/err" | tr -d ' ')" -eq 1 ] && grep -q '^kill-switch: warning: ' "$tmp/err"; }
 ISO='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 
