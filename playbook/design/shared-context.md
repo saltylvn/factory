@@ -70,7 +70,7 @@ Layer 0 is a shared hot file: every new script, skill, agent or decision changes
 | **b** | `skills/breach/scripts/brief.sh --role build` and `breach-start.sh` (one-call start: kill switch, ticket gate, mode fact, prepare or resume), with tests | merged (GH-229, #236) |
 | **c** | Breacher wiring: `skills: [breach]`, SKILL.md cut from 1,399 to about 870 words (every rule kept; 650 would have dropped rules), Step 1 is `breach-start.sh`, `ticket-ready.sh` run by Planner and (as a warning) `/approve`, Planner writes `Area:` and `Context:` | merged (GH-230, #237) |
 | **d** | `brief.sh --role review` and `sentinel-start.sh` (one-call start) for Sentinel and its Teams, `skills: [sentinel]`, Breacher's `Handoff:` block (`handoff.sh`), Sentinel's findings in the fix-round brief | GH-231 |
-| **e** | `brief.sh --role plan`, `research` and `status`; `skills:` preload for Planner, Recon and Overwatch | GH-232 |
+| **e** | `brief.sh --role plan`, `research` and `status`, with one-call starts (`plan-start.sh`, `recon-start.sh`, `status-start.sh`); Recon's `Findings:` block (`findings-block.sh`); `skills:` preload for Planner, Recon and Overwatch | GH-232 |
 | **f** | Refresh `speed-and-bottlenecks.md` with the after numbers for every role | GH-233 |
 
 Until the Factory is finished, these parts are built in the Commander's own session, not by Breacher (Commander, 2026-12-16).

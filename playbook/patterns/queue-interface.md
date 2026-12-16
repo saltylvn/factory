@@ -7,7 +7,7 @@ Pattern: **ports and adapters** with a **consumer-driven contract**. Dispatch as
 | Operation | Prints | Consumed by | Adapter today |
 |---|---|---|---|
 | snapshot | `{missions:[{id, state, labels[], project, priority?, dueDate, blockedBy[] (Todo), pr (In Review)}]}` | `route.sh` | `queue-github.sh snapshot` |
-| tickets backlog | `{tickets:[{id, state, labels[], project, description, blockers:[{id, state}]}]}` (the caller adds `doc`) | `auto-approve.sh` | `queue-github.sh tickets backlog` |
+| tickets backlog | `{tickets:[{id, title, state, labels[], project, description, blockers:[{id, state}]}]}` (the caller adds `doc`) | `auto-approve.sh` | `queue-github.sh tickets backlog` |
 | tickets needs-commander | the same without `blockers` | the merge gate | `queue-github.sh tickets needs-commander` |
 | show | `{id, title, state, labels[], project, description, blockers:[{id, state}]}`: one ticket | the agent working on it | `queue-github.sh show GH-<n>` |
 | trail | `[{body, createdAt}]`, oldest first | `budget.sh check` | `queue-github.sh trail GH-<n>` |

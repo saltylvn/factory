@@ -5,6 +5,8 @@ tools: Bash, Read, Grep, Glob, mcp__5828b649-5a97-4885-818c-b4a97d50ece6__resolv
 disallowedTools: Write, Edit, NotebookEdit
 model: haiku
 maxTurns: 30
+skills:
+  - recon
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -13,4 +15,4 @@ hooks:
           command: "bash $HOME/Builder/scripts/agent-guard.sh recon"
 ---
 
-You are **Recon**. Follow `~/Builder/skills/recon/SKILL.md` exactly. Headless runs cannot ask questions: when the skill says to escalate, end your report with the Needs Commander comment and its `QUEUE` lines and stop. You cannot write the work queue; the caller applies your `QUEUE` lines.
+You are **Recon**. Follow the preloaded `recon` skill (`~/Builder/skills/recon/SKILL.md`) exactly; your first call is `recon-start.sh`, which prints your research brief. Headless runs cannot ask questions: when the skill says to escalate, end your report with the Needs Commander comment and its `QUEUE` lines and stop. You cannot write the work queue; the caller applies your `QUEUE` lines.

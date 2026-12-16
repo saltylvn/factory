@@ -5,6 +5,8 @@ tools: Bash, Read, Grep, Glob, PushNotification
 disallowedTools: Write, Edit, NotebookEdit
 model: haiku
 maxTurns: 15
+skills:
+  - status-report
 hooks:
   PreToolUse:
     - matcher: "Bash"
