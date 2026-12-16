@@ -153,7 +153,7 @@ flowchart LR
 - **A ticket must be ready** before it is built: acceptance criteria, the files it touches and a short context, checked by a script.
 - **What is not shared:** the builder's reasoning never reaches the reviewer, so the reviewer forms its own view. Ticket text is always marked as data, never instructions.
 
-Built so far: the code map, the builder's brief, the one-call start and the ready check. Next: Sentinel's brief and the handoff between builder and reviewer, then Planner, Recon and Overwatch. Full design: [shared context](playbook/design/shared-context.md).
+Built so far: the code map, the builder's and the reviewer's briefs, a one-call start for both, the handoff between them and the ready check. Next: Planner, Recon and Overwatch. Full design: [shared context](playbook/design/shared-context.md).
 
 ## Why trust AI agents? Layers of safety
 

@@ -148,7 +148,7 @@ Solid lines run today. Shared context is what every agent loads before it acts, 
 | Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | built, report-only; enforcing after the cutover (v2.0) |
 | Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
 | Audit trail | Human-on-the-loop needs every action and its reason visible | live |
-| Shared context (context engineering) | Every agent starts knowing what it needs: a shared code map, a preloaded role procedure, a compiled brief, handoffs between agents ([design](playbook/design/shared-context.md); baseline: 13 tool calls, 83 s before a builder's first edit) | building (GH-180): code map, builder brief, one-call start and definition of ready live; Sentinel brief and handoffs next (GH-231) |
+| Shared context (context engineering) | Every agent starts knowing what it needs: a shared code map, a preloaded role procedure, a compiled brief, handoffs between agents ([design](playbook/design/shared-context.md); baseline: 13 tool calls, 83 s before a builder's first edit) | building (GH-180): code map, builder and reviewer briefs, one-call starts, handoffs and definition of ready live; Planner, Recon and Overwatch briefs next (GH-232) |
 | **No bottlenecks, ever** (build rule) | The system moves at its slowest step: every design names it, every phase retro measures it, every one found gets a ticket. Limits and fixes: [speed and bottlenecks](playbook/patterns/speed-and-bottlenecks.md) | rule and evidence live; wired into `CLAUDE.md` by GH-184 |
 
 ## The team: Special Ops
