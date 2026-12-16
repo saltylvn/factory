@@ -66,6 +66,8 @@ scripts/factory-config.sh
 # The shared context generator and the cold-start metrics (GH-180): every agent loads the map, so it is a rail.
 scripts/codemap.sh
 scripts/agent-metrics.sh
+# The definition of ready that Planner and /approve run (GH-230).
+scripts/ticket-ready.sh
 # The prototype lane's dependency allowlist: adding a tool is a Commander decision.
 toolbox/registry.md
 CLAUDE.md

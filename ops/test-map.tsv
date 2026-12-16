@@ -374,3 +374,10 @@ tests/codemap.test.sh	tests/*.test.sh
 tests/codemap.test.sh	tests/fixtures/
 tests/agent-metrics.test.sh	tests/agent-metrics.test.sh
 tests/agent-metrics.test.sh	scripts/agent-metrics.sh
+tests/brief.test.sh	tests/brief.test.sh
+tests/brief.test.sh	skills/breach/scripts/brief.sh
+tests/breach-start.test.sh	tests/breach-start.test.sh
+tests/breach-start.test.sh	skills/breach/scripts/breach-start.sh
+tests/breach-start.test.sh	skills/breach/scripts/brief.sh
+tests/ticket-ready.test.sh	tests/ticket-ready.test.sh
+tests/ticket-ready.test.sh	scripts/ticket-ready.sh
