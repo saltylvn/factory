@@ -1,16 +1,43 @@
 # The Factory
 
-My agentic software building system: the playbook, tools, skills and templates that every project I build starts from, plus the agent runtime my products use.
+**An agentic software delivery system: AI agents plan, build, test and review code; tested scripts gate every approval and merge; a human keeps the decisions.**
 
-Lives at `~/Builder` on my Mac; this repo (`saltylvn/the-factory`, private) is its history and backup.
+The Factory is the playbook, tools, skills, templates and agent runtime that every project I build starts from. It lives at `~/Builder` on my Mac; this repo is its history and backup.
+
+![Status](https://img.shields.io/badge/status-v1.0%20built%20%26%20locally%20verified-629c5b) ![Budget](https://img.shields.io/badge/budget-%240%20(free%20tiers)-1d1d1d) ![License](https://img.shields.io/badge/license-MIT-78afd7)
+
+## At a glance
+
+### For leaders: the problem and the value
+| | |
+|---|---|
+| **The problem** | AI coding agents are fast but hard to trust: they can skip tests, review their own work, act under a person's account and merge anything. Most teams either keep a human on every step (slow) or trust the agent (risky). |
+| **What The Factory does** | It runs AI agents inside the same controls a strong engineering team uses: a written plan and acceptance criteria, tests first, an independent reviewer, least privilege, an audit trail and a human sign-off. The controls are code with tests, not instructions in a prompt. |
+| **What it changes** | My hands-on work per ticket drops to two decisions: approve it, then merge it. Planning, building, testing and review run between them, with up to 4 to 5 tickets built in parallel. Express mode (built, switched on at v2.0) takes low-risk tickets to zero touches while risky ones still wait for me. |
+| **Proof so far** | 141 merged pull requests, most built by the agents themselves; 66 test files guarding the scripts, gates and guard; 12 decision records; a threat model and runbooks; $0 spent. |
+| **Honest gaps** | Minutes saved per change versus doing it by hand are not measured yet: the first product tickets in 2027 will measure it. The final strict-mode proofs wait on GitHub Actions minutes (reset 2027-01-01). |
+
+### For engineers: what to look at
+| Area | What is here | Start with |
+|---|---|---|
+| **Orchestration** | Orchestrator-worker agents; routing is tested shell code (`route.sh`), not model judgment | [Architecture decision](playbook/decisions/2026-12-09-factory-v1-architecture.md) |
+| **Guardrails** | A PreToolUse guard on every agent tool call, fail-closed gates, a kill switch and daily caps | [`scripts/agent-guard.sh`](scripts/agent-guard.sh), [threat model](playbook/threat-model.md) |
+| **Identity and separation of duties** | One GitHub App per role, so the builder and the reviewer post under their own ids; an attest job re-reads GitHub's own record | [`scripts/app-token.sh`](scripts/app-token.sh), [`scripts/attest.sh`](scripts/attest.sh) |
+| **Policy as code** | Approval and merge decisions are scripts with tests; risky paths never auto-merge | [`skills/dispatch/scripts/merge-gate.sh`](skills/dispatch/scripts/merge-gate.sh), [`ops/risky-paths.txt`](ops/risky-paths.txt) |
+| **Testing and evals** | 66 shell test suites with negative controls; golden eval cases for the builder and the reviewer; CI runs only the affected tests on low-risk PRs | [`tests/`](tests/), [`evals/`](evals/), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| **Context engineering** | A generated code map every agent loads, a preloaded role procedure, cold-start metrics | [`AGENTS.md`](AGENTS.md), [shared context design](playbook/design/shared-context.md) |
+| **Product agents** | `createAgent()` on Strands Agents (Gemini with Groq fallback), with limits, audit hooks and evals | [`projects/_sandbox/strands-pilot`](projects/_sandbox/strands-pilot) |
+| **Decisions** | Every major choice with the options turned down | [DECISIONS.md](DECISIONS.md), [build plan](playbook/build-plan.md) |
+
+**Stack:** Claude Code (Opus, Sonnet, Haiku per stage), GitHub Issues, Apps and Actions, Bash with `jq`, TypeScript and Node 24 for the agent kit, Strands Agents, Gemini and Groq free tiers.
 
 ## Status: v1.0, built and locally verified (2026-12-11)
 [Release notes](https://github.com/saltylvn/the-factory/releases/tag/v1.0) · [build plan](playbook/build-plan.md) · next: milestone `v2.0`
 
 | | What | Evidence |
 |---|---|---|
-| **Works today** | A ticket goes from plan to a reviewed, tested pull request; I merge. The work queue, the agents' actions and the reviews sit on one GitHub timeline, each under its role's own identity | 137 merged PRs; builder and Sentinel post as their own GitHub Apps |
-| **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 64 test files with negative controls; `bash scripts/check.sh` |
+| **Works today** | A ticket goes from plan to a reviewed, tested pull request; I merge. The work queue, the agents' actions and the reviews sit on one GitHub timeline, each under its role's own identity | 141 merged PRs; builder and Sentinel post as their own GitHub Apps |
+| **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 66 test files with negative controls; `bash scripts/check.sh` |
 | **Not proven yet (v2.0)** | The end-to-end drill's last items, the cutover, one pull request merged in strict mode | Needs GitHub Actions, out of free minutes until 2027-01-01 ([reset-day runbook](playbook/runbooks.md)) |
 
 **New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams: the pipeline, the safety layers, when I am in the loop and when agents work alone, what runs on my computer and what runs in the cloud, how to set it up on another machine, how time is saved, and what was left out on purpose.
@@ -193,7 +220,7 @@ Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fa
 | `skills/` | Claude skills, symlinked into `~/.claude/skills`: the pipeline (`plan`, `approve`, `breach`, `sentinel`, `recon`, `dispatch`, `status-report`, `kill-switch`) and the workspace (`new-project`, `update-index`, `audit-oss`, `system-design`) |
 | `agents/` | The hooked subagents (Planner, Breacher, Sentinel and its Teams, Recon, Overwatch) |
 | `ops/` | Settings, the identity registry, the project registry, the risky-paths list |
-| `tests/` | 64 test files for the scripts, gates and guard |
+| `tests/` | 66 test files for the scripts, gates and guard |
 | `projects/_templates/starter` | Starter for every new project, including the agent kit |
 | `projects/_sandbox/strands-pilot` | Reference agent: DuckDB analyst with evals |
 | `projects/INDEX.md` | Catalog of my projects (each is its own repo, gitignored here) |
