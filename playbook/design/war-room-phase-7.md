@@ -1,6 +1,6 @@
 # Phase 7 design: the War Room reads GitHub only (approved by the Commander, 2026-12-11)
 
-Pattern: ports and adapters, with the new adapter as an anti-corruption layer. One read-only GitHub adapter behind the loader seams that already exist in /Users/tyler/Builder/projects/war-room. The pages and the domain (loop.ts, agents.ts, floor.ts, ops-board.ts) do not change.
+Pattern: ports and adapters, with the new adapter as an anti-corruption layer. One read-only GitHub adapter behind the loader seams that already exist in `~/Builder/projects/war-room`. The pages and the domain (loop.ts, agents.ts, floor.ts, ops-board.ts) do not change.
 
 ## v1 cut line
 Live board of every ticket by stage and holder; each agent's actions; Sentinel review rounds; holds and escalations with their reason slug; kill switch state. Not in v1: the 11 metric tickets, the interventions panel, new Payoff metrics.
