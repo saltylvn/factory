@@ -28,7 +28,7 @@ fresh() { # fresh <name>: the repo goes to $repo
   cp "$sel" "$repo/scripts/affected-tests.sh" 2>/dev/null
   { printf '# fixture map\n\n'; default_map; } > "$repo/ops/test-map.tsv"
   local n; for n in a b all; do printf '#!/usr/bin/env bash\necho "%s: 1 passed, 0 failed"\n' "$n" > "$repo/tests/$n.test.sh"; done
-  echo 1 > "$repo/lib/a/one.sh"; echo 1 > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/docs/readme.md"; echo 1 > "$repo/other.txt"
+  printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/a/one.sh"; printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/docs/readme.md"; echo 1 > "$repo/other.txt"
   git -C "$repo" init -q -b main && g add -A && g commit -qm base && g tag base
 }
 plan() { out="$(cd "$repo" && bash scripts/affected-tests.sh "${1-base}" 2>"$tmp/err")"; rc=$?; first="$(head -n 1 <<<"$out")"; list="$(tail -n +2 <<<"$out" | tr '\n' ' ')"; }
@@ -129,7 +129,7 @@ fresh_check() { # fresh_check <name> [selector file]: a repo check.sh can run in
   printf 'l1\nl2\nsame\n' > "$repo/projects/_templates/starter/src/agents/create-agent.ts"; cp "$repo/projects/_templates/starter/src/agents/create-agent.ts" "$repo/projects/_sandbox/strands-pilot/"
   { printf '# fixture map\n'; default_map; } > "$repo/ops/test-map.tsv"
   local n; for n in a b all; do printf '#!/usr/bin/env bash\necho "ran %s" >> "$LOG"\necho "%s: 1 passed, 0 failed"\n' "$n" "$n" > "$repo/tests/$n.test.sh"; done
-  echo 1 > "$repo/lib/a/one.sh"; echo 1 > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/other.txt"
+  printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/a/one.sh"; printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/other.txt"
   git -C "$repo" init -q -b main && g add -A && g commit -qm base && g tag base
   export LOG="$tmp/$1.log"; : > "$LOG"
 }
