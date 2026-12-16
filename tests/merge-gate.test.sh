@@ -48,8 +48,6 @@ chmod +x "$tmp/bin/gh" "$tmp/scripts/risk-check.sh"
 # tok-merger unless NO_TOKEN=1 (exit 8, like app-token.sh failing closed).
 
 export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" RISK_LOG="$tmp/risk.log" FIX_PR="$tmp/pr.json" FIX_RUNS="$tmp/runs.json"
-# The CI job exports its own GH_TOKEN: clear it, so "the ambient login" here means no token, as on the Mac.
-unset GH_TOKEN GITHUB_TOKEN
 export MERGED_MARK="$tmp/merged" MERGE_TOKEN_LOG="$tmp/merge-tokens.log" DISPATCH_NOW=2026-12-08T10:00:00-0800
 export FIX_REST_PR="$tmp/rest-pr.json" FIX_REST_REVIEWS="$tmp/rest-reviews.json"
 # OPS-238: the settings come from the remote default branch ($REMOTE_ENV and $REMOTE_SETTINGS stand in for it, served by

@@ -5,8 +5,7 @@
 #          name such as mcp__linear__...), the token minter, the API host, or a LINEAR_ variable, in any letter case. No exceptions.
 #   prose: the word "Linear" appears only where the history is told: whole files that are history (queue-interface.md,
 #          lessons.md, decisions/), the README line that points at the way back, and the build plan's decision, phase,
-#          risk, lessons, appendix and changelog sections, and AGENTS.md's generated code map rows that quote a decision
-#          record's title (scripts/codemap.sh copies the title of each record in playbook/decisions/, which is history). Everywhere else, and in every other file outside tests/, it says GitHub.
+#          risk, lessons, appendix and changelog sections. Everywhere else, and in every other file outside tests/, it says GitHub.
 #          tests/ keeps pinned fixtures of old records and is not swept.
 # The sweeps run on a git repo given as an argument, so the tests below can prove they fire on a planted mention.
 # Usage: bash tests/no-linear.test.sh
@@ -30,13 +29,11 @@ allowed() {
 # Files that say Linear only in some places. README.md: the one line that points at the way back (it links queue-interface.md).
 # build-plan.md: only under a heading that tells history (the awk below sees the nearest "#" heading above each line).
 BUILD_PLAN_HISTORY='^### D1[23][.]|^## (7|9|10|12)[.] |^## Appendix A|^## Changelog'
-# AGENTS.md: only the code map's decision rows ("- `YYYY-MM-DD-<slug>`: <title>"), which codemap.sh copies from decisions/.
-mixed() { case "$1" in README.md|AGENTS.md|playbook/build-plan.md) return 0 ;; esac; return 1; }
+mixed() { case "$1" in README.md|playbook/build-plan.md) return 0 ;; esac; return 1; }
 # mixed_hits <repo> <file>: file:line of the word Linear where this file may not say it
 mixed_hits() {
   case "$2" in
     README.md) grep -nIw "$PROSE_RE" "$1/$2" | grep -v 'queue-interface[.]md' | sed "s|^|$2:|" || true ;;
-    AGENTS.md) grep -nIw "$PROSE_RE" "$1/$2" | grep -vE '^[0-9]+:- `[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+`: ' | sed "s|^|$2:|" || true ;;
     playbook/build-plan.md)
       awk -v hist="$BUILD_PLAN_HISTORY" '/^#+ / { sec = $0 } (sec !~ hist) && /(^|[^A-Za-z0-9_])Linear([^A-Za-z0-9_]|$)/ { print FNR ":" $0 }' "$1/$2" | sed "s|^|$2:|" || true ;;
   esac
@@ -194,11 +191,6 @@ test_build_plan_may_say_linear_only_in_its_history_sections() {
   # a history heading ends at the next heading: D14 follows D13 and may not say it
   mkrepo be; plant "$tmp/be" playbook/build-plan.md "$(printf '### D13. Free tiers only\n%s\n### D14. Capacity\n%s' "$body" "$body")"
   t [ "$(prose_hits "$tmp/be" | cut -d: -f1,2)" = "playbook/build-plan.md:4" ]
-}
-# AGENTS.md: a code map decision row (copied from a record's title by codemap.sh) may say it; any other line may not.
-test_agents_md_code_map_decision_rows() {
-  mkrepo am; plant "$tmp/am" AGENTS.md "$(printf '%s\n%s' '- `2026-12-10-github-system-of-record`: GitHub is the system of record; Linear is removed' 'The queue lives in Linear.')"
-  t [ "$(prose_hits "$tmp/am" | cut -d: -f1,2)" = "AGENTS.md:2" ]
 }
 # The way back is written down: the queue interface names the tag that holds the last Linear code.
 test_queue_interface_names_the_way_back() {

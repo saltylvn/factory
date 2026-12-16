@@ -86,6 +86,7 @@ map() {
   while IFS= read -r f; do
     [[ -n "$f" && "$f" != */README.md ]] || continue
     d="$(awk '/^# / { sub(/^# (Decision record: |Decision: )?/, ""); print; exit }' "$root/$f")"
+    d="${d%%; *}"   # the decision itself, not its aside (an aside can name what was removed, which agents need not load)
     echo "- \`$(basename "$f" .md)\`: $(short "${d:-untitled}")"
   done < <(files 'playbook/decisions/*.md')
 }

@@ -13,7 +13,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
-full() { echo "ci-check: full suite ($1)"; [[ -z "${judge:-}" ]] || rm -rf "$judge"; exec bash scripts/check.sh; }   # exec skips the EXIT trap
+# The checks never see the workflow's inputs: tests that stub gh or test this script must not inherit the job's token or event.
+clean=(env -u GH_TOKEN -u EVENT -u BASE_REF -u REPO -u PR_NUMBER)
+full() { echo "ci-check: full suite ($1)"; [[ -z "${judge:-}" ]] || rm -rf "$judge"; exec "${clean[@]}" bash scripts/check.sh; }   # exec skips the EXIT trap
 
 [[ "${EVENT:-}" == pull_request ]] || full "event is ${EVENT:-unset}, not a pull request"
 [[ "${BASE_REF:-}" =~ ^[A-Za-z0-9._/-]+$ && "${BASE_REF:-}" != -* ]] || full "unusable base branch name"
@@ -36,4 +38,4 @@ fi
 
 rm -rf "$judge"; trap - EXIT
 echo "ci-check: low-risk pull request ($reason); running only the tests the change affects"
-exec bash scripts/check.sh --changed "$base"
+exec "${clean[@]}" bash scripts/check.sh --changed "$base"

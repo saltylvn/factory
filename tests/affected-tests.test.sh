@@ -28,7 +28,7 @@ fresh() { # fresh <name>: the repo goes to $repo
   cp "$sel" "$repo/scripts/affected-tests.sh" 2>/dev/null
   { printf '# fixture map\n\n'; default_map; } > "$repo/ops/test-map.tsv"
   local n; for n in a b all; do printf '#!/usr/bin/env bash\necho "%s: 1 passed, 0 failed"\n' "$n" > "$repo/tests/$n.test.sh"; done
-  printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/a/one.sh"; printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/docs/readme.md"; echo 1 > "$repo/other.txt"
+  echo 1 > "$repo/lib/a/one.sh"; echo 1 > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/docs/readme.md"; echo 1 > "$repo/other.txt"
   git -C "$repo" init -q -b main && g add -A && g commit -qm base && g tag base
 }
 plan() { out="$(cd "$repo" && bash scripts/affected-tests.sh "${1-base}" 2>"$tmp/err")"; rc=$?; first="$(head -n 1 <<<"$out")"; list="$(tail -n +2 <<<"$out" | tr '\n' ' ')"; }
@@ -129,7 +129,7 @@ fresh_check() { # fresh_check <name> [selector file]: a repo check.sh can run in
   printf 'l1\nl2\nsame\n' > "$repo/projects/_templates/starter/src/agents/create-agent.ts"; cp "$repo/projects/_templates/starter/src/agents/create-agent.ts" "$repo/projects/_sandbox/strands-pilot/"
   { printf '# fixture map\n'; default_map; } > "$repo/ops/test-map.tsv"
   local n; for n in a b all; do printf '#!/usr/bin/env bash\necho "ran %s" >> "$LOG"\necho "%s: 1 passed, 0 failed"\n' "$n" "$n" > "$repo/tests/$n.test.sh"; done
-  printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/a/one.sh"; printf '#!/usr/bin/env bash\necho 1\n' > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/other.txt"
+  printf '#!/usr/bin/env bash\n: 1\n' > "$repo/lib/a/one.sh"; printf '#!/usr/bin/env bash\n: 1\n' > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/other.txt"
   git -C "$repo" init -q -b main && g add -A && g commit -qm base && g tag base
   export LOG="$tmp/$1.log"; : > "$LOG"
 }
@@ -180,8 +180,7 @@ ci_repo() { # ci_repo <name> <base risk-check body>: base commit, origin/main at
 LOW='echo "args: $*" >> "$LOG"; echo "root: $FACTORY_ROOT" >> "$LOG"; echo RISK=low; echo "REASON=no risky paths, 1 lines"; exit 0'
 RISKY='echo RISK=risky; echo "REASON=scripts/check.sh matches scripts/check.sh"; exit 1'
 ERR='echo RISK=risky; echo "REASON=error: gh pr view failed"; exit 2'
-# The CI job exports EVENT, BASE_REF, REPO and PR_NUMBER itself: clear them so each test sets only what it names.
-ci() { out="$(cd "$repo" && env -u EVENT -u BASE_REF -u REPO -u PR_NUMBER "$@" bash scripts/ci-check.sh 2>&1)"; rc=$?; calls="$(grep '^check.sh' "$LOG" | tr '\n' ';')"; }
+ci() { out="$(cd "$repo" && env "$@" bash scripts/ci-check.sh 2>&1)"; rc=$?; calls="$(grep '^check.sh' "$LOG" | tr '\n' ';')"; }
 PR='EVENT=pull_request BASE_REF=main REPO=o/r PR_NUMBER=7'
 test_ci_low_risk_pr_runs_changed() { ci_repo ci1 "$LOW"; ci $PR; t [ "$rc" -eq 0 ]; t [ "$calls" = "check.sh --changed origin/main;" ]; t has "$(cat "$LOG")" "args: o/r 7"; }
 test_ci_risky_pr_runs_full() { ci_repo ci2 "$RISKY"; ci $PR; t [ "$calls" = "check.sh ;" ]; t has "$out" "scripts/check.sh matches"; }
@@ -203,6 +202,12 @@ test_ci_judge_list_comes_from_the_base() { ci_repo ci11 "$LOW"; ci $PR; t has "$
 test_ci_judge_missing_in_base_runs_full() { ci_repo ci12 "$LOW"; g checkout -q main; g rm -q skills/dispatch/scripts/risk-check.sh; g commit -qm rm; g update-ref refs/remotes/origin/main HEAD; g checkout -q pr
   ci $PR; t [ "$calls" = "check.sh ;" ]; }
 leftovers() { find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'ci-check.*' 2>/dev/null | wc -l | tr -d ' '; }
+# The checks never inherit the job's token or event: tests that stub gh or test ci-check.sh itself would read them.
+test_ci_checks_get_no_workflow_env() {
+  local e; for e in "$LOW" "$RISKY"; do ci_repo ci15 "$e"
+    printf '#!/usr/bin/env bash\necho "check.sh $*" >> "$LOG"\necho "env:${GH_TOKEN:-}:${EVENT:-}:${BASE_REF:-}:${REPO:-}:${PR_NUMBER:-}" >> "$LOG"\n' > "$repo/scripts/check.sh"
+    g add -A; g commit -qm stub; ci GH_TOKEN=job-token $PR; t grep -qx 'env:::::' "$LOG"; done
+}
 test_ci_cleans_up_its_temp_dir() { ci_repo ci13 "$LOW"; local before after; before="$(leftovers)"; ci $PR; ci_repo ci14 "$RISKY"; ci $PR; after="$(leftovers)"; t [ "$before" = "$after" ]; }
 
 # ---- the workflow file

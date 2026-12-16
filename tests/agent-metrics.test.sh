@@ -52,7 +52,7 @@ t [ "$(code_of --since 2026-12-08 "$d")" -eq 0 ]
 t [ "$(row breacher | cut -f2,3)" = $'2\t1' ]
 
 # Default folders: ~/.claude/projects/*/*/subagents; none at all prints only the header.
-mkdir -p "$tmp/home/.claude/projects/p/sess"; cp -r "$d" "$tmp/home/.claude/projects/p/sess/subagents"
+mkdir -p "$tmp/home/.claude/projects/p/sess"; cp -R "$d" "$tmp/home/.claude/projects/p/sess/subagents"
 t [ "$(code_of)" -eq 0 ]
 t [ "$(row breacher | cut -f2)" = "3" ]
 rm -rf "$tmp/home/.claude"

@@ -45,6 +45,9 @@ bounded() {
   shift 2
   if [[ "${FACTORY_TESTING:-}" != 1 || -z "${KILL_SWITCH_NO_TIMEOUT:-}" ]]; then
     tcmd="$(command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null || true)"
+    # uutils timeout (the default coreutils on Ubuntu 25.10 and later) stops only its child, not what the child started,
+    # so a hung writer's own children would outlive it: use the portable path there.
+    if [[ -n "$tcmd" ]] && grep -qi uutils < <("$tcmd" --version 2>/dev/null); then tcmd=""; fi
   fi
   if [[ -n "$tcmd" ]]; then
     "$tcmd" -s KILL "$secs" "$@" <<<"$text" >/dev/null 2>&1 || rc=$?
