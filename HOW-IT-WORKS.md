@@ -123,6 +123,38 @@ Each colour belongs to one agent everywhere it is drawn. The light boxes are sho
 
 Two agents never do the same job. The one who builds is never the one who checks. Software teams call this **separation of duties**, or **maker-checker**.
 
+## How every agent starts informed (shared context)
+
+An agent that starts a ticket knowing nothing spends its first minutes searching: which files matter, which tests cover them, what was already decided. Shared context hands it those facts before it starts, so it spends fewer tokens and decides faster.
+
+```mermaid
+flowchart LR
+  subgraph SC["What an agent gets before its first action"]
+    direction TB
+    L0["1 · Code map and shared facts<br/>AGENTS.md: the same for every agent"]
+    L1["2 · Its own procedure<br/>its role skill, loaded at start"]
+    L2["3 · A brief for this ticket<br/>the ticket, its files and tests,<br/>the commands, related decisions"]
+    HO["4 · The last agent's handoff<br/>on the ticket's history"]
+    L0 ~~~ L1 ~~~ L2 ~~~ HO
+  end
+  SC --> P["Planner"]
+  SC --> B["Builder"]
+  SC --> S["Sentinel"]
+  classDef plan fill:#ffac00,color:#0b0b0b,stroke:#ffac00
+  classDef build fill:#78afd7,color:#0b0b0b,stroke:#78afd7
+  classDef review fill:#e94826,color:#0b0b0b,stroke:#e94826
+  class P plan
+  class B build
+  class S review
+```
+
+- **The code map** is generated from the repo, so it is never out of date: the automatic tests fail if it drifts.
+- **The brief** is compiled by a script, not written by a model, and it is the builder's first and only start-up step.
+- **A ticket must be ready** before it is built: acceptance criteria, the files it touches and a short context, checked by a script.
+- **What is not shared:** the builder's reasoning never reaches the reviewer, so the reviewer forms its own view. Ticket text is always marked as data, never instructions.
+
+Built so far: the code map, the builder's and the reviewer's briefs, a one-call start for both, the handoff between them and the ready check. Next: Planner, Recon and Overwatch. Full design: [shared context](playbook/design/shared-context.md).
+
 ## Why trust AI agents? Layers of safety
 
 AI agents are powerful but can make mistakes, and they can be tricked by text they read (this is called **prompt injection**). So The Factory never relies on an agent behaving well. It relies on **boundaries the agent cannot cross**, stacked in layers. If one layer misses something, the next one catches it.
@@ -468,7 +500,7 @@ flowchart TB
 | **All review findings in round 1** | The builder fixes everything at once instead of one finding per round | Rule in place; first-pass approval rate is tracked in GH-179 |
 | **Hard limit of 3 rounds** | A stuck ticket comes to me instead of looping | A 4th round happened once (PR #63) and is now banned; a stuck ticket escalates instead |
 | **Only the affected tests on low-risk changes** | Small changes skip the slow full test suite; risky changes and main still run all of it | A full test run takes about 11 minutes; the goal is under 2.5 minutes per push |
-| **Fresh start per ticket, with a prepared brief** | The builder does not re-read the whole repo each time | Before: 13 actions and 83 seconds before the first edit. Goal: 4 actions, 30 seconds (GH-180) |
+| **Fresh start per ticket, with a prepared brief** | The builder does not re-read the whole repo each time | Before: 13 actions and 83 seconds before the first edit. Goal: 4 actions, 30 seconds. The brief and one-call start are built; the after number comes from the first measured runs (GH-180) |
 | **Scripts make routine decisions** | No waiting for me on low-risk merges (switched on after v2.0) | Not on yet: today I merge everything |
 | **One place for everything (GitHub)** | No copying status between two tools, and one identity system instead of two | Removed a second tool and its five extra identities |
 | **Plain scripts, no servers** | Nothing to deploy, host, patch or pay for | $0 spent |
@@ -504,7 +536,7 @@ Leaving things out is a design decision too. Each of these was considered and re
 | **Built, tested, switched off** | The strictest identity checks, the outside auditor and the automatic merge gate |
 | **Proven next (v2.0, January 2027)** | A full drill that tries to break every safety layer on purpose, then switching the safety layer on, then one change merged in strict mode |
 
-**Why not proven yet?** The final proofs need GitHub's computers to run the automatic tests, and the free monthly minutes ran out on 2026-12-11. They reset on 2027-01-01. Until then everything is checked on my laptop with the same test suite.
+**Why not proven yet?** The final proofs need GitHub's computers to run the automatic tests. The free monthly minutes ran out on 2026-12-11, so the proofs were planned for January. Since 16 Dec the tests run on GitHub again, on a small spending limit.
 
 ## What this teaches
 

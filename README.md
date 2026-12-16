@@ -14,8 +14,8 @@ The Factory is the playbook, tools, skills, templates and agent runtime that eve
 | **The problem** | AI coding agents are fast but hard to trust: they can skip tests, review their own work, act under a person's account and merge anything. Most teams either keep a human on every step (slow) or trust the agent (risky). |
 | **What The Factory does** | It runs AI agents inside the same controls a strong engineering team uses: a written plan and acceptance criteria, tests first, an independent reviewer, least privilege, an audit trail and a human sign-off. The controls are code with tests, not instructions in a prompt. |
 | **What it changes** | My hands-on work per ticket drops to two decisions: approve it, then merge it. Planning, building, testing and review run between them, with up to 4 to 5 tickets built in parallel. Express mode (built, switched on at v2.0) takes low-risk tickets to zero touches while risky ones still wait for me. |
-| **Proof so far** | 141 merged pull requests, most built by the agents themselves; 66 test files guarding the scripts, gates and guard; 12 decision records; a threat model and runbooks; $0 spent. |
-| **Honest gaps** | Minutes saved per change versus doing it by hand are not measured yet: the first product tickets in 2027 will measure it. The final strict-mode proofs wait on GitHub Actions minutes (reset 2027-01-01). |
+| **Proof so far** | 146 merged pull requests, most built by the agents themselves; 69 test files guarding the scripts, gates and guard; 12 decision records; a threat model and runbooks; no paid services (GitHub Actions runs on a $10 spending limit since 16 Dec). |
+| **Honest gaps** | Minutes saved per change versus doing it by hand are not measured yet: the first product tickets in 2027 will measure it. The final strict-mode proofs are planned for the v2.0 cutover in January. |
 
 ### For engineers: what to look at
 | Area | What is here | Start with |
@@ -24,8 +24,8 @@ The Factory is the playbook, tools, skills, templates and agent runtime that eve
 | **Guardrails** | A PreToolUse guard on every agent tool call, fail-closed gates, a kill switch and daily caps | [`scripts/agent-guard.sh`](scripts/agent-guard.sh), [threat model](playbook/threat-model.md) |
 | **Identity and separation of duties** | One GitHub App per role, so the builder and the reviewer post under their own ids; an attest job re-reads GitHub's own record | [`scripts/app-token.sh`](scripts/app-token.sh), [`scripts/attest.sh`](scripts/attest.sh) |
 | **Policy as code** | Approval and merge decisions are scripts with tests; risky paths never auto-merge | [`skills/dispatch/scripts/merge-gate.sh`](skills/dispatch/scripts/merge-gate.sh), [`ops/risky-paths.txt`](ops/risky-paths.txt) |
-| **Testing and evals** | 66 shell test suites with negative controls; golden eval cases for the builder and the reviewer; CI runs only the affected tests on low-risk PRs | [`tests/`](tests/), [`evals/`](evals/), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
-| **Context engineering** | A generated code map every agent loads, a preloaded role procedure, cold-start metrics | [`AGENTS.md`](AGENTS.md), [shared context design](playbook/design/shared-context.md) |
+| **Testing and evals** | 69 shell test suites with negative controls; golden eval cases for the builder and the reviewer; CI runs only the affected tests on low-risk PRs | [`tests/`](tests/), [`evals/`](evals/), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| **Context engineering** | A generated code map every agent loads, a preloaded role procedure, a brief compiled per ticket, a one-call start, a definition of ready for tickets, cold-start metrics | [`AGENTS.md`](AGENTS.md), [`brief.sh`](skills/breach/scripts/brief.sh), [shared context design](playbook/design/shared-context.md) |
 | **Product agents** | `createAgent()` on Strands Agents (Gemini with Groq fallback), with limits, audit hooks and evals | [`projects/_sandbox/strands-pilot`](projects/_sandbox/strands-pilot) |
 | **Decisions** | Every major choice with the options turned down | [DECISIONS.md](DECISIONS.md), [build plan](playbook/build-plan.md) |
 
@@ -36,9 +36,9 @@ The Factory is the playbook, tools, skills, templates and agent runtime that eve
 
 | | What | Evidence |
 |---|---|---|
-| **Works today** | A ticket goes from plan to a reviewed, tested pull request; I merge. The work queue, the agents' actions and the reviews sit on one GitHub timeline, each under its role's own identity | 141 merged PRs; builder and Sentinel post as their own GitHub Apps |
-| **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 66 test files with negative controls; `bash scripts/check.sh` |
-| **Not proven yet (v2.0)** | The end-to-end drill's last items, the cutover, one pull request merged in strict mode | Needs GitHub Actions, out of free minutes until 2027-01-01 ([reset-day runbook](playbook/runbooks.md)) |
+| **Works today** | A ticket goes from plan to a reviewed, tested pull request; I merge. The work queue, the agents' actions and the reviews sit on one GitHub timeline, each under its role's own identity | 146 merged PRs; builder and Sentinel post as their own GitHub Apps |
+| **Built and tested, switched off** | Strict identity checks, the enforcing attest job, the merge gate | 69 test files with negative controls; `bash scripts/check.sh` |
+| **Not proven yet (v2.0)** | The end-to-end drill's last items, the cutover, one pull request merged in strict mode | Planned for January; GitHub Actions runs again since 16 Dec ([reset-day runbook](playbook/runbooks.md)) |
 
 **New to this?** Start with [How The Factory works](HOW-IT-WORKS.md), a plain-language guide with diagrams: the pipeline, the safety layers, when I am in the loop and when agents work alone, what runs on my computer and what runs in the cloud, how to set it up on another machine, how time is saved, and what was left out on purpose.
 
@@ -98,10 +98,21 @@ flowchart TB
     AT["Attest on GitHub<br/>report-only until v2.0"]
   end
 
+  subgraph CTX["Shared context: every agent starts informed"]
+    direction LR
+    L0["Code map + shared facts<br/>AGENTS.md · every agent"]
+    L1["Role procedure<br/>preloaded skill"]
+    L2["Brief per run<br/>brief.sh · ticket, files, tests"]
+    HO["Handoffs<br/>on the ticket trail"]
+    L0 ~~~ L1 ~~~ L2 ~~~ HO
+  end
+
   CMD1 --> PLAN --> Q --> RUN --> WORK --> GH
   GH --> CMD2 --> MAIN
   GH -.-> MG -.->|"low risk, after v2.0"| MAIN
   TRUST -.->|guards| WORK
+  CTX -.->|loaded at start| PLAN
+  CTX -.->|loaded at start| WORK
 
   classDef cmd fill:#629c5b,color:#0b0b0b,stroke:#629c5b
   classDef pl fill:#ffac00,color:#0b0b0b,stroke:#ffac00
@@ -117,9 +128,11 @@ flowchart TB
   class SE se
   class RT,KS ops
   class MG,AT off
+  classDef ctx fill:#f5f5f5,color:#0b0b0b,stroke:#1d1d1d
+  class L0,L1,L2,HO ctx
 ```
 
-Solid lines run today. Dashed grey boxes are built and tested but switched off until the v2.0 cutover.
+Solid lines run today. Shared context is what every agent loads before it acts, so it never has to search for it: one map of the repo for everyone, its own procedure, a brief compiled for this ticket, and the last agent's handoff ([design](playbook/design/shared-context.md)). Dashed grey boxes are built and tested but switched off until the v2.0 cutover.
 
 | Component | Why it is there | Status |
 |---|---|---|
@@ -135,7 +148,7 @@ Solid lines run today. Dashed grey boxes are built and tested but switched off u
 | Verification by a different party | The party that benefits never checks itself; attest runs on GitHub's servers | built, report-only; enforcing after the cutover (v2.0) |
 | Kill switch and daily caps | Bounded autonomy and a $0 budget | live |
 | Audit trail | Human-on-the-loop needs every action and its reason visible | live |
-| Shared context (context engineering) | Every agent starts knowing what it needs: a shared code map, a preloaded role procedure, a compiled brief, handoffs between agents ([design](playbook/design/shared-context.md); baseline: 13 tool calls, 83 s before a builder's first edit) | building (GH-180): shared code map and metrics first |
+| Shared context (context engineering) | Every agent starts knowing what it needs: a shared code map, a preloaded role procedure, a compiled brief, handoffs between agents ([design](playbook/design/shared-context.md); baseline: 13 tool calls, 83 s before a builder's first edit) | building (GH-180): code map, builder and reviewer briefs, one-call starts, handoffs and definition of ready live; Planner, Recon and Overwatch briefs next (GH-232) |
 | **No bottlenecks, ever** (build rule) | The system moves at its slowest step: every design names it, every phase retro measures it, every one found gets a ticket. Limits and fixes: [speed and bottlenecks](playbook/patterns/speed-and-bottlenecks.md) | rule and evidence live; wired into `CLAUDE.md` by GH-184 |
 
 ## The team: Special Ops
@@ -220,7 +233,7 @@ Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fa
 | `skills/` | Claude skills, symlinked into `~/.claude/skills`: the pipeline (`plan`, `approve`, `breach`, `sentinel`, `recon`, `dispatch`, `status-report`, `kill-switch`) and the workspace (`new-project`, `update-index`, `audit-oss`, `system-design`) |
 | `agents/` | The hooked subagents (Planner, Breacher, Sentinel and its Teams, Recon, Overwatch) |
 | `ops/` | Settings, the identity registry, the project registry, the risky-paths list |
-| `tests/` | 66 test files for the scripts, gates and guard |
+| `tests/` | 69 test files for the scripts, gates and guard |
 | `projects/_templates/starter` | Starter for every new project, including the agent kit |
 | `projects/_sandbox/strands-pilot` | Reference agent: DuckDB analyst with evals |
 | `projects/INDEX.md` | Catalog of my projects (each is its own repo, gitignored here) |
