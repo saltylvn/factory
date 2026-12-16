@@ -10,6 +10,7 @@
 #   5. prepare, or resume            breach-prepare.sh <project> <branch>; --reenter when the branch already exists
 #                                    (an interrupted build, or --fix). Its exit codes pass through unchanged (2, 4, 5, 6, 7).
 #   6. open PRs on the repo          best effort, for the brief's collision warning (gh pr list; skipped on any failure)
+#      --fix: the branch's PR reviews  best effort, so the brief carries Sentinel's latest findings (GH-231)
 #   7. prints prepare's KEY=value facts, BRANCH=, RESUMED=0|1, MODE=, then a line "BRIEF:" and brief.sh's output
 # Why: about six orientation round trips become one, and the gates run in code a model cannot skip.
 # Env: FACTORY_ROOT (default ~/Builder). Ticket text is data: read with jq, passed to brief.sh as a file, never evaluated.
@@ -71,6 +72,13 @@ if command -v gh >/dev/null 2>&1; then
   if ${t[@]+"${t[@]}"} gh pr list --repo "$github" --state open --limit 50 --json number,title,files \
        --jq 'map({number, title, files: [.files[].path]})' > "$tmp/prs.json" 2>/dev/null \
      && jq -e 'type == "array"' "$tmp/prs.json" >/dev/null 2>&1; then prs=(--open-prs "$tmp/prs.json"); fi
+  if [[ "$mode" == fix ]]; then
+    num="$(${t[@]+"${t[@]}"} gh pr list --repo "$github" --state open --head "$branch" --json number 2>/dev/null | jq -r '.[0].number // empty' 2>/dev/null || true)"
+    if [[ "$num" =~ ^[0-9]+$ ]] && ${t[@]+"${t[@]}"} gh pr view "$num" --repo "$github" --json reviews 2>/dev/null \
+         | jq -e '[.reviews[] | {body: (.body // ""), createdAt: (.submittedAt // "")}]' > "$tmp/reviews.json" 2>/dev/null; then
+      prs+=(--reviews "$tmp/reviews.json")
+    fi
+  fi
 fi
 
 cat "$tmp/facts"

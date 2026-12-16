@@ -13,6 +13,12 @@ TL='~'   # a literal tilde for a command that starts with one (ShellCheck SC2088
 RV="bash ~/Builder/skills/sentinel/scripts/review.sh"; RSHA=0123456789abcdef0123456789abcdef01234567
 allowed() { t [ "$(rc "$1" "$2")" -eq 0 ]; }
 
+# GH-231: the one-call starts and the handoff check are reads every role that needs them may run.
+test_start_scripts_allowed() {
+  local r; for r in sentinel sentinel-team; do
+    allowed "$r" "bash ~/Builder/skills/sentinel/scripts/sentinel-start.sh GH-9"; allowed "$r" "bash ~/Builder/skills/sentinel/scripts/sentinel-start.sh GH-9 --team bravo"; done
+  allowed breacher "bash ~/Builder/skills/breach/scripts/breach-start.sh GH-9"
+  allowed breacher "bash ~/Builder/skills/breach/scripts/handoff.sh check <<'EOF'"$'\nHandoff:\nFiles: a\nEOF'; }
 test_breacher_blocks() {
   blocked breacher "git push origin HEAD"; blocked breacher "git -C /tmp/x push"; blocked breacher "cd x && git push -f"
   blocked breacher "gh pr merge 8 --squash"; blocked breacher "gh pr close 3"; blocked breacher "gh repo delete a/b --yes"

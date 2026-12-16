@@ -381,3 +381,13 @@ tests/breach-start.test.sh	skills/breach/scripts/breach-start.sh
 tests/breach-start.test.sh	skills/breach/scripts/brief.sh
 tests/ticket-ready.test.sh	tests/ticket-ready.test.sh
 tests/ticket-ready.test.sh	scripts/ticket-ready.sh
+tests/handoff.test.sh	tests/handoff.test.sh
+tests/handoff.test.sh	skills/breach/scripts/handoff.sh
+tests/sentinel-start.test.sh	tests/sentinel-start.test.sh
+tests/sentinel-start.test.sh	skills/sentinel/scripts/sentinel-start.sh
+tests/sentinel-start.test.sh	skills/breach/scripts/brief.sh
+tests/sentinel-start.test.sh	skills/breach/scripts/handoff.sh
+tests/sentinel-start.test.sh	skills/sentinel/scripts/round.sh
+tests/sentinel-start.test.sh	skills/sentinel/scripts/ac-lines.sh
+tests/brief.test.sh	skills/breach/scripts/handoff.sh
+tests/brief.test.sh	skills/sentinel/scripts/ac-lines.sh

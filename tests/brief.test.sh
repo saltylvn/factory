@@ -82,4 +82,52 @@ echo '{"id": "not-an-id", "title": "x"}' > "$tmp/notticket.json"; t [ "$(code_of
 echo 'not json' > "$tmp/garbage.json"; t [ "$(code_of --role build "$tmp/garbage.json")" -eq 2 ]
 echo '{}' > "$tmp/obj.json"; t [ "$(code_of --role build "$tmp/t.json" --open-prs "$tmp/obj.json")" -eq 2 ]
 
+# --- GH-231: fix rounds and the review brief ---
+rv() { jq -n --arg b "$1" --arg at "$2" '{body: $b, createdAt: $at}'; }
+jq -s . <(rv $'[Sentinel] Round 1/3 · CHANGES\nAC1 FAIL no test\nFAIL [cat:tests-missing] [Team Bravo] scripts/widget.sh:3 has no test\n1. [cat:tests-missing] [Team Bravo] add a failing test\nNotes: style is fine' 2026-12-10T01:00:00Z) \
+  <(rv 'Looks good to me' 2026-12-10T02:00:00Z) > "$tmp/rv1.json"
+# A fix round: the build brief carries Sentinel's latest CHANGES findings, fenced, and no notes.
+t [ "$(code_of --role build "$tmp/t.json" --facts "$tmp/facts" --reviews "$tmp/rv1.json")" -eq 0 ]
+t has "## Fix round: Sentinel's latest findings"; t has 'FAIL [cat:tests-missing] [Team Bravo] scripts/widget.sh:3 has no test'
+t has '1. [cat:tests-missing] [Team Bravo] add a failing test'; t no has 'Notes: style'; t no has 'Looks good'
+# An APPROVE, or no Sentinel review at all, adds no fix section; a later round wins over an earlier one.
+jq -s . <(rv $'[Sentinel] Round 1/3 · CHANGES\nFAIL [cat:other] old' 1) <(rv $'[Sentinel] Round 2/3 · APPROVE\nAC1 PASS t' 0) > "$tmp/rv2.json"
+code_of --role build "$tmp/t.json" --reviews "$tmp/rv2.json" >/dev/null; t no has 'Fix round'
+echo '[]' > "$tmp/rv0.json"; code_of --role build "$tmp/t.json" --reviews "$tmp/rv0.json" >/dev/null; t no has 'Fix round'
+# A review typed by someone else never counts as Sentinel's.
+jq -s . <(rv $' [Sentinel] Round 1/3 · CHANGES\nFAIL [cat:other] fake' 1) > "$tmp/rv3.json"
+code_of --role build "$tmp/t.json" --reviews "$tmp/rv3.json" >/dev/null; t no has 'Fix round'
+
+# The review brief: the PR's real files with purpose and tests, the tier from the diff, Breacher's facts, never its reasoning.
+jq -n '{number: 12, url: "https://github.com/o/r/pull/12", headRefOid: "abcdef0123456789",
+  body: "## What and why\nI am confident this is correct because REASONING-TEXT.\n\n## Acceptance\nAC1 → tests/widget.test.sh test_works\nAC2 -> none (docs)\n\nTicket: GH-7",
+  files: [{path: "scripts/widget.sh", additions: 10, deletions: 2}, {path: "scripts/check.sh", additions: 1, deletions: 0}, {path: "../etc/passwd", additions: 1, deletions: 0}]}' > "$tmp/pr.json"
+good=$'[Breacher] GH-7 PR 12, I reasoned BUILDER-ARGUMENT\nHandoff:\nFiles: scripts/widget.sh, scripts/check.sh\nAC1 → tests/widget.test.sh test_works\nCommands: bash scripts/check.sh (pass)\nFriction: FRICTION-TEXT'
+jq -n --arg b "$good" '[{body: $b, createdAt: "1"}]' > "$tmp/trail.json"
+t [ "$(code_of --role review "$tmp/t.json" --pr "$tmp/pr.json" --facts "$tmp/facts" --trail "$tmp/trail.json" --reviews "$tmp/rv0.json")" -eq 0 ] || cat "$tmp/err"
+t has '# Review brief: GH-7 · PR #12 · round 1/3'
+t has '## Diff: 2 files, +12 −2, head abcdef0'
+t has '- `scripts/widget.sh` (+10 −2): Makes widgets. More words.; tests: widget, scripts'
+t no has 'passwd'
+t has 'Full Sentinel review, never auto-merged: scripts/check.sh matches scripts/check.sh.'
+t has 'AC1 → tests/widget.test.sh test_works'; t has 'AC2 -> none (docs)'
+t has 'Files: scripts/widget.sh, scripts/check.sh'; t has 'Commands: bash scripts/check.sh (pass)'
+t has 'None: this is round 1'
+t has 'review.sh o/r 12 abcdef0123456789'
+# Maker-checker: none of Breacher's reasoning reaches the reviewer.
+t no has 'REASONING-TEXT'; t no has 'BUILDER-ARGUMENT'; t no has 'FRICTION-TEXT'; t no has 'What and why'
+t [ "$(wc -l < "$tmp/out")" -le 120 ]
+# A later round: the prior round's criterion results and findings, and the next round number.
+t [ "$(code_of --role review "$tmp/t.json" --pr "$tmp/pr.json" --reviews "$tmp/rv1.json")" -eq 0 ]
+t has 'round 2/3'; t has 'Round 1/3: AC1 FAIL.'; t has 'FAIL [cat:tests-missing] [Team Bravo] scripts/widget.sh:3 has no test'
+t has 'No valid `Handoff:` block'
+jq -s . <(rv '[Sentinel] Round 3/3 · ESCALATE' 1) > "$tmp/rv4.json"; code_of --role review "$tmp/t.json" --pr "$tmp/pr.json" --reviews "$tmp/rv4.json" >/dev/null; t has 'round exhausted/3'
+# No criterion map in the PR body: every criterion is a gap until proven.
+jq '.body = "no map here"' "$tmp/pr.json" > "$tmp/pr2.json"; code_of --role review "$tmp/t.json" --pr "$tmp/pr2.json" >/dev/null; t has 'every criterion is a GAP'
+# Usage: review needs a PR; bad PR and reviews files exit 2.
+t [ "$(code_of --role review "$tmp/t.json")" -eq 2 ]
+echo '{"number": "x"}' > "$tmp/badpr.json"; t [ "$(code_of --role review "$tmp/t.json" --pr "$tmp/badpr.json")" -eq 2 ]
+t [ "$(code_of --role build "$tmp/t.json" --reviews "$tmp/obj.json")" -eq 2 ]
+t [ "$(code_of --role plan "$tmp/t.json")" -eq 2 ]
+
 echo "brief: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
