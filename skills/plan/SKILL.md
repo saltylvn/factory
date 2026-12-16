@@ -54,7 +54,8 @@ jq -n --arg body "$body" '{title: "<imperative title>", body: $body, labels: ["s
 It prints `GH-<n>`; note it. The key `plan-<slug>-<n>` (`<slug>` short, lowercase letters, digits and hyphens; `<n>` the ticket's place in the list) makes a re-run create nothing twice. Exit non-zero → stop and report which tickets exist (exit 3 = kill switch on); never retry with edited text.
 - Title: imperative, under 70 characters.
 - Description, exactly these sections:
-  **Goal:** one sentence. · **Acceptance criteria:** checkable bullets, including the tests that prove it. · **Area:** files or folders. · **Out of scope:** optional. · **Design doc:** its path.
+  **Goal:** one sentence. · **Acceptance criteria:** checkable bullets, including the tests that prove it. · **Area:** the files or folders, each in backticks (the builder's brief reads them). · **Context:** at most 150 words: the design-doc facts the build needs, so the builder rarely opens the doc. · **Out of scope:** optional. · **Design doc:** its path.
+- Before creating each ticket, lint its body: `jq -n --arg d "$body" '{description: $d}' | bash ~/Builder/scripts/ticket-ready.sh`. `NOT READY` → fix the named gaps first (exit 2: stop and report).
 - Labels: always `state:backlog` and `project:<name>` (the registry's name, exactly), one type (`feature`, `bug`, `improvement` or `chore`), and `agent-ok` (code-only, reversible, inside the repo) **or** `human` (design choice, keys, accounts, money, anything outward-facing or touching real user data).
 - Size: one ticket = one PR, about 400 changed lines at most, testable on its own. Split anything bigger.
 - Order: once every ticket exists, link each dependency (the first is blocked by the second): `bash ~/Builder/skills/dispatch/scripts/queue-github-write.sh block GH-<a> GH-<b>`. Always Backlog; never assign to an agent.
