@@ -264,5 +264,13 @@ for p in timeout fallback; do
   test_a_writer_that_cannot_run_costs_one_warning; test_a_noisy_writer_prints_nothing_of_its_own
   test_on_survives_a_hanging_writer; test_off_survives_a_hanging_writer; test_an_interrupt_during_the_post_still_sets_the_flag; test_an_interrupt_during_off_still_leaves_it_off_and_stops_the_post
 done
+# uutils timeout (Ubuntu 25.10 and later) kills only its child: the script must not rely on it. This stand-in behaves that way.
+fake_ut="$tmp/uutils-bin"; mkdir -p "$fake_ut"
+printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = --version ] && { echo "timeout (uutils coreutils) 0.2.2"; exit 0; }' \
+  '[ "$1" = -s ] && shift 2; secs="$1"; shift; "$@" & c=$!; for _ in $(seq $((secs * 10))); do kill -0 "$c" 2>/dev/null || { wait "$c"; exit $?; }; sleep 0.1; done' \
+  'kill -KILL "$c"; wait "$c" 2>/dev/null; exit 124' > "$fake_ut/timeout"; chmod +x "$fake_ut/timeout"
+lbl="[uutils]"; unset KILL_SWITCH_NO_TIMEOUT; PATH="$fake_ut:$PATH"
+test_on_survives_a_hanging_writer; test_off_survives_a_hanging_writer
+PATH="${PATH#"$fake_ut:"}"
 lbl="[fallback]"; test_the_default_limit_is_five_seconds   # the system timeout is the same call with the same number: one run of the portable path is the evidence
 echo "kill-switch: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
