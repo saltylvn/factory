@@ -66,14 +66,14 @@ Layer 0 is a shared hot file: every new script, skill, agent or decision changes
 
 | Part | What | Status |
 |---|---|---|
-| **a** | Layer 0 and measurement: `AGENTS.md`, `scripts/codemap.sh` (step 12 of `check.sh`), `@AGENTS.md` in `CLAUDE.md`, `scripts/agent-metrics.sh`, their tests | this PR |
-| **b** | `skills/breach/scripts/brief.sh --role build` and `breach-start.sh` (one-call start: kill switch, Express check, prepare or resume, lease), with tests | next |
-| **c** | Breacher wiring: `skills: [breach]`, lean SKILL.md, dispatch hands over the brief, `ticket-ready.sh`, Planner writes `Area:` and `Context:`; PR body has `agent-metrics.sh` before and after | after a and b |
-| **d** | `brief.sh --role review` for Sentinel and its Teams, Breacher's `Handoff:` block | after c |
-| **e** | `brief.sh --role plan`, `research` and `status`; `skills:` preload for Planner, Recon and Overwatch | after c |
-| **f** | Refresh `speed-and-bottlenecks.md` with the after numbers for every role | after d and e |
+| **a** | Layer 0 and measurement: `AGENTS.md`, `scripts/codemap.sh` (step 12 of `check.sh`), `@AGENTS.md` in `CLAUDE.md`, `scripts/agent-metrics.sh`, their tests | merged (#228) |
+| **b** | `skills/breach/scripts/brief.sh --role build` and `breach-start.sh` (one-call start: kill switch, ticket gate, mode fact, prepare or resume), with tests | GH-229 |
+| **c** | Breacher wiring: `skills: [breach]`, lean SKILL.md, dispatch hands over the brief, `ticket-ready.sh`, Planner writes `Area:` and `Context:`; PR body has `agent-metrics.sh` before and after | GH-230 |
+| **d** | `brief.sh --role review` for Sentinel and its Teams, Breacher's `Handoff:` block | GH-231 |
+| **e** | `brief.sh --role plan`, `research` and `status`; `skills:` preload for Planner, Recon and Overwatch | GH-232 |
+| **f** | Refresh `speed-and-bottlenecks.md` with the after numbers for every role | GH-233 |
 
-Parts b to f become their own tickets once part a merges (one ticket per part, `Area:` lines from the table).
+Until the Factory is finished, these parts are built in the Commander's own session, not by Breacher (Commander, 2026-12-16).
 
 ## Not verified
 
