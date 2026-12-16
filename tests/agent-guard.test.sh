@@ -18,6 +18,9 @@ test_start_scripts_allowed() {
   local r; for r in sentinel sentinel-team; do
     allowed "$r" "bash ~/Builder/skills/sentinel/scripts/sentinel-start.sh GH-9"; allowed "$r" "bash ~/Builder/skills/sentinel/scripts/sentinel-start.sh GH-9 --team bravo"; done
   allowed breacher "bash ~/Builder/skills/breach/scripts/breach-start.sh GH-9"
+  allowed recon "bash ~/Builder/skills/recon/scripts/recon-start.sh GH-9"; allowed overwatch "bash ~/Builder/skills/status-report/scripts/status-start.sh"
+  allowed planner "bash ~/Builder/skills/plan/scripts/plan-start.sh Factory GH-9 <<'IDEA'"$'\nAdd a digest to the status report.\nIDEA'
+  allowed recon "bash ~/Builder/skills/recon/scripts/findings-block.sh check <<'EOF'"$'\n[Recon] Research: q\nEOF'
   allowed breacher "bash ~/Builder/skills/breach/scripts/handoff.sh check <<'EOF'"$'\nHandoff:\nFiles: a\nEOF'; }
 test_breacher_blocks() {
   blocked breacher "git push origin HEAD"; blocked breacher "git -C /tmp/x push"; blocked breacher "cd x && git push -f"

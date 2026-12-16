@@ -164,7 +164,7 @@ case "$op" in
         b="$(blockers_named "$n")" || exit 8
         extra="$(jq -cn --argjson b "$b" '{blockers: $b}')" || exit 8
       fi
-      one="$(jq -c --argjson x "$extra" '{id, state, labels, project, description} + $x' <<<"$m")" || exit 8
+      one="$(jq -c --argjson x "$extra" '{id, title, state, labels, project, description} + $x' <<<"$m")" || exit 8
       out+="$one"$'\n'
     done <<<"$rows"
     res="$(printf '%s' "$out" | jq -cs '{tickets: .}')" || exit 8

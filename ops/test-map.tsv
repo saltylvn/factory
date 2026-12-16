@@ -391,3 +391,15 @@ tests/sentinel-start.test.sh	skills/sentinel/scripts/round.sh
 tests/sentinel-start.test.sh	skills/sentinel/scripts/ac-lines.sh
 tests/brief.test.sh	skills/breach/scripts/handoff.sh
 tests/brief.test.sh	skills/sentinel/scripts/ac-lines.sh
+tests/findings-block.test.sh	tests/findings-block.test.sh
+tests/findings-block.test.sh	skills/recon/scripts/findings-block.sh
+tests/recon-plan-start.test.sh	tests/recon-plan-start.test.sh
+tests/recon-plan-start.test.sh	skills/recon/scripts/recon-start.sh
+tests/recon-plan-start.test.sh	skills/plan/scripts/plan-start.sh
+tests/recon-plan-start.test.sh	skills/breach/scripts/brief.sh
+tests/recon-plan-start.test.sh	skills/recon/scripts/findings-block.sh
+tests/status-start.test.sh	tests/status-start.test.sh
+tests/status-start.test.sh	skills/status-report/scripts/status-start.sh
+tests/status-start.test.sh	skills/status-report/scripts/needs-commander.sh
+tests/status-start.test.sh	skills/breach/scripts/brief.sh
+tests/brief.test.sh	skills/recon/scripts/findings-block.sh

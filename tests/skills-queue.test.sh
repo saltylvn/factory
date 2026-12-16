@@ -72,7 +72,11 @@ test_declared_queue_use() {
 # /status-report reads the queue with the adapter's read operations and nothing else.
 sr="$here/skills/status-report/SKILL.md"
 test_status_report_reads_through_the_adapter() {
-  t grep -qF 'queue-github.sh snapshot' "$sr"; t grep -qF 'queue-github.sh tickets needs-commander' "$sr"; t grep -qF 'queue-github.sh trail GH-' "$sr"
+  # GH-232: the reads moved into the one-call start, which uses only the adapter's read operations.
+  local ss="$here/skills/status-report/scripts/status-start.sh"
+  t grep -qF 'status-report/scripts/status-start.sh' "$sr"
+  t grep -qF '"$q" snapshot' "$ss"; t grep -qF '"$q" tickets needs-commander' "$ss"; t grep -qF '"$q" trail "$id"' "$ss"; t grep -qF '"$q" show "$id"' "$ss"
+  t grep -qF 'q="$root/skills/dispatch/scripts/queue-github.sh"' "$ss"; t no grep -qE 'gh (api|issue)|queue-github-write' "$ss"
   t grep -qF 'kill-switch.sh check' "$sr"; t grep -qF 'Never merge, comment, change a status' "$sr"
   t no grep -qE 'Bash\(gh (api|issue)' "$sr"
 }

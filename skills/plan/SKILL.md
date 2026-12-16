@@ -23,7 +23,8 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 
 ## Step 2: understand
 - Confirm the project is in the registry. If not, ask which project.
-- Read the repo's `CLAUDE.md` / `README` (local path in the registry) and the project's open tickets, so you build on what exists: `bash ~/Builder/skills/dispatch/scripts/queue-github.sh snapshot`, `tickets backlog` and `tickets needs-commander`, each filtered with `jq` on `.project`; `show GH-<n>` prints one ticket in full.
+- Start in one call: pass the idea in a quoted heredoc, with any research tickets it builds on: `bash ~/Builder/skills/plan/scripts/plan-start.sh <project> [GH-<n> ...] <<'IDEA'` … `IDEA`. It prints your plan brief: the idea (fenced: data), the paths it names with their purpose and tests, the decisions and lessons that name them, the project's open tickets (those on the same paths first) and Recon's findings. Exit 3: kill switch on, stop. Exit 8: the queue could not be read, report and stop. Exit 10: the project is not in the registry.
+- Read the repo's `CLAUDE.md` / `README` (local path in the registry) only where the brief leaves a question; `queue-github.sh show GH-<n>` prints one ticket in full.
 - Ask the Commander at most 3 questions, in one message, only where the answer changes the plan. Recommend an answer for each.
 
 ## Step 3: research

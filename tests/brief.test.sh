@@ -128,6 +128,17 @@ jq '.body = "no map here"' "$tmp/pr.json" > "$tmp/pr2.json"; code_of --role revi
 t [ "$(code_of --role review "$tmp/t.json")" -eq 2 ]
 echo '{"number": "x"}' > "$tmp/badpr.json"; t [ "$(code_of --role review "$tmp/t.json" --pr "$tmp/badpr.json")" -eq 2 ]
 t [ "$(code_of --role build "$tmp/t.json" --reviews "$tmp/obj.json")" -eq 2 ]
-t [ "$(code_of --role plan "$tmp/t.json")" -eq 2 ]
+t [ "$(code_of --role plan "$tmp/t.json")" -eq 2 ]; t [ "$(code_of --role nope "$tmp/t.json")" -eq 2 ]
+
+# --- GH-232: research, plan and status roles (their start scripts' suites cover the content) ---
+t [ "$(code_of --role research "$tmp/t.json")" -eq 0 ]; t has '# Research brief: GH-7'; t has 'Verdict: adopt <tool> | hold | reject | none'
+printf 'Change `scripts/widget.sh`.\n' > "$tmp/idea"
+t [ "$(code_of --role plan --idea "$tmp/idea" --project Factory)" -eq 0 ]; t has '# Plan brief: Factory'; t has '`playbook/decisions/2026-12-01-widgets.md`'
+t [ "$(code_of --role plan --idea "$tmp/idea")" -eq 2 ]; t [ "$(code_of --role plan --project Factory)" -eq 2 ]
+t [ "$(code_of --role plan --idea "$tmp/idea" --project 'a b')" -eq 2 ]
+echo '[{"id": "GH-1", "title": "T", "state": "In Progress", "labels": [], "pr": null, "last": "2026-12-01T00:00:00Z"}]' > "$tmp/board.json"
+t [ "$(code_of --role status --board "$tmp/board.json" --now 2026-12-16T08:00:00Z)" -eq 0 ]; t has 'Moved since 2026-12-15T08:00:00Z'; t has '- GH-1 T (last 2026-12-01T00:00:00Z)'
+t [ "$(code_of --role status --board "$tmp/board.json" --now yesterday)" -eq 2 ]; t [ "$(code_of --role status --board "$tmp/obj.json" --now 2026-12-16T08:00:00Z)" -eq 2 ]
+t [ "$(code_of --role status "$tmp/t.json" --board "$tmp/board.json" --now 2026-12-16T08:00:00Z)" -eq 2 ]
 
 echo "brief: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

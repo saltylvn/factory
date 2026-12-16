@@ -166,7 +166,8 @@ test_tickets_backlog_shape() { fresh
   t [ "$(jq -c '.tickets[0] | [.id, .state, .labels, .project]' "$tmp/o")" = '["GH-20","Backlog",["agent-ok"],"Factory"]' ]
   t [ "$(jq -c '.tickets[0].blockers' "$tmp/o")" = '[{"id":"GH-9","state":"In Progress"},{"id":"GH-8","state":"Done"},{"id":"GH-7","state":"Canceled"}]' ]
   t [ "$(jq -r '.tickets[0].description' "$tmp/o")" = "$(printf 'Goal\n\n## Acceptance criteria\n- x')" ]
-  t [ "$(jq -c '.tickets[1] | [.id, .project, .blockers, .description]' "$tmp/o")" = '["GH-21","frame",[],""]' ]; }
+  t [ "$(jq -c '.tickets[1] | [.id, .project, .blockers, .description]' "$tmp/o")" = '["GH-21","frame",[],""]' ]
+  t [ "$(jq -r '.tickets[0].title' "$tmp/o")" = ignored ]; }   # GH-232: Planner's brief lists open tickets by title
 test_tickets_null_body_is_null() { fresh; jq -cn '{number: 22, body: null, state: "open", state_reason: null, labels: [{name:"state:backlog"},{name:"project:Factory"}], milestone: null}' | list state_backlog
   t [ "$(bash "$qg" tickets backlog 2>/dev/null | jq -c '.tickets[0].description')" = null ]; }
 test_tickets_needs_commander() { fresh; iss 30 state:needs-commander agent-ok,project:Factory | list state_needs-commander
