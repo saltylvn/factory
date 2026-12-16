@@ -63,6 +63,9 @@ ops/factory-settings.md
 # Static Factory config and the script that validates it (OPS-158).
 ops/factory.json
 scripts/factory-config.sh
+# The shared context generator and the cold-start metrics (GH-180): every agent loads the map, so it is a rail.
+scripts/codemap.sh
+scripts/agent-metrics.sh
 # The prototype lane's dependency allowlist: adding a tool is a Commander decision.
 toolbox/registry.md
 CLAUDE.md

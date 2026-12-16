@@ -22,3 +22,7 @@ Everything I build lives here. GitHub: `saltylvn/the-factory` (private). Global 
 - After a project lesson or cross-project decision, add it to `playbook/lessons.md` or `playbook/decisions/`.
 - `projects/` is gitignored here; never commit project code to this repo.
 - `~/engineering-projects` is a compatibility symlink to `projects/`; prefer `~/Builder/projects/...` in new paths.
+
+## Shared context (every session and agent)
+Facts every agent needs and the generated code map (`scripts/codemap.sh`; design `playbook/design/shared-context.md`):
+@AGENTS.md

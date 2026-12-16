@@ -361,3 +361,16 @@ tests/bootstrap.test.sh	skills/sitrep/
 tests/bootstrap.test.sh	skills/status-report/
 tests/no-linear.test.sh	tests/no-linear.test.sh
 tests/no-linear.test.sh	*
+# ---- shared context (GH-180): the code map scans the real repo, so it covers every path the map is built from.
+tests/codemap.test.sh	tests/codemap.test.sh
+tests/codemap.test.sh	scripts/codemap.sh
+tests/codemap.test.sh	AGENTS.md
+tests/codemap.test.sh	CLAUDE.md
+tests/codemap.test.sh	scripts/
+tests/codemap.test.sh	skills/
+tests/codemap.test.sh	agents/
+tests/codemap.test.sh	playbook/decisions/
+tests/codemap.test.sh	tests/*.test.sh
+tests/codemap.test.sh	tests/fixtures/
+tests/agent-metrics.test.sh	tests/agent-metrics.test.sh
+tests/agent-metrics.test.sh	scripts/agent-metrics.sh

@@ -124,7 +124,7 @@ fresh_check() { # fresh_check <name> [selector file]: a repo check.sh can run in
     "$repo/projects/_templates/starter/src/agents" "$repo/projects/_sandbox/strands-pilot"
   cp "$here/scripts/check.sh" "$here/scripts/run-script-tests.sh" "$repo/scripts/" 2>/dev/null
   if [ -n "${2:-}" ]; then cp "$2" "$repo/scripts/affected-tests.sh"; else cp "$sel" "$repo/scripts/affected-tests.sh" 2>/dev/null; fi
-  local s; for s in lint-skills lessons-format lint-frontmatter alias-refs factory-config; do printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/scripts/$s.sh"; done
+  local s; for s in lint-skills lessons-format lint-frontmatter alias-refs factory-config codemap; do printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/scripts/$s.sh"; done
   printf 'kill-switch.sh check\n' > "$repo/skills/sentinel/team.md"
   printf 'l1\nl2\nsame\n' > "$repo/projects/_templates/starter/src/agents/create-agent.ts"; cp "$repo/projects/_templates/starter/src/agents/create-agent.ts" "$repo/projects/_sandbox/strands-pilot/"
   { printf '# fixture map\n'; default_map; } > "$repo/ops/test-map.tsv"
