@@ -20,6 +20,7 @@ Keys are short and unique per event: `<agent>-<action>-<detail>`, for example `b
 |---|---|
 | Todo + `agent-ok` (approval) | Breacher builds |
 | In Review, CI green, no Sentinel verdict | Team Alpha + Team Bravo check (read-only), then Sentinel reviews |
+| In Review, CI unavailable (every failed check's job ran zero steps: billing or runner), no Sentinel verdict | Team Alpha + Team Bravo check (read-only), then Sentinel reviews; the merge gate still needs green CI |
 | In Review, Sentinel "changes needed", rounds < 3 | Breacher fixes on the same branch |
 | Label `needs-research` (or `needs-intel`, the old name) | Recon researches, comments, removes the label |
 | Anything on the escalation list, or `Round 3/3` | **Needs Commander** |

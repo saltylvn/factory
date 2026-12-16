@@ -301,6 +301,16 @@ test_snapshot_ci_red_when_one_failure_is_real() { board; ci_jobs 501 502; echo '
   t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
 test_snapshot_ci_red_when_the_job_cannot_be_read() { board; ci_jobs 501   # no job fixture: the stub answers 404, so the failure stays a failure
   t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
+# Sentinel round 1 on PR 223: only a real empty steps array means "never ran"; an answer without one stays red (fail closed).
+test_snapshot_ci_red_when_the_job_answer_has_no_steps_array() { local a
+  for a in '{}' '{"steps":null}' '{"message":"Not Found"}' '{"steps":"x"}'; do board; ci_jobs 501; echo "$a" > "$fix/job-501.json"
+    t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; done; }
+# A job URL that is not this repo's own Actions run never counts, even when that job id ran no step.
+test_snapshot_ci_red_when_the_job_url_is_foreign() { local u
+  for u in 'https://evil.example/x/job/501' 'https://github.com/other/repo/actions/runs/9/job/501' 'https://github.com/saltylvn/the-factory/actions/runs/9/job/501/x'; do
+    board; ci_jobs 501; echo '{"steps":[]}' > "$fix/job-501.json"
+    jq -c --arg u "$u" '.[0].statusCheckRollup[1].detailsUrl = $u' "$fix/pr-5.json" > "$fix/pr-5.tmp" && mv "$fix/pr-5.tmp" "$fix/pr-5.json"
+    t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; done; }
 test_snapshot_ci_red_when_the_check_has_no_job_url() { board   # the plain fixture: FAILURE with no detailsUrl
   t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; }
 

@@ -26,7 +26,7 @@ Run `bash ~/Builder/skills/kill-switch/scripts/kill-switch.sh check`. Non-zero e
 - state is **In Review**, labels include **agent-ok** and not **human**;
 - its project is in `~/Builder/ops/projects.tsv` (its `github_repo` column is REPO);
 - one open PR on REPO cites it: `gh pr list --repo REPO --state open --search "GH-N in:body" --json number,headRefName,url,body`, taking the one whose body cites exactly `GH-N` (GH-1 is not GH-12);
-- CI is green: `gh pr checks <n> --repo REPO` shows no failing or pending check. Red or pending CI is Breacher's to fix; stop.
+- CI is green: `gh pr checks <n> --repo REPO` shows no failing or pending check. Red or pending CI is Breacher's to fix; stop. **Exception, CI unavailable:** every failed check's job ran zero steps (a billing or runner block, `gh run view <run id from the check's link> --repo REPO --json jobs --jq '[.jobs[] | .steps | length]'` shows 0 for each failed job; the dispatch snapshot says `ci: unavailable`). Review it, and say on the line after the round line `CI unavailable (checks never ran): local evidence only`. A failed check whose job ran a step, or a pending check, still stops. The merge gate still needs green CI.
 
 ## Step 3: round
 ```bash
