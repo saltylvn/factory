@@ -15,9 +15,14 @@ Everything I build lives here. GitHub: `saltylvn/the-factory` (private). Global 
 
 ## Rules
 - Changes to this repo go through a branch and PR; run `bash scripts/check.sh` first.
+- Before filing or building a ticket, ask: does this make a product ticket ship faster or safer? If not, cut it (build plan, section 3).
 - The agent kit's source of truth is `projects/_templates/starter/src/agents/`; mirror changes to the pilot.
 - Read playbook files on demand when a task touches them; don't load them all.
 - Before adopting a tool, check `toolbox/registry.md`; if it's missing, audit it and add a row.
 - After a project lesson or cross-project decision, add it to `playbook/lessons.md` or `playbook/decisions/`.
 - `projects/` is gitignored here; never commit project code to this repo.
 - `~/engineering-projects` is a compatibility symlink to `projects/`; prefer `~/Builder/projects/...` in new paths.
+
+## Shared context (every session and agent)
+Facts every agent needs and the generated code map (`scripts/codemap.sh`; design `playbook/design/shared-context.md`):
+@AGENTS.md

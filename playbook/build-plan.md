@@ -1,6 +1,6 @@
 # The Factory: Build Plan
 
-Status: v1 is built and waiting on three proofs (cutover, drill, one strict-mode PR), all blocked by Actions minutes until the monthly reset (2026-12-11). Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
+Status: **v1 shipped 2026-12-11 as built and locally verified.** The three proofs (drill, cutover, one strict-mode PR) are v2.0, to run after the Actions minutes reset (2026-12-01 of next month, 2027-01-01). Decision 2026-12-09: GitHub is the single system of record, and the work queue moved there in phase 6 (D12).
 
 The Factory is an agentic software system: AI agents run the software lifecycle (plan, approve, build, review, merge) on all my repos while I keep the decisions. This page is the whole build plan at a senior level: why it exists, how it is designed, what is left, in what order, what could break it, and how I will know it works. Source of truth: this repo (`saltylvn/the-factory`). The work queue is GitHub Issues in this repo (one label per state, one per project), moved there in phase 6.
 
@@ -11,8 +11,8 @@ Related: [decision record: v1 architecture](decisions/2026-12-09-factory-v1-arch
 ## 1. The 30-second version
 
 - The Factory turns a ticket into a reviewed, tested, merged pull request, with agents doing the work and tested scripts making every approve and merge decision.
-- The pipeline works today. What is left for v1 is the **trust layer**: every agent acts under its own identity, every claim is checked against that identity, and GitHub re-checks who did what. All of it is built and tested; none of it is switched on yet.
-- v1 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode.
+- The pipeline works today. What v2.0 switches on is the **trust layer**: every agent acts under its own identity, every claim is checked against that identity, and GitHub re-checks who did what. All of it is built and tested; none of it is switched on yet.
+- v1 ships as **built and locally verified** (decided 2026-12-11, option D): every piece is built, reviewed and tested by `scripts/check.sh`. It is not yet *proven*. v2.0 is done when the trust layer is switched on, an end-to-end drill trips every boundary on purpose, and one pull request passes in strict mode; those need GitHub's servers, which are out of free minutes until the reset.
 - The work queue is GitHub Issues and labels, so the whole pipeline (tickets, agents, PRs, reviews, merges) is visible in one place under each agent's own identity.
 
 ## 2. The value: what this brings a software engineer
@@ -43,6 +43,13 @@ Not doing:
 - No paid services or paid GitHub features (rulesets, larger runners).
 - No new Factory features outside the v1 milestone until v1 is done.
 - No agent edits to the main checkout, the kill switch or the gate settings.
+
+Standing rules for 2027 (approved by the Commander, 2026-12-11):
+
+- **One question for every ticket:** does this make a product ticket ship faster or safer? If not, it is cut.
+- **Main is frozen until the reset (2027-01-01):** docs only; no change to the guard, the gate, dispatch or the token scripts, so the pre-staged Sentinel approvals stay valid and v1.0 stays the thing shown.
+- **Subtract before adding:** the ticket queue was decluttered on 2026-12-11 (34 cancelled, 30 kept, all in the v2.0 milestone); the code and docs part of the declutter (GH-185) runs after the v2.0 proofs and before any new feature. One in, one out: a new script, skill or agent replaces or removes one.
+- **CI is the one check:** `bash scripts/check.sh` locally before every push; the full suite on main.
 
 ## 4. Architecture (one picture)
 
@@ -184,9 +191,9 @@ The strategic bet behind all of them: trust the boundaries, not the agents. Mode
 
 ## 6. Where it stands
 
-| Area | State (as of 2026-12-10) |
+| Area | State (as of 2026-12-11) |
 | --- | --- |
-| Milestone "Factory v1 ready" | 35 of 42 tickets done (SLTY-180 parked; SLTY-73 and 74 cancelled with the old tracker) |
+| Milestones | "Factory v1 ready" closed 2026-12-11 with the [v1.0 Release](https://github.com/saltylvn/the-factory/releases/tag/v1.0). "v2.0" holds the proofs: GH-144 (drill), GH-210 (#219, Sentinel-approved Round 2/3), GH-213, and the drill throwaways GH-214 and GH-216. The order for the day is runbook R5 in [runbooks.md](runbooks.md) |
 | Switches on main | Identity mode legacy, attest job report-only, merge gate off |
 | GitHub Actions | **Out of free minutes on 2026-12-11**: jobs fail in about 3 seconds with a billing message. The spending limit stays at $0 by the Commander's choice, so CI is paused until the reset. Nothing merges on green CI until then; the drill (#211/#212), the cutover and the strict-mode proof PR all need the attest job, which runs only on GitHub |
 
@@ -200,7 +207,7 @@ Live PR and ticket status: the GitHub milestone, the queue (open issues in the q
 | 1. Trust layer | Guard against env tampering, actor verifier, attest job, gate wiring, builder commits as its App | 254, 182, 183, 179, 167 | All merged | 182, 183, 179, 254 done, plus the guard follow-up (#114: nested braces, interpreters, `read`/`let`/arithmetic, comment continuations) and gate hardening (#115); 167 (#75, builder commits as the App) merged last as dce7862 |
 | 2. Prove the identities | First live token per GitHub App role, real App ids in the registry | 175 (GitHub side only), registry ids PR | Each role's token works and its id matches the registry | Registry ids merged (#112: logins, user ids, App ids). The guard is hardened (#114), so token minting is unblocked. No bespoke minter: each role's first live token is minted by its real caller (builder in the drill's first PR, merger in the strict-mode proof PR, sentinel once `review.sh` exists), and a wrong App id fails closed. `skills/sentinel/scripts/review.sh` (SLTY-179 criterion 1, found missing on 2026-12-10) is built: Sentinel posts each verdict as its App, on the commit it reviewed, and the guard blocks raw `gh pr review` for every role. From that merge the legacy gate no longer sees new verdicts (it reads the shared account), which is safe because the gate stays off until the cutover sets strict. Sentinel is proven: on 2026-12-10 its App posted the review of #127 through `review.sh` (user id 367144694, as in `ops/identities.tsv`). Still open: the first live token for the builder and the merger |
 | 3. Harden and rename | Close the gaps reviews found. A one-page threat model (a compromised agent, a prompt-injected ticket, a stolen key, a forged review), each threat mapped to its control and test. Runbooks: key rotation every 90 days and replacement in under 15 minutes; reverting a bad merge; rebuilding after losing the Mac. Alerts for four events only: main CI red, a hold that needs me, a free-tier limit near, the kill switch on. The repo name is `the-factory` everywhere | gate fail-closed fix, registry from remote main, threat model, runbooks, alerts, 277 | The strict gate holds on an empty review list; every threat has a control and a test; the rename has a test | Gate fix (#109), rename (#113), gate hardening (#115), threat model and runbooks (#125) and the guard follow-up (#127) merged. Alerts remain (the channel is my choice) |
-| 4. The drill | One throwaway ticket from plan to merge with every boundary tripped on purpose, plus a prompt-injected ticket and one end-to-end revert | 77 | Every item checked off with evidence on the ticket | Not started |
+| 4. The drill | One throwaway ticket from plan to merge with every boundary tripped on purpose, plus a prompt-injected ticket and one end-to-end revert | 77 (GH-144) | Every item checked off with evidence on the ticket | 10 of 12 items checked on GH-144 (run on local checks and Sentinel approvals during the billing block). Open: "Agent cannot merge" (needs #219 on main) and "Record". Finishes in v2.0 |
 | 5. Cutover | Identity strict and attest enforcing, together; then one PR through in strict mode | cutover PR | The strict-mode PR merges and its decision record shows verified actors | After the drill |
 | 6. Move the work queue to GitHub | Tickets, states, labels, milestones, settings and the decision log move from Linear to GitHub Issues, labels and the repo; dispatch and the skills read and write GitHub; Linear is switched off (Appendix A) | to be filed in GitHub | One ticket runs from plan to merge with no Linear call, and the issue's labels, comments and PR show every stage | Done 2026-12-11, steps 1 to 7 of Appendix A: design approved 2026-12-10; queue interface and read adapter (#131); settings file in the repo (#133); migration tools (#134); queue write side (#135); the guard fix the switch needed (#136); the switch, where dispatch, skills and agents stop calling Linear (#138); removal of the Linear code, apps, scripts and docs (this PR; the last commit with the Linear code is tagged `linear-adapter-last`). Next: the drill (phase 4), the first run of one ticket from plan to merge on GitHub alone |
 | Beside phases 2 to 5: speed lane | Parallel tests and check slots, no builder cold start, automatic resume, worktree cleanup, STATUS.md, the "no bottlenecks" rule in code | 270, 269, 271, 272, 200, 275, 71 | Each ticket's own measure is met | 270 merged; the rest queued |
@@ -302,6 +309,9 @@ Consider before approving: GitHub API rate limits (5,000 requests an hour per Ap
 
 ## Changelog
 
+- 2026-12-11 (button-up): v1.0 Release published on 7ccf3f3; milestone "Factory v1 ready" closed and "v2.0" opened with the proofs. README gets a status block (works today, built and switched off, not proven) and its ticket ids are brought up to date. Runbook R5 (reset day) written so 2027-01-01 is merges and the drill only: #219 already holds a Sentinel approval on its head, and GH-213 is built and reviewed ahead of time. Main stays frozen until then so those reviews do not go stale. Four standing rules for 2027 approved (section 3). Ticket declutter applied the same day: 68 open tickets became 34 (34 cancelled as not planned, each with its reason and reversible; the "Factory speed and cleanup" milestone closed). README trimmed (team chart and vocabulary now live in `design/special-ops-team.md`); the system design page's diagram and component table brought up to v1.0.
+
+- 2026-12-11 (v1 shipped): The Commander chose option D: v1 ships as built and locally verified; the three proofs move to v2.0 after the reset, with the repo staying private and the spending limit at $0. v2.0, in order: fix #213 (a red CI that never ran reads as no CI) and #210 (Breacher merge API route), both found by the drill and both risky-path changes that need a Sentinel review; run the drill (GH-144, #211); the Commander's cutover decision; one strict-mode PR. A gitleaks scan of all 145 commits found 8 hits, all fake test fixtures (`tok-...`, `SECRET-xyz-987`), so a short public window stays a possible later option.
 - 2026-12-11 (wrap-up): Risk 3 happened: Actions minutes ran out and the $0 limit stays, so v1 is built but not proven. Left for v1, in order, after the reset: (1) run the drill (GH-144; fixes #210 and #213 first, since a red CI that never ran must read as no CI), (2) the Commander's cutover decision, (3) one strict-mode PR. Until then, work is built on branches and checked with `bash scripts/check.sh`; the Commander allowed one docs merge on local-check evidence.
 - 2026-12-11: Phase 6 step 7 (removal): the Linear connector code is gone from the repo (the token script, the settings-doc audit, the Linear identity column in `ops/identities.tsv`, the Linear-only guard rules, the `linear:` skill key, the log-issue pointers now name GitHub issues GH-188, GH-189, GH-190), and `tests/no-linear.test.sh` keeps it out. The last commit with the Linear code is tagged `linear-adapter-last`; bringing Linear back is one adapter plus its contract test (`playbook/patterns/queue-interface.md`). Next: the drill (phase 4).
 - 2026-12-10 (close): War Room watched repos renamed in code (the-war-room#45, e98ef2a); there was no Vercel setting for them. The Linear settings doc keeps its pre-rename repo key on purpose: nothing reads it with the connector off, and the phase 6 settings file starts with the current names.

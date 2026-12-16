@@ -108,5 +108,8 @@ echo "11. Factory config is valid and agent models match it"
 bash scripts/factory-config.sh validate || fail=1
 bash scripts/factory-config.sh drift || fail=1
 
+echo "12. AGENTS.md code map is current and within budget (GH-180)"
+bash scripts/codemap.sh check || fail=1
+
 if [[ $fail -ne 0 ]]; then echo "FAILED"; exit 1; fi
 echo "All checks passed"
