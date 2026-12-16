@@ -103,7 +103,9 @@ fresh() { reap; rm -rf "$stub"; mkdir -p "$stub"; rm -f "$tmp/.kill-switch" "$tm
 ksrun() { local t0; t0="$(date +%s)"; set +e; "$BASH" "$ks" "$@" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; secs=$(( $(date +%s) - t0 )); }
 ncalls() { if [ -e "$stub/calls.log" ]; then wc -l < "$stub/calls.log" | tr -d ' '; else echo 0; fi; }
 body_reason() { sed -E 's/^\[Commander\] Kill switch on: (.*) since=[0-9TZ:-]+$/\1/' "$stub/last-body" 2>/dev/null || true; }
-dead() { [ -n "${1:-}" ] || return 1; local _; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+# dead <pid>: gone, or a zombie (killed, waiting for a PID 1 that does not reap orphans, as in CI containers).
+dead() { [ -n "${1:-}" ] || return 1; local _ st; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$1" 2>/dev/null || return 0
+  st="$(ps -o stat= -p "$1" 2>/dev/null || true)"; [[ "$st" == Z* ]] && return 0; sleep 0.1; done; return 1; }
 one_warning() { [ "$(wc -l < "$tmp/err" | tr -d ' ')" -eq 1 ] && grep -q '^kill-switch: warning: ' "$tmp/err"; }
 ISO='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 
@@ -262,5 +264,13 @@ for p in timeout fallback; do
   test_a_writer_that_cannot_run_costs_one_warning; test_a_noisy_writer_prints_nothing_of_its_own
   test_on_survives_a_hanging_writer; test_off_survives_a_hanging_writer; test_an_interrupt_during_the_post_still_sets_the_flag; test_an_interrupt_during_off_still_leaves_it_off_and_stops_the_post
 done
+# uutils timeout (Ubuntu 25.10 and later) kills only its child: the script must not rely on it. This stand-in behaves that way.
+fake_ut="$tmp/uutils-bin"; mkdir -p "$fake_ut"
+printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = --version ] && { echo "timeout (uutils coreutils) 0.2.2"; exit 0; }' \
+  '[ "$1" = -s ] && shift 2; secs="$1"; shift; "$@" & c=$!; for _ in $(seq $((secs * 10))); do kill -0 "$c" 2>/dev/null || { wait "$c"; exit $?; }; sleep 0.1; done' \
+  'kill -KILL "$c"; wait "$c" 2>/dev/null; exit 124' > "$fake_ut/timeout"; chmod +x "$fake_ut/timeout"
+lbl="[uutils]"; unset KILL_SWITCH_NO_TIMEOUT; PATH="$fake_ut:$PATH"
+test_on_survives_a_hanging_writer; test_off_survives_a_hanging_writer
+PATH="${PATH#"$fake_ut:"}"
 lbl="[fallback]"; test_the_default_limit_is_five_seconds   # the system timeout is the same call with the same number: one run of the portable path is the evidence
 echo "kill-switch: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

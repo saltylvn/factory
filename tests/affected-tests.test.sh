@@ -129,7 +129,7 @@ fresh_check() { # fresh_check <name> [selector file]: a repo check.sh can run in
   printf 'l1\nl2\nsame\n' > "$repo/projects/_templates/starter/src/agents/create-agent.ts"; cp "$repo/projects/_templates/starter/src/agents/create-agent.ts" "$repo/projects/_sandbox/strands-pilot/"
   { printf '# fixture map\n'; default_map; } > "$repo/ops/test-map.tsv"
   local n; for n in a b all; do printf '#!/usr/bin/env bash\necho "ran %s" >> "$LOG"\necho "%s: 1 passed, 0 failed"\n' "$n" "$n" > "$repo/tests/$n.test.sh"; done
-  echo 1 > "$repo/lib/a/one.sh"; echo 1 > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/other.txt"
+  printf '#!/usr/bin/env bash\n: 1\n' > "$repo/lib/a/one.sh"; printf '#!/usr/bin/env bash\n: 1\n' > "$repo/lib/b/two.sh"; echo 1 > "$repo/shared.txt"; echo 1 > "$repo/other.txt"
   git -C "$repo" init -q -b main && g add -A && g commit -qm base && g tag base
   export LOG="$tmp/$1.log"; : > "$LOG"
 }
@@ -202,6 +202,12 @@ test_ci_judge_list_comes_from_the_base() { ci_repo ci11 "$LOW"; ci $PR; t has "$
 test_ci_judge_missing_in_base_runs_full() { ci_repo ci12 "$LOW"; g checkout -q main; g rm -q skills/dispatch/scripts/risk-check.sh; g commit -qm rm; g update-ref refs/remotes/origin/main HEAD; g checkout -q pr
   ci $PR; t [ "$calls" = "check.sh ;" ]; }
 leftovers() { find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'ci-check.*' 2>/dev/null | wc -l | tr -d ' '; }
+# The checks never inherit the job's token or event: tests that stub gh or test ci-check.sh itself would read them.
+test_ci_checks_get_no_workflow_env() {
+  local e; for e in "$LOW" "$RISKY"; do ci_repo ci15 "$e"
+    printf '#!/usr/bin/env bash\necho "check.sh $*" >> "$LOG"\necho "env:${GH_TOKEN:-}:${EVENT:-}:${BASE_REF:-}:${REPO:-}:${PR_NUMBER:-}" >> "$LOG"\n' > "$repo/scripts/check.sh"
+    g add -A; g commit -qm stub; ci GH_TOKEN=job-token $PR; t grep -qx 'env:::::' "$LOG"; done
+}
 test_ci_cleans_up_its_temp_dir() { ci_repo ci13 "$LOW"; local before after; before="$(leftovers)"; ci $PR; ci_repo ci14 "$RISKY"; ci $PR; after="$(leftovers)"; t [ "$before" = "$after" ]; }
 
 # ---- the workflow file
