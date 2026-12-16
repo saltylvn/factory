@@ -180,7 +180,8 @@ ci_repo() { # ci_repo <name> <base risk-check body>: base commit, origin/main at
 LOW='echo "args: $*" >> "$LOG"; echo "root: $FACTORY_ROOT" >> "$LOG"; echo RISK=low; echo "REASON=no risky paths, 1 lines"; exit 0'
 RISKY='echo RISK=risky; echo "REASON=scripts/check.sh matches scripts/check.sh"; exit 1'
 ERR='echo RISK=risky; echo "REASON=error: gh pr view failed"; exit 2'
-ci() { out="$(cd "$repo" && env "$@" bash scripts/ci-check.sh 2>&1)"; rc=$?; calls="$(grep '^check.sh' "$LOG" | tr '\n' ';')"; }
+# The CI job exports EVENT, BASE_REF, REPO and PR_NUMBER itself: clear them so each test sets only what it names.
+ci() { out="$(cd "$repo" && env -u EVENT -u BASE_REF -u REPO -u PR_NUMBER "$@" bash scripts/ci-check.sh 2>&1)"; rc=$?; calls="$(grep '^check.sh' "$LOG" | tr '\n' ';')"; }
 PR='EVENT=pull_request BASE_REF=main REPO=o/r PR_NUMBER=7'
 test_ci_low_risk_pr_runs_changed() { ci_repo ci1 "$LOW"; ci $PR; t [ "$rc" -eq 0 ]; t [ "$calls" = "check.sh --changed origin/main;" ]; t has "$(cat "$LOG")" "args: o/r 7"; }
 test_ci_risky_pr_runs_full() { ci_repo ci2 "$RISKY"; ci $PR; t [ "$calls" = "check.sh ;" ]; t has "$out" "scripts/check.sh matches"; }
