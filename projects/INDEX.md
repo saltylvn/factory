@@ -8,7 +8,7 @@ Last updated 2026-12-16. Folder names are local; the repo column is the GitHub n
 | [atlas-public](atlas-public/) | Atlas, the public showcase copy | Last push 2026-12-11 | [saltylvn/atlas](https://github.com/saltylvn/atlas) (public) |
 | [benchmark-ai](benchmark-ai/) | Agent team for construction PMs: checks every job each morning, drafts follow-ups, a person approves | Last push 2026-12-08 | [saltylvn/benchmark](https://github.com/saltylvn/benchmark) (public) |
 | [dialed-kitchen](dialed-kitchen/) | iPhone-first grocery price book, meal planner and recipe box | Active, last push 2026-12-11 | [saltylvn/dialed-kitchen](https://github.com/saltylvn/dialed-kitchen) (public) |
-| [frisco](frisco/) | New project scaffold (Neon), no commits yet | Not started | [saltylvn/frisco](https://github.com/saltylvn/frisco) (private) |
+| [frisco](frisco/) | Revenue call intelligence pipeline (Python, K8s, KEDA, RabbitMQ); v0.4 spec approved 2026-12-17 | M0 scaffold | [saltylvn/frisco](https://github.com/saltylvn/frisco) (public) |
 | [handoff-triage](handoff-triage/) | Human-in-the-loop AI triage for leads, support and email into HubSpot and Slack | Last push 2026-12-10 | [saltylvn/handoff](https://github.com/saltylvn/handoff) (public) |
 | [raspberry-pi-5](raspberry-pi-5/) | Always-on Pi 5 home server: Pi-hole + an AI fitness and wellness coach that posts notes into DEVELOP | Live | [saltylvn/raspberry-pi-5](https://github.com/saltylvn/raspberry-pi-5) (private) |
 | [scope](scope/) | AI agents for small service businesses: CRM metrics an owner can trust, Slack, and a person approving every action (AWS free tier) | Last push 2026-12-08 | [saltylvn/scope](https://github.com/saltylvn/scope) (public) |
