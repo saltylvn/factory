@@ -110,20 +110,38 @@ blockers_named() {
     || die "unexpected dependency data"
 }
 # The open PR that cites GH-<n> in its body, shaped as route.sh reads it, or null.
+# ci: none | pending | green | red | unavailable. A failed check whose job never ran a step (billing block, spending limit,
+# runner outage: GitHub refuses the job before it starts) is not a code failure; when every failure is of that kind the PR reads
+# "unavailable", so route.sh never sends Breacher to fix what no code change can fix (issue #213). A job the API cannot
+# describe (no steps array, an error answer) stays a failure (red), as before. Only a job URL on this repo's own Actions
+# runs counts: a check from another host or repo cannot make a failure read as "never ran".
 pr_for() {
-  local n="$1" repo="$2" o
+  local n="$1" repo="$2" o ids id steps never='[]'
   o="$(gh pr list --repo "$repo" --state open --search "GH-$n in:body" --limit 30 \
         --json number,headRefOid,body,commits,reviews,statusCheckRollup)" || die "gh pr list failed"
-  jq -c --arg n "$n" '
+  local jre; jre="^https://github\\.com/$(sed 's/[.]/\\./g' <<<"$repo")/actions/runs/[0-9]+/job/(?<id>[0-9]+)$"
+  ids="$(jq -r --arg n "$n" --arg jre "$jre" '
+    [.[] | select((.body // "") | test("(^|[^A-Za-z0-9-])GH-" + $n + "([^0-9]|$)"))] | .[0] // {} | (.statusCheckRollup // [])[]
+    | select((.conclusion // .state // "") | test("FAILURE|ERROR|TIMED_OUT"))
+    | (.detailsUrl // "") | capture($jre)? | .id' <<<"$o" 2>/dev/null)" || die "unexpected answer from gh pr list"
+  for id in $ids; do
+    steps="$(gh api --hostname github.com "repos/$repo/actions/jobs/$id" --jq 'if (.steps | type) == "array" then (.steps | length) else "bad" end' 2>/dev/null)" || steps=""
+    if [ "$steps" = 0 ]; then never="$(jq -c --arg i "$id" '. + [$i]' <<<"$never")"; fi
+  done
+  jq -c --arg n "$n" --arg jre "$jre" --argjson never "$never" '
     if type != "array" then error("not a list") else . end
     | [.[] | select((.body // "") | test("(^|[^A-Za-z0-9-])GH-" + $n + "([^0-9]|$)"))] | .[0] // null
     | if . == null then null else
         {number, headSha: .headRefOid, headAt: (.commits[-1].committedDate // null),
          reviews: [(.reviews // [])[] | {body, at: .submittedAt}],
-         ci: ([(.statusCheckRollup // [])[] | (.conclusion // .state // "")] as $c
-              | if ($c | length) == 0 then "none"
-                elif any($c[]; test("FAILURE|ERROR|CANCELLED|TIMED_OUT")) then "red"
-                elif all($c[]; test("SUCCESS|NEUTRAL|SKIPPED")) then "green" else "pending" end)}
+         ci: ([(.statusCheckRollup // [])[]
+               | {r: (.conclusion // .state // ""), j: ((.detailsUrl // "") | (capture($jre)? // {id: ""}) | .id)}] as $c
+              | def failed: .r | test("FAILURE|ERROR|CANCELLED|TIMED_OUT");
+                def never_ran: .j as $j | (.r | test("CANCELLED") | not) and any($never[]; . == $j);
+                if ($c | length) == 0 then "none"
+                elif any($c[]; failed and (never_ran | not)) then "red"
+                elif any($c[]; failed) then "unavailable"
+                elif all($c[]; .r | test("SUCCESS|NEUTRAL|SKIPPED")) then "green" else "pending" end)}
       end' <<<"$o" 2>/dev/null || die "unexpected answer from gh pr list"
 }
 

@@ -69,6 +69,11 @@ test_round3_escalates()       { t [ "$(m SLTY-6 'In Review' agent-ok "$(pr green
 test_round3_after_push_still_escalates() { t [ "$(m SLTY-7 'In Review' agent-ok "$(pr green $T3 '[Sentinel] Round 3/3 · ESCALATE' $T2)" | board | acts)" = "SLTY-7 none escalate" ]; }
 test_approved_waits()         { t [ -z "$(m SLTY-8 'In Review' agent-ok "$(pr green $T1 '[Sentinel] Round 2/3 · APPROVE' $T2)" | board | acts)" ]; }
 test_red_ci_fix()             { t [ "$(m SLTY-9 'In Review' agent-ok "$(pr red $T1)" | board | acts)" = "SLTY-9 breacher fix" ]; }
+# Issue #213: CI that never ran (billing block) is not a code failure: no fix; the two Team checks and the review are routed.
+test_unavailable_ci_routes_review_not_fix() {
+  t [ "$(m SLTY-12 'In Review' agent-ok "$(pr unavailable $T1)" | board | acts | paste -sd, -)" = "SLTY-12 team-alpha check,SLTY-12 team-bravo check,SLTY-12 sentinel review" ]; }
+test_unavailable_ci_with_verdict_on_head_waits() { t [ -z "$(m SLTY-13 'In Review' agent-ok "$(pr unavailable $T1 '[Sentinel] Round 1/3 · APPROVE' $T2)" | board | acts)" ]; }
+test_unavailable_ci_changes_verdict_fixes() { t [ "$(m SLTY-14 'In Review' agent-ok "$(pr unavailable $T1 '[Sentinel] Round 1/3 · CHANGES' $T2)" | board | acts)" = "SLTY-14 breacher fix" ]; }
 test_pending_ci_waits()       { t [ -z "$(m SLTY-10 'In Review' agent-ok "$(pr pending $T1)" | board | acts)" ]; }
 test_in_progress_waits()      { t [ -z "$(m SLTY-11 'In Progress' agent-ok | board | acts)" ]; }
 
