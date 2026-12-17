@@ -44,6 +44,7 @@ flowchart LR
 | 18 | One queue or many | One queue repo with a project label | Tickets in each product repo | Single queue |
 | 19 | How v1.0 was released | "Built and locally verified"; proofs moved to v2.0 | Wait for January; pay; test on my laptop | Honest status |
 | 20 | Scope after v1.0 | Four lean rules; 34 tickets cancelled | Keep every ticket open | One in, one out |
+| 21 | Where the Factory runs | Locally, on one dedicated, always-on Mac | A cloud pipeline; local plus cloud sessions | Local-first |
 
 ## The decisions in detail
 
@@ -313,6 +314,19 @@ flowchart LR
 - **Cost accepted:** some good ideas were closed. Each has a written reason and can be reopened.
 - **Look again when:** after the first product tickets have run through The Factory.
 
+### 21. The Factory runs locally, on purpose
+
+- **Decided:** the Factory is a local-only build system. The agents, the scripts (dispatch, guard, gates, kill switch) and the identity keys run on one dedicated, always-on Mac. GitHub, Anthropic's models and Vercel stay in the cloud as they are.
+- **Why:** the keys never leave one machine, the guard sees every action, nothing is rented, and one kill switch stops everything. An always-on Mac removes the main cost of running locally.
+
+| Option turned down | What it offered | Why not |
+|---|---|---|
+| Move the pipeline to the cloud | Builds run while my own computer is off | The keys and the guard would live in a cloud environment, runners cost money, and there is a second place to secure |
+| Local, plus cloud sessions when the Mac is off | Builds any time | A cloud session has no guard and no agent identities, so its work skips the pipeline's controls |
+
+- **Cost accepted:** work stops if the Factory Mac is off or lost (runbook R3 rebuilds it), and one machine caps how many builders run at once.
+- **Look again when:** other people need to run builds, or one machine can no longer keep up.
+
 ## Decisions that changed
 
 Changing a decision is normal. What matters is that the change is written down with its reason. An accepted record is never edited to say something new; a new record replaces it.
@@ -346,6 +360,7 @@ timeline
 | One file per decision, with context and consequences | [`playbook/decisions/`](playbook/decisions/) |
 | The overall architecture decision and its four options | [`playbook/decisions/2026-12-09-factory-v1-architecture.md`](playbook/decisions/2026-12-09-factory-v1-architecture.md) |
 | Guarded and Express modes | [`playbook/decisions/2026-12-09-guarded-express-modes.md`](playbook/decisions/2026-12-09-guarded-express-modes.md) |
+| Local-only by design | [`playbook/decisions/2026-12-17-local-only-by-design.md`](playbook/decisions/2026-12-17-local-only-by-design.md) |
 | Things left out on purpose | [How The Factory works](HOW-IT-WORKS.md#left-out-on-purpose) |
 | Lessons learned along the way | [`playbook/lessons.md`](playbook/lessons.md) |
 

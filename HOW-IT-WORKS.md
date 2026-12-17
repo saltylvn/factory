@@ -311,6 +311,8 @@ sequenceDiagram
 
 Software can run **locally** (on your own computer) or **in the cloud** (on someone else's computers, reached over the internet). The Factory uses both, on purpose, and each part runs where it fits best.
 
+**The Factory is a local-only build system, by design.** The agents, the scripts and the identity keys run on one dedicated, always-on Mac. The design docs and playbook are files that Claude reads, but the work is done by Claude Code sessions on that machine, so a build needs it on. The cloud holds the record and the proof (GitHub), the models (Anthropic) and the deployed apps (Vercel). Moving the pipeline to the cloud is not planned ([decision record](playbook/decisions/2026-12-17-local-only-by-design.md)).
+
 ```mermaid
 flowchart LR
   subgraph LOCAL["My computer (local)"]
@@ -366,7 +368,7 @@ flowchart LR
 | Cost | What it means | How The Factory handles it |
 |---|---|---|
 | **One machine is the limit** | Too many agents at once slow everything down | A cap of 4 to 5 builders and shared slots for test runs |
-| **My computer must be on** | Agents only work while it is awake and connected | Fine for one engineer; a cloud runner is the upgrade path |
+| **My computer must be on** | Agents only work while it is awake and connected | The Factory runs on a dedicated, always-on Mac; staying local is a choice, not a stopgap |
 | **One machine can be lost** | A broken or stolen laptop stops work | Everything important is on GitHub; a runbook rebuilds the setup on a new machine |
 | **Agents share my user account** | On one computer, agents are separated by rules, not by walls | The scoped, short-lived keys are the real boundary; a known limit, written down in the threat model |
 
