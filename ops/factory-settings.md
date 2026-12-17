@@ -17,12 +17,12 @@ the drill are done (`playbook/build-plan.md`). Product repos are `off` while the
   "repos": {
     "saltylvn/the-factory": "guarded",
     "saltylvn/the-war-room": "guarded",
-    "saltylvn/frisco": "off",
+    "saltylvn/frisco": "guarded",
     "saltylvn/scope": "off",
     "saltylvn/atlas-optim": "off",
     "saltylvn/benchmark": "off",
     "saltylvn/handoff": "off"
   },
-  "updatedAt": "2026-12-10T00:00:00Z"
+  "updatedAt": "2026-12-17T00:00:00Z"
 }
 ```
