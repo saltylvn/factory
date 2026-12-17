@@ -1,6 +1,6 @@
 # Audit: FastAPI
 
-Date: 2026-12-17 · For: Frisco (GH-244 / GH-249) · Audited by Recon (metadata and docs level); **awaiting Commander sign-off**
+Date: 2026-12-17 · For: Frisco (GH-244 / GH-249) · Audited by Recon (metadata and docs level); **signed off by the Commander 2026-12-17**
 
 ## Verdict
 Adopt.

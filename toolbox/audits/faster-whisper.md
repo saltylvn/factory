@@ -1,9 +1,9 @@
 # Audit: faster-whisper
 
-Date: 2026-12-17 · For: Frisco (GH-244 / GH-249) · Audited by Recon (metadata and docs level); **awaiting Commander sign-off**
+Date: 2026-12-17 · For: Frisco (GH-244 / GH-249) · Audited by Recon (metadata and docs level); **signed off by the Commander 2026-12-17**
 
 ## Verdict
-**Hold:** last release 1.2.1 on 2025-10-31, more than 12 months ago (an audit-oss red flag). The design's transcriber depends on it, so the Commander decides: accept it as-is with a pinned version (CTranslate2's own maintenance not checked), or audit a replacement.
+Adopt, pinned (Commander 2026-12-17: accepted as-is despite no release since 2025-10-31). Re-audit if CTranslate2 or a Whisper alternative moves on.
 
 ## Package facts
 1.2.1 · MIT · no sdist on PyPI.
@@ -17,3 +17,10 @@ Model weights come from public Hugging Face Hub repos (Systran/*); no token is p
 
 ## Usage rules
 If adopted: set HF_HUB_DISABLE_TELEMETRY=1 in the transcriber image, download the model at build time, pin the model revision, run with no outbound network at call time.
+
+## Source read (wheel 1.2.1, sha256 79a66ad5…a26a7, unzipped, nothing run)
+- Pure-Python wheel; no install hooks (wheels have none). Deps: ctranslate2 >=4,<5 · huggingface-hub >=0.21 · tokenizers · onnxruntime · av · tqdm.
+- Only network path: `utils.download_model` calls `huggingface_hub.snapshot_download` (utils.py:116) from the public `Systran/*` repos; a token is sent only if `use_auth_token` is passed (utils.py:113-114). Supports `local_files_only`, `cache_dir` and `revision` (utils.py:52-54).
+- The VAD model ships inside the wheel (`assets/silero_vad_v6.onnx`); no download for it.
+- No telemetry code in `faster_whisper/`; huggingface_hub's own telemetry is turned off with HF_HUB_DISABLE_TELEMETRY=1.
+- Rule: download the model with a pinned `revision` at image build, then run with `local_files_only=True` and HF_HUB_OFFLINE=1.
