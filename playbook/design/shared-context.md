@@ -1,6 +1,6 @@
 # Design: shared context for every agent
 
-Status: **proposed** 2026-12-16, building part a · Extends [GH-180](https://github.com/saltylvn/the-factory/issues/180) (context engineering, Speed 6) from Breacher to the whole team · Commander order 2026-12-16: every agent shares context where it makes sense, to save tokens, move faster and decide quicker.
+Status: **built** 2026-12-16 (parts a to e merged; part f, the after numbers, is GH-233) · Extends [GH-180](https://github.com/saltylvn/the-factory/issues/180) (context engineering, Speed 6) from Breacher to the whole team · Commander order 2026-12-16: every agent shares context where it makes sense, to save tokens, move faster and decide quicker.
 
 ## Goal
 
@@ -69,8 +69,8 @@ Layer 0 is a shared hot file: every new script, skill, agent or decision changes
 | **a** | Layer 0 and measurement: `AGENTS.md`, `scripts/codemap.sh` (step 12 of `check.sh`), `@AGENTS.md` in `CLAUDE.md`, `scripts/agent-metrics.sh`, their tests | merged (#228) |
 | **b** | `skills/breach/scripts/brief.sh --role build` and `breach-start.sh` (one-call start: kill switch, ticket gate, mode fact, prepare or resume), with tests | merged (GH-229, #236) |
 | **c** | Breacher wiring: `skills: [breach]`, SKILL.md cut from 1,399 to about 870 words (every rule kept; 650 would have dropped rules), Step 1 is `breach-start.sh`, `ticket-ready.sh` run by Planner and (as a warning) `/approve`, Planner writes `Area:` and `Context:` | merged (GH-230, #237) |
-| **d** | `brief.sh --role review` and `sentinel-start.sh` (one-call start) for Sentinel and its Teams, `skills: [sentinel]`, Breacher's `Handoff:` block (`handoff.sh`), Sentinel's findings in the fix-round brief | GH-231 |
-| **e** | `brief.sh --role plan`, `research` and `status`, with one-call starts (`plan-start.sh`, `recon-start.sh`, `status-start.sh`); Recon's `Findings:` block (`findings-block.sh`); `skills:` preload for Planner, Recon and Overwatch | GH-232 |
+| **d** | `brief.sh --role review` and `sentinel-start.sh` (one-call start) for Sentinel and its Teams, `skills: [sentinel]`, Breacher's `Handoff:` block (`handoff.sh`), Sentinel's findings in the fix-round brief | merged (GH-231, #239) |
+| **e** | `brief.sh --role plan`, `research` and `status`, with one-call starts (`plan-start.sh`, `recon-start.sh`, `status-start.sh`); Recon's `Findings:` block (`findings-block.sh`); `skills:` preload for Planner, Recon and Overwatch | merged (GH-232, #240) |
 | **f** | Refresh `speed-and-bottlenecks.md` with the after numbers for every role | GH-233 |
 
 Until the Factory is finished, these parts are built in the Commander's own session, not by Breacher (Commander, 2026-12-16).
