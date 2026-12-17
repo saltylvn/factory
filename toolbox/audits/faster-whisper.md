@@ -3,7 +3,7 @@
 Date: 2026-12-17 · For: Frisco (GH-244 / GH-249) · Audited by Recon (metadata and docs level); **awaiting Commander sign-off**
 
 ## Verdict
-**Hold:** last release 1.2.1 on 2025-10-31, more than 12 months ago (an audit-oss red flag). The design's transcriber depends on it, so the Commander decides: accept it as-is with a pinned version (maintained transitive deps: CTranslate2), or audit a replacement.
+**Hold:** last release 1.2.1 on 2025-10-31, more than 12 months ago (an audit-oss red flag). The design's transcriber depends on it, so the Commander decides: accept it as-is with a pinned version (CTranslate2's own maintenance not checked), or audit a replacement.
 
 ## Package facts
 1.2.1 · MIT · no sdist on PyPI.
