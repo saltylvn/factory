@@ -37,3 +37,4 @@ Wire through `createAgent()` config only. **No client, personal, or health data 
 | pika | Frisco RabbitMQ client | 1.5.2 | BSD-3-Clause | 2026-12-17 | Adopt | Zero deps; sync client, prefetch 1, ack after commit. Audit: `audits/pika.md`. |
 | testcontainers (Python) | Integration tests (dev/CI) | 4.15.0 | Apache-2.0 | 2026-12-17 | Adopt, dev only | Ryuk reaper needs the Docker socket. Audit: `audits/testcontainers.md`. |
 | google-genai | Frisco scorer (Gemini free tier) | 3.11.1 | Apache-2.0 | 2026-12-17 | Pilot | High churn. Always `vertexai=False` (Vertex AI is paid; GOOGLE_GENAI_USE_ENTERPRISE/VERTEXAI env would switch it). Wheel source read; dep `httpx2` still to audit before GH-254. Audit: `audits/google-genai.md`. |
+| hatchling | Python build backend (Frisco) | 1.27.0 (latest 1.33.0; bump later) | MIT | 2026-12-18 | Adopt, pending sign-off | Build time only. PyPI metadata only. Audit: `audits/hatchling.md`. |
