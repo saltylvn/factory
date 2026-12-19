@@ -151,10 +151,14 @@ sig="$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$key" -
 body="$(jq -cn --arg r "${repo#*/}" --argjson p "$perms" '{repositories: [$r], permissions: $p}')"
 # The JWT goes in on stdin as a header (-H @-), so it never shows in the process list.
 resp="$(printf 'Authorization: Bearer %s.%s.%s\n' "$header" "$payload" "$sig" \
-  | curl -q -sS --fail --max-time 20 -X POST -H @- \
+  | curl -q -sS --max-time 20 -X POST -H @- \
       -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
       --data "$body" "https://api.github.com/app/installations/$inst/access_tokens" 2>/dev/null)" \
-  || die "GitHub API error minting the installation token"
-token="$(jq -er '.token | select(type == "string" and length > 0)' <<<"$resp" 2>/dev/null)" \
-  || die "no token in the GitHub API response"
+  || die "GitHub API error minting the installation token (no response)"
+# No --fail, so an error answer is read: GitHub's own message (e.g. "Bad credentials", "Not Found", a permissions
+# refusal) names the fix. An error body never holds a token; the message is still cut to printable text, 200 chars.
+token="$(jq -er '.token | select(type == "string" and length > 0)' <<<"$resp" 2>/dev/null)" || {
+  msg="$(jq -r '.message // empty | strings' <<<"$resp" 2>/dev/null | tr -cd '[:print:]' | cut -c1-200)"
+  die "GitHub API error minting the installation token${msg:+: $msg}"
+}
 printf '%s\n' "$token"
