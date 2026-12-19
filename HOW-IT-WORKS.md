@@ -417,7 +417,7 @@ flowchart TB
 |---|---|---|
 | 1 | Install `git`, `gh` (GitHub's command-line tool), `jq`, `node` and Claude Code | The tools the scripts call |
 | 2 | `gh auth login` | Lets the computer talk to GitHub as you |
-| 3 | `git clone https://github.com/saltylvn/the-factory ~/Builder` | Copies the whole Factory. The scripts expect the folder to be `~/Builder` |
+| 3 | `git clone https://github.com/saltylvn/factory ~/Builder` | Copies the whole Factory. The scripts expect the folder to be `~/Builder` |
 | 4 | `bash ~/Builder/scripts/bootstrap.sh` | Links the skills and agents into Claude Code. Safe to run again; it only adds what is missing |
 | 5 | Create a new key for each agent identity on GitHub and save it in `~/.config/factory/` (locked so only you can read it) | Keys are never stored in the repo, so each computer gets its own. Old keys are deleted |
 | 6 | Clone each project repo listed in `ops/projects.tsv` into `~/Builder/projects/` | The Factory works on repos that are on this machine |

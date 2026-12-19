@@ -21,7 +21,7 @@ cp "$here/scripts/app-token.sh" "$here/scripts/trust-check.sh" "$fr/scripts/"
 cp "$here/skills/kill-switch/scripts/kill-switch.sh" "$fr/skills/kill-switch/scripts/"
 [ ! -f "$src" ] || cp "$src" "$fr/skills/dispatch/scripts/"
 qw="$fr/skills/dispatch/scripts/queue-github-write.sh"; ks="$fr/skills/kill-switch/scripts/kill-switch.sh"
-printf '# header\nFactory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready\t-\nframe\tsaltylvn/frame\tprojects/frame\t-\tready\t-\nWar Room\tsaltylvn/the-war-room\tprojects/war-room\t-\tready\t-\n' > "$fr/ops/projects.tsv"
+printf '# header\nFactory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-\nframe\tsaltylvn/frame\tprojects/frame\t-\tready\t-\nWar Room\tsaltylvn/the-war-room\tprojects/war-room\t-\tready\t-\n' > "$fr/ops/projects.tsv"
 printf 'FACTORY_APP_ID=77\nFACTORY_APP_INSTALLATION_ID=88\n' > "$cfg/app-dispatch.env"; echo "fake key" > "$cfg/app-dispatch.pem"
 chmod 600 "$cfg"/*
 TOKEN="tok-DISPATCH-0123456789"; export TOKEN
@@ -42,7 +42,7 @@ EOF
 # jq shim: logs every argument (issue text must never be one), then runs the real jq
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/jq.argv"\nexec "%s" "$@"\n' "$tmp" "$realjq" > "$tmp/bin/jq"
 
-# gh stub = a fake GitHub for repos/saltylvn/the-factory. Trust lookups go to the shared fixture. Every other call is
+# gh stub = a fake GitHub for repos/saltylvn/factory. Trust lookups go to the shared fixture. Every other call is
 # logged ("METHOD path" in calls.log; writes also in writes.log with the stdin JSON in bodies.log) with its argv, the
 # NAMES of its environment and the token it was given. State: issues.json, labels.json, milestones.json,
 # comments-N.json, deps-N.json. Switches (files in the state dir): pages (--paginate prints one array per element),
@@ -66,7 +66,7 @@ fail() { echo "gh: HTTP ${1:-502}" >&2; exit 1; }
 if [ -e "$S/fail-on" ]; then while IFS= read -r g; do case "$m $p" in $g) fail ;; esac; done < "$S/fail-on"; fi
 [ ! -e "$S/garbage" ] || { echo '<html>nope</html>'; exit 0; }
 [ ! -e "$S/empty" ] || exit 0
-q="${p%%\?*}"; r="${q#repos/saltylvn/the-factory/}"; [ "$r" != "$q" ] || fail 404
+q="${p%%\?*}"; r="${q#repos/saltylvn/factory/}"; [ "$r" != "$q" ] || fail 404
 upd() { "$JQ" "$@" "$f" > "$S/.tmp" && mv "$S/.tmp" "$f"; }
 out_list() { if [ -n "$pag" ] && [ -e "$S/pages" ]; then "$JQ" -c 'if length == 0 then [] else (.[] | [.]) end' "$1"; else "$JQ" -c . "$1"; fi; }
 nextnum() { "$JQ" -r '([.[].number] | max // 0) + 1' "$1"; }
@@ -136,7 +136,7 @@ printf '[{"name":"state:todo"},{"name":"project:factory"},{"name":"agent-ok"}]' 
 w setup
 t [ "$rc" -eq 0 ]; t out ok
 t nwrites 10                                                                  # 5 states + 4 priorities + 3 projects = 12, two exist (case-insensitively)
-t wrote "POST repos/saltylvn/the-factory/labels"
+t wrote "POST repos/saltylvn/factory/labels"
 t grep -qF '"name":"project:War Room"' "$S/bodies.log"                           # a name with a space
 t grep -qF '"name":"state:needs-commander"' "$S/bodies.log"; t grep -qF '"name":"priority:urgent"' "$S/bodies.log"
 t bash -c '! grep -qF "state:todo" "$1/bodies.log" && ! grep -qiF "project:factory" "$1/bodies.log"' _ "$S"   # existing ones are left alone
@@ -151,7 +151,7 @@ t grep -qF '"permissions":{"issues":"write"}' "$tmp/curl.log"                   
 # ===================================================================== move
 fresh; iss 5 open - "text" state:todo project:Factory agent-ok priority:high
 w move GH-5 in-progress
-t [ "$rc" -eq 0 ]; t out ok; t nwrites 1; t wrote "PUT repos/saltylvn/the-factory/issues/5/labels"
+t [ "$rc" -eq 0 ]; t out ok; t nwrites 1; t wrote "PUT repos/saltylvn/factory/issues/5/labels"
 t [ "$(labels_of 5)" = '["project:Factory","agent-ok","priority:high","state:in-progress"]' ]
 t [ "$(field 5 state)" = open ]
 rm -f "$S/writes.log"; w move GH-5 in-progress; t [ "$rc" -eq 0 ]; t out ok; t nowrites       # idempotent
@@ -160,7 +160,7 @@ for s in backlog todo in-review needs-commander; do w move GH-5 "$s"; t [ "$rc" 
 rm -f "$S/writes.log"; w move GH-5 'done'
 t [ "$rc" -eq 0 ]; t out ok; t [ "$(field 5 state)" = closed ]; t [ "$(field 5 state_reason)" = completed ]
 t [ "$(labels_of 5)" = '["project:Factory","agent-ok","priority:high"]' ]
-t [ "$(sed -n 1p "$S/writes.log")" = "PATCH repos/saltylvn/the-factory/issues/5" ]; t [ "$(sed -n 2p "$S/writes.log")" = "PUT repos/saltylvn/the-factory/issues/5/labels" ]
+t [ "$(sed -n 1p "$S/writes.log")" = "PATCH repos/saltylvn/factory/issues/5" ]; t [ "$(sed -n 2p "$S/writes.log")" = "PUT repos/saltylvn/factory/issues/5/labels" ]
 rm -f "$S/writes.log"; w move GH-5 'done'; t [ "$rc" -eq 0 ]; t nowrites
 # closed as completed -> canceled changes the reason only
 w move GH-5 canceled; t [ "$rc" -eq 0 ]; t [ "$(field 5 state_reason)" = not_planned ]; t nwrites 1
@@ -170,7 +170,7 @@ w move GH-6 canceled; t [ "$rc" -eq 0 ]; t [ "$(field 6 state)" = closed ]; t [ 
 # moving a closed ticket back reopens it, then labels it (in that order)
 rm -f "$S/writes.log"; w move GH-5 todo
 t [ "$rc" -eq 0 ]; t [ "$(field 5 state)" = open ]; t [ "$(labels_of 5)" = '["project:Factory","agent-ok","priority:high","state:todo"]' ]
-t [ "$(sed -n 1p "$S/writes.log")" = "PATCH repos/saltylvn/the-factory/issues/5" ]; t [ "$(sed -n 2p "$S/writes.log")" = "PUT repos/saltylvn/the-factory/issues/5/labels" ]
+t [ "$(sed -n 1p "$S/writes.log")" = "PATCH repos/saltylvn/factory/issues/5" ]; t [ "$(sed -n 2p "$S/writes.log")" = "PUT repos/saltylvn/factory/issues/5/labels" ]
 t grep -qF '{"state":"open"}' "$S/bodies.log"
 # two state labels collapse to the target one
 iss 7 open - "x" state:todo state:in-review project:frame
@@ -188,7 +188,7 @@ rm -f "$S/fail-on"; w move GH-9 'done'; t [ "$rc" -eq 0 ]; t out ok; t [ "$(labe
 # ===================================================================== comment
 fresh; iss 5 open - x state:todo project:frame; BODY=$'Verdict "x" `y` $HOME\n  indented \\ back\nlast line'
 IN="$BODY"; wraw comment GH-5 round-1:a
-t [ "$rc" -eq 0 ]; t out posted; t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/5/comments"
+t [ "$rc" -eq 0 ]; t out posted; t nwrites 1; t wrote "POST repos/saltylvn/factory/issues/5/comments"
 t [ "$(jq -r '.[0].body' "$S/comments-5.json"; echo x)" = "$(printf '%s\n\n<!-- factory-key: round-1:a -->\nx' "$BODY")" ]
 rm -f "$S/writes.log"; IN="$BODY"; wraw comment GH-5 round-1:a; t [ "$rc" -eq 0 ]; t out exists; t nowrites     # same key: nothing written
 IN="$BODY"; wraw comment GH-5 round-1:b; t out posted                                                          # another key posts
@@ -207,7 +207,7 @@ IN="$(head -c 60000 /dev/zero | tr '\0' a)"; wraw comment GH-5 k1; t [ "$rc" -eq
 # a missing issue fails closed (exit 8); a closed ticket takes a comment
 pr 8; rm -f "$S/writes.log" "$S/calls.log"; IN="$BODY"; wraw comment GH-8 pr-1
 t [ "$rc" -eq 2 ]; t nowrites; t outempty; t grep -q 'GH-8 is a pull request' "$tmp/err"
-t [ "$(cat "$S/calls.log")" = "GET repos/saltylvn/the-factory/issues/8" ]; t [ ! -e "$S/comments-8.json" ]
+t [ "$(cat "$S/calls.log")" = "GET repos/saltylvn/factory/issues/8" ]; t [ ! -e "$S/comments-8.json" ]
 IN="$BODY"; wraw comment GH-99 k1; t [ "$rc" -eq 8 ]; t nowrites; t outempty
 iss 12 closed completed x project:frame; IN="$BODY"; wraw comment GH-12 closed-1; t [ "$rc" -eq 0 ]; t out posted
 
@@ -227,7 +227,7 @@ jq -c '. + [{number: 10, id: 5010, title: "pr", body: "<!-- factory-key: k-pr --
 IN="$GOOD"; w create k-pr; t [ "$rc" -eq 0 ]; t out GH-11
 # a milestone: found by title (open or closed) or created once
 fresh_q; IN="$(jq -c '. + {milestone: "Phase 6"}' <<<"$GOOD")"; w create m1
-t [ "$rc" -eq 0 ]; t out GH-1; t [ "$(sed -n 1p "$S/writes.log")" = "POST repos/saltylvn/the-factory/milestones" ]; t [ "$(sed -n 2p "$S/writes.log")" = "POST repos/saltylvn/the-factory/issues" ]
+t [ "$rc" -eq 0 ]; t out GH-1; t [ "$(sed -n 1p "$S/writes.log")" = "POST repos/saltylvn/factory/milestones" ]; t [ "$(sed -n 2p "$S/writes.log")" = "POST repos/saltylvn/factory/issues" ]
 t [ "$(field 1 milestone)" = 1 ]
 rm -f "$S/writes.log"; IN="$(jq -c '. + {milestone: "Phase 6"}' <<<"$GOOD")"; w create m2; t out GH-2; t nwrites 1; t [ "$(field 2 milestone)" = 1 ]
 # the body is built from the JSON on stdin: nothing of it is an argument of jq or gh
@@ -276,8 +276,8 @@ w create k1; t [ "$rc" -eq 0 ]; t out GH-1; t [ "$(labels_of 1 | jq -r '.[1]')" 
 # drops from the new issue is a failure, not a silent gap
 fresh_q; IN="$(jq -c '.labels += ["feature","Bug"]' <<<"$GOOD")"; w create l1
 t [ "$rc" -eq 0 ]; t out GH-1; t nwrites 3
-t [ "$(sed -n 1p "$S/writes.log")" = "POST repos/saltylvn/the-factory/labels" ]; t [ "$(sed -n 2p "$S/writes.log")" = "POST repos/saltylvn/the-factory/labels" ]
-t [ "$(sed -n 3p "$S/writes.log")" = "POST repos/saltylvn/the-factory/issues" ]
+t [ "$(sed -n 1p "$S/writes.log")" = "POST repos/saltylvn/factory/labels" ]; t [ "$(sed -n 2p "$S/writes.log")" = "POST repos/saltylvn/factory/labels" ]
+t [ "$(sed -n 3p "$S/writes.log")" = "POST repos/saltylvn/factory/issues" ]
 t grep -qF '"name":"feature"' "$S/bodies.log"; t grep -qF '"name":"Bug"' "$S/bodies.log"
 rm -f "$S/writes.log"; IN="$(jq -c '.labels += ["feature","bug"]' <<<"$GOOD")"; w create l2; t [ "$rc" -eq 0 ]; t nwrites 1   # exist now (case-insensitively): only the issue
 fresh; IN="$GOOD"; w create l3; t [ "$rc" -eq 8 ]; t nowrites; t outempty; t grep -q 'run setup first' "$tmp/err"            # no labels at all: setup was not run
@@ -287,7 +287,7 @@ rm -f "$S/drop-labels"
 # ===================================================================== block
 fresh; iss 3 open - x state:todo project:frame; iss 4 open - x state:todo project:frame
 w block GH-3 GH-4
-t [ "$rc" -eq 0 ]; t out linked; t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/3/dependencies/blocked_by"
+t [ "$rc" -eq 0 ]; t out linked; t nwrites 1; t wrote "POST repos/saltylvn/factory/issues/3/dependencies/blocked_by"
 t [ "$(tail -1 "$S/bodies.log")" = '{"issue_id":5004}' ]                                                          # the numeric id, not the number
 rm -f "$S/writes.log"; w block GH-3 GH-4; t [ "$rc" -eq 0 ]; t out exists; t nowrites
 touch "$S/pages"; w block GH-3 GH-4; t out exists; t nowrites; rm -f "$S/pages"
@@ -306,7 +306,7 @@ t [ "$rc" -eq 2 ]; t nomint; t nocalls; t outempty; t grep -q 'cannot block itse
 fresh; iss 3 open - x state:todo project:frame; iss 4 open - x state:todo project:frame
 echo '[{"number":4,"id":9999,"state":"open","repository_url":"https://api.github.com/repos/saltylvn/other"}]' > "$S/deps-3.json"
 w block GH-3 GH-4
-t [ "$rc" -eq 0 ]; t out linked; t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/3/dependencies/blocked_by"; t [ "$(tail -1 "$S/bodies.log")" = '{"issue_id":5004}' ]
+t [ "$rc" -eq 0 ]; t out linked; t nwrites 1; t wrote "POST repos/saltylvn/factory/issues/3/dependencies/blocked_by"; t [ "$(tail -1 "$S/bodies.log")" = '{"issue_id":5004}' ]
 rm -f "$S/writes.log"; w block GH-3 GH-4; t [ "$rc" -eq 0 ]; t out exists; t nowrites                              # now the list holds the right id
 fresh; iss 3 open - x state:todo project:frame; iss 4 open - x state:todo project:frame
 echo '[{"number":4,"id":9999},{"number":77,"id":5004}]' > "$S/deps-3.json"; w block GH-3 GH-4; t [ "$rc" -eq 0 ]; t out exists; t nowrites   # the id decides, whatever number the list shows
@@ -368,7 +368,7 @@ t [ "$(sort -u "$S/envnames")" = "GH_CONFIG_DIR GH_PROMPT_DISABLED GH_TOKEN HOME
 t [ "$(sort -u "$S/tokens")" = "$TOKEN" ]                                                                       # the minted token, never a caller's
 t bash -c '! grep -qF "$TOKEN" "$1/out" "$1/err" "$1/state/argv.log" "$1/state/bodies.log" "$1/jq.argv"' _ "$tmp"   # never printed, never an argument
 t bash -c '[ "$(grep -c . "$1/state/argv.log")" -ge 3 ]' _ "$tmp"
-t grep -q 'api GET repos/saltylvn/the-factory/issues/5$' "$S/argv.log"                                           # reads go through the same helper
+t grep -q 'api GET repos/saltylvn/factory/issues/5$' "$S/argv.log"                                           # reads go through the same helper
 t [ ! -w /var/empty ]
 # a function or variable exported by the caller cannot reach gh either
 fresh; iss 5 open - x state:todo project:frame
@@ -397,7 +397,7 @@ fresh; iss 189 open - "decision log" state:todo project:Factory
 ksw() { set +e; QUEUE_WRITER="$qw" bash "$ks" "$@" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; }
 ksw on "mirror check"
 t [ "$rc" -eq 0 ]; t [ ! -s "$tmp/err" ]; t out "KILL SWITCH on: mirror check"; t [ -f "$fr/.kill-switch" ]
-t nwrites 1; t wrote "POST repos/saltylvn/the-factory/issues/189/comments"
+t nwrites 1; t wrote "POST repos/saltylvn/factory/issues/189/comments"
 t [ "$(jq 'length' "$S/comments-189.json")" -eq 1 ]
 t [ "$(jq -r '.[0].body | split("\n")[0]' "$S/comments-189.json" | sed -E 's/ since=[0-9TZ:-]+$//')" = "[Commander] Kill switch on: mirror check" ]
 t jq -e '.[0].body | test("\n<!-- factory-key: kill-switch-on-[0-9]+ -->$")' "$S/comments-189.json" >/dev/null

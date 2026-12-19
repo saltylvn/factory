@@ -1,6 +1,6 @@
 # Design: shared context for every agent
 
-Status: **built** 2026-12-16 (parts a to e merged; part f, the after numbers, is GH-233) · Extends [GH-180](https://github.com/saltylvn/the-factory/issues/180) (context engineering, Speed 6) from Breacher to the whole team · Commander order 2026-12-16: every agent shares context where it makes sense, to save tokens, move faster and decide quicker.
+Status: **built** 2026-12-16 (parts a to e merged; part f, the after numbers, is GH-233) · Extends [GH-180](https://github.com/saltylvn/factory/issues/180) (context engineering, Speed 6) from Breacher to the whole team · Commander order 2026-12-16: every agent shares context where it makes sense, to save tokens, move faster and decide quicker.
 
 ## Goal
 

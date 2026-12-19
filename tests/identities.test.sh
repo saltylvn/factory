@@ -122,6 +122,7 @@ cat > "$tmp/bin/curl" <<'EOF'
 printf '%s\n' "$@" > "$FACTORY_ROOT/curl.argv"
 { cat "$FACTORY_ROOT/curl.argv"; cat; } > "$FACTORY_ROOT/curl.log"
 [ -z "${STUB_API_FAIL:-}" ] || exit 22
+[ -z "${STUB_API_REFUSE:-}" ] || { printf '{"message":"Bad credentials","status":"401"}'; exit 0; }
 printf '{"access_token":"%s","token":"%s","expires_in":86400}' "$TOKEN" "$TOKEN"
 EOF
 # jq stub: logs every argv, then runs the real jq (a credential in argv would show up in the process list)
@@ -198,6 +199,10 @@ rm -f "$cfg/app-merger.env"; mint "$fr/skills/dispatch/scripts/merge-gate.sh" me
 rm -f "$cfg/app-dispatch.env"; mint "$fr/skills/dispatch/scripts/queue-github-write.sh" dispatch o/factory; t [ "$mrc" -eq 8 ]; t [ ! -e "$fr/curl.log" ]
 printf 'FACTORY_APP_ID=77\nFACTORY_APP_INSTALLATION_ID=88\n' > "$cfg/app-dispatch.env"; chmod 600 "$cfg/app-dispatch.env"
 STUB_API_FAIL=1 mint "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory; t [ "$mrc" -eq 8 ]
+t grep -q 'minting the installation token (no response)$' "$tmp/err"
+# GitHub refuses: exit 8, nothing on stdout, and GitHub's own message is named so the fix is clear
+STUB_API_REFUSE=1 mint "$fr/skills/breach/scripts/breach-pr.sh" breacher o/factory; t [ "$mrc" -eq 8 ]
+t [ ! -s "$tmp/out" ]; t grep -q 'minting the installation token: Bad credentials$' "$tmp/err"
 t bash -c '! grep -q "fake key" "$1" "$2"' _ "$tmp/out" "$tmp/err"
 
 # OPS-108: FACTORY_APP_KEY forms. ~/, $HOME/ and ${HOME}/ resolve to HOME; a relative path to the config folder;

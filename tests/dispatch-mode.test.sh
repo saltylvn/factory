@@ -18,9 +18,9 @@ for c in gh linear; do printf '#!/bin/sh\necho called >> "%s/external-calls"\nex
 cat > "$tmp/bin/gh" <<STUB
 #!/bin/sh
 case "\$*" in
-  "api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main")
+  "api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main")
     exec bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_ENV" ;;
-  "api --hostname github.com repos/saltylvn/the-factory/contents/ops/factory-settings.md?ref=refs/heads/main")
+  "api --hostname github.com repos/saltylvn/factory/contents/ops/factory-settings.md?ref=refs/heads/main")
     exec env REMOTE_MODE="\${REMOTE_SETTINGS_MODE:-ok}" REMOTE_PATH=ops/factory-settings.md bash "$here/tests/fixtures/gh-contents.sh" "\$REMOTE_SETTINGS" ;;
 esac
 echo called >> "$tmp/external-calls"; exit 1
@@ -28,7 +28,7 @@ STUB
 mkdir -p "$tmp/remote"
 export PATH="$tmp/bin:$PATH" REMOTE_ENV="$tmp/remote/dispatch.env" REMOTE_SETTINGS="$tmp/remote/factory-settings.md" FACTORY_TEST=1
 printf '%s\n' '# header' \
-  "$(printf 'Factory\tsaltylvn/the-factory\t.\tbash scripts/check.sh\tready\t-')" \
+  "$(printf 'Factory\tsaltylvn/factory\t.\tbash scripts/check.sh\tready\t-')" \
   "$(printf 'War Room\tsaltylvn/the-war-room\tprojects/war-room\tnpm run check\tready\t-')" \
   "$(printf 'frisco\tsaltylvn/frisco\tprojects/frisco\t-\tready\t-')" \
   "$(printf 'pilot\tsaltylvn/pilot\tprojects/_sandbox/pilot\t-\tready\t-')" > "$tmp/ops/projects.tsv"
@@ -38,7 +38,7 @@ export FACTORY_ROOT="$tmp" DISPATCH_LOG="$tmp/logs/dispatch.log"
 fresh() { rm -rf "$tmp/logs" "$tmp/.kill-switch" "$tmp/ops/sprint.env"; }
 # doc <mode> <repos json body>: a Factory settings doc with one json block.
 doc() { printf '# Factory settings\n\n```json\n{"version":1,"mode":"%s","repos":{%s},"updatedAt":"2026-12-08T09:00:00Z"}\n```\n' "$1" "${2:-}"; }
-REPOS='"saltylvn/the-factory":"express","saltylvn/the-war-room":"off","saltylvn/pilot":"prototype"'
+REPOS='"saltylvn/factory":"express","saltylvn/the-war-room":"off","saltylvn/pilot":"prototype"'
 EXPRESS="$(doc express "$REPOS")"; GUARDED="$(doc guarded "$REPOS")"
 # mode <doc> [now] -> mode.sh output; exit code in $tmp/rc.
 mode() { local rc=0; DISPATCH_NOW="${2:-$NOW}" bash "$S/mode.sh" <<<"$1" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/rc"; }
@@ -165,7 +165,7 @@ test_auto_no_comments_for_skipped() { fresh; tk OPS-1 Backlog agent-ok,human Fac
 export DECISION_LOG="$tmp/logs/decisions.jsonl"; dl() { echo "$DECISION_LOG"; }
 test_auto_decision_record() { fresh; tk OPS-1 Backlog agent-ok Factory | desc $'**Acceptance criteria**\n- a' > "$tmp/in"
   auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(wc -l < "$(dl)")" -eq 1 ]; t bash "$S/decision.sh" validate "$(dl)"
-  t [ "$(jq -r '[.kind,.decision,.by,.tier,.subject.ticket,.subject.repo] | join(" ")' "$(dl)")" = "approve approved auto-approve autonomous OPS-1 saltylvn/the-factory" ]
+  t [ "$(jq -r '[.kind,.decision,.by,.tier,.subject.ticket,.subject.repo] | join(" ")' "$(dl)")" = "approve approved auto-approve autonomous OPS-1 saltylvn/factory" ]
   auto "$EXPRESS" < "$tmp/in" >/dev/null; t [ "$(wc -l < "$(dl)")" -eq 1 ]; }
 test_auto_decision_none_scope_no_record() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
   t [ "$(approved "$EXPRESS")" = OPS-1 ]; t [ ! -s "$(dl)" ]; }
@@ -188,7 +188,7 @@ offboard() { mi OPS-1 Todo agent-ok "War Room"; mi OPS-2 "In Review" agent-ok "W
   mi OPS-4 "In Progress" needs-intel "War Room"; mi OPS-5 Todo agent-ok Factory; }
 test_off_repo_no_actions() { for d in "$GUARDED" "$EXPRESS"; do fresh; mode "$d" >/dev/null
   t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[], .blocked[]] | unique')" = '["OPS-5"]' ]; done; }
-test_off_saved_each_run() { fresh; mode "$EXPRESS" >/dev/null; mode "$(doc guarded '"saltylvn/the-factory":"off"')" 2026-12-08T09:30:00-0700 >/dev/null
+test_off_saved_each_run() { fresh; mode "$EXPRESS" >/dev/null; mode "$(doc guarded '"saltylvn/factory":"off"')" 2026-12-08T09:30:00-0700 >/dev/null
   t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[]] | unique')" = '["OPS-1","OPS-2","OPS-3","OPS-4"]' ]; }
 test_no_settings_file_routes_all() { fresh; t [ "$(offboard | route | jq -c '[.actions[].mission, .deferred[]] | unique')" = '["OPS-1","OPS-2","OPS-3","OPS-4","OPS-5"]' ]; }
 
@@ -264,12 +264,12 @@ test_main_express_beats_piped_guarded() { fresh; headsync; tk OPS-1 Backlog agen
   local o; o="$(auto_base "$GUARDED" < "$tmp/in")"; t [ "$(jq -c '[.mode, .approve, .held]' <<<"$o")" = '["express",["OPS-1"],null]' ]; }
 # the repo settings come from main too: piped says express for the factory repo, main says guarded (and the reverse)
 test_main_repo_setting_beats_piped() { fresh; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"
-  MAIN_SETTINGS="$(doc express '"saltylvn/the-factory":"guarded"')" headsync
+  MAIN_SETTINGS="$(doc express '"saltylvn/factory":"guarded"')" headsync
   t [ "$(auto_base "$EXPRESS" < "$tmp/in" | jq -c '[.approve, [.skip[].reason]]')" = '[[],["repo-guarded"]]' ]
-  MAIN_SETTINGS="$(doc express '"saltylvn/the-factory":"off"')" headsync
+  MAIN_SETTINGS="$(doc express '"saltylvn/factory":"off"')" headsync
   t [ "$(auto_base "$EXPRESS" < "$tmp/in" | jq -c '[.approve, [.skip[].reason]]')" = '[[],["repo-off"]]' ]
-  MAIN_SETTINGS="$(doc express '"saltylvn/the-factory":"express"')" headsync
-  t [ "$(auto_base "$(doc express '"saltylvn/the-factory":"guarded"')" < "$tmp/in" | jq -c '[.approve, .skip]')" = '[["OPS-1"],[]]' ]; headsync; }
+  MAIN_SETTINGS="$(doc express '"saltylvn/factory":"express"')" headsync
+  t [ "$(auto_base "$(doc express '"saltylvn/factory":"guarded"')" < "$tmp/in" | jq -c '[.approve, .skip]')" = '[["OPS-1"],[]]' ]; headsync; }
 # the doc field is optional and never read: absent, null, a number or garbage text change nothing
 test_piped_doc_is_optional_and_ignored() { fresh; headsync; tk OPS-1 Backlog agent-ok Factory > "$tmp/in"; local d
   t [ "$(jq -cs '{tickets: .}' < "$tmp/in" | bash "$S/auto-approve.sh" 2>/dev/null | jq -c '[.mode, .approve]')" = '["express",["OPS-1"]]' ]

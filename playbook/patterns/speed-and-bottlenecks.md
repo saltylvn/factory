@@ -93,8 +93,8 @@ Commander order 2026-12-09: show build metrics inside the Factory, never slow a 
 Run at each phase retro and replace the evidence column with dated numbers.
 
 - Usage: the app's usage card (5-hour and weekly windows).
-- CI: `gh run list -R saltylvn/the-factory --limit 200 --json createdAt,updatedAt,conclusion`, then add up minutes and count cancelled and failed.
-- Merge wait: `gh pr list -R saltylvn/the-factory --state merged --json createdAt,mergedAt`, then the median and the 90th percentile of open-to-merge time.
+- CI: `gh run list -R saltylvn/factory --limit 200 --json createdAt,updatedAt,conclusion`, then add up minutes and count cancelled and failed.
+- Merge wait: `gh pr list -R saltylvn/factory --state merged --json createdAt,mergedAt`, then the median and the 90th percentile of open-to-merge time.
 - Review rounds: count reviews starting `[Sentinel] Round` per merged PR.
 - Load: `sysctl -n vm.loadavg` and the number of running `scripts/check.sh` processes.
 - Cold start: `bash scripts/agent-metrics.sh` once SLTY-269 lands.

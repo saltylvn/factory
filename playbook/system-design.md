@@ -40,7 +40,7 @@ flowchart LR
 | Skills | Pipeline: `plan`, `approve`, `breach`, `sentinel`, `recon`, `dispatch`, `status-report`, `kill-switch`. Workspace: `new-project`, `update-index`, `audit-oss`, `system-design` | `~/Builder/skills` → `~/.claude/skills` | Done |
 | Builder agents | Hooked subagents (Planner, Breacher, Sentinel and its Teams, Recon, Overwatch), one worktree per ticket, a guard on every tool call | `agents/`, `scripts/agent-guard.sh` | Done (v1.0) |
 | Reports | `/status-report` and the War Room (read-only view on GitHub data); alerts for four events are designed, not wired (`runbooks.md`) | `skills/status-report`, `saltylvn/the-war-room` | Reports done; alerts in v2.0 |
-| Backlog | GitHub issues in `saltylvn/the-factory` (ids `GH-<n>`): state and project are labels, Todo = Ready, `agent-ok` / `human` labels; read and written through the queue interface (`patterns/queue-interface.md`). Moved from the old tracker on 2026-12-10 | GitHub (free) | Live since 2026-12-10 (phase 6) |
+| Backlog | GitHub issues in `saltylvn/factory` (ids `GH-<n>`): state and project are labels, Todo = Ready, `agent-ok` / `human` labels; read and written through the queue interface (`patterns/queue-interface.md`). Moved from the old tracker on 2026-12-10 | GitHub (free) | Live since 2026-12-10 (phase 6) |
 | Agent factory | `createAgent()`: model chain by profile, limits, retries=1, printer off, hooks, kill switch | `_templates/starter/src/agents/` (pilot in `_sandbox/strands-pilot`) | In starter; evals harness built; not yet run live |
 | Models | Gemini (primary), Groq (fallback) | `createAgent()` config | Keys pending |
 | Orchestrator | Inngest: one step per agent invocation, owns retries | Each project | Existing pattern |
@@ -87,7 +87,7 @@ AWS Athena, Bedrock, paid models, Ollama (8 GB Mac), auto-merge outside the merg
 4. Morning build report (scheduled task → GitHub comment + push).
 5. First real use: job-hunt (agents-as-tools), after its design review.
 6. ~~Backlog → PR loop with GitHub issues.~~ Done 2026-12-11 (Factory v1.0). Next: the v2.0 proofs (`runbooks.md`, R5), then the first product ticket.
-7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/the-factory`, CI on every PR.
+7. ~~Back up `~/Builder` to a private GitHub repo.~~ Done 2026-12-04: `saltylvn/factory`, CI on every PR.
 
 ## Resolved
 - Backlog: GitHub issues since 2026-12-10 (the work queue is an interface; the old tracker hit its free issue limit and was removed: `decisions/2026-12-10-github-system-of-record.md`). Conventions in `patterns/builder-loop.md`.

@@ -13,8 +13,8 @@
   "decision": "main-ci-green",
   "evidence": {
     "approvalUrl": null,
-    "ciRunUrl": "https://github.com/saltylvn/the-factory/actions/runs/2",
-    "prUrl": "https://github.com/saltylvn/the-factory/pull/61",
+    "ciRunUrl": "https://github.com/saltylvn/factory/actions/runs/2",
+    "prUrl": "https://github.com/saltylvn/factory/pull/61",
     "reviewUrl": null,
     "ticketUrl": null
   },
@@ -24,7 +24,7 @@
   "kind": "outcome",
   "prev": "genesis",
   "readiness": null,
-  "ref": "merge:saltylvn/the-factory#61:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "merge:saltylvn/factory#61:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "scope": {
     "approvedHash": null,
     "hash": null
@@ -33,7 +33,7 @@
     "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "mergeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "pr": 61,
-    "repo": "saltylvn/the-factory",
+    "repo": "saltylvn/factory",
     "ticket": "OPS-61"
   },
   "tier": "autonomous",
