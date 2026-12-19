@@ -1,6 +1,6 @@
 # Agent comms on the work queue (the net)
 
-How the Special Ops agents work together. The work queue is the shared board (**blackboard pattern**): GitHub issues in `saltylvn/the-factory`, id `GH-<n>`, state in a `state:` label (`playbook/patterns/queue-interface.md`; decision `playbook/decisions/2026-12-10-github-system-of-record.md`). Agents never message each other directly; each reads the board, acts on what it owns, and reports back.
+How the Special Ops agents work together. The work queue is the shared board (**blackboard pattern**): GitHub issues in `saltylvn/factory`, id `GH-<n>`, state in a `state:` label (`playbook/patterns/queue-interface.md`; decision `playbook/decisions/2026-12-10-github-system-of-record.md`). Agents never message each other directly; each reads the board, acts on what it owns, and reports back.
 
 ## Sign every comment
 Every comment an agent writes starts with its agent name in brackets: `[Breacher]`, `[Planner]`, `[Sentinel]`, `[Recon]`, `[Overwatch]`. The Dispatcher App posts every queue comment, so the account says nothing about who wrote it: the sign-off does, and it is the writer's own. A body signed `[Commander]` or as another agent is never posted for an agent. Sentinel's signed verdict is still its own PR review (`skills/sentinel/scripts/review.sh`), not a queue comment.

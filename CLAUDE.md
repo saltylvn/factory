@@ -1,6 +1,6 @@
 # Builder workspace (the Factory)
 
-Everything I build lives here. GitHub: `saltylvn/the-factory` (private). Global defaults are in `~/.claude/CLAUDE.md`; each project's own `CLAUDE.md` overrides them.
+Everything I build lives here. GitHub: `saltylvn/factory` (private). Global defaults are in `~/.claude/CLAUDE.md`; each project's own `CLAUDE.md` overrides them.
 
 ## Map
 - `projects/` — one folder per project, each its own git repo. Catalog: `projects/INDEX.md`. Also `_templates/`, `_sandbox/`, `_archive/`, `_backups/`.

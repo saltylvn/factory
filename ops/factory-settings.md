@@ -15,7 +15,7 @@ the drill are done (`playbook/build-plan.md`). Product repos are `off` while the
   "version": 1,
   "mode": "guarded",
   "repos": {
-    "saltylvn/the-factory": "guarded",
+    "saltylvn/factory": "guarded",
     "saltylvn/the-war-room": "guarded",
     "saltylvn/frisco": "guarded",
     "saltylvn/scope": "off",

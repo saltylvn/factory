@@ -19,13 +19,13 @@ If a key may be exposed: do steps 1, 2 and 4 first (revoke), then 3 and 5.
 
 ## R3. Rebuild after losing the Mac
 1. New Mac: install git, gh, jq, node, Claude Code. `gh auth login` as the Commander.
-2. `git clone` `saltylvn/the-factory` to `~/Builder`, then `bash scripts/bootstrap.sh` (idempotent: links skills and hooks).
+2. `git clone` `saltylvn/factory` to `~/Builder`, then `bash scripts/bootstrap.sh` (idempotent: links skills and hooks).
 3. Re-create `~/.config/factory/`: generate new keys for the three Apps (R1 steps 2 and 3 for each; the old keys are lost, so delete them on GitHub). Per-role `.env` files hold only ids (see `scripts/app-token.sh` header).
 4. Clone each project repo listed in `ops/projects.tsv` into `~/Builder/projects/`.
 5. Run `bash scripts/check.sh`; then a no-op ticket through the pipeline.
 
 ## R4. A held merge or a red main
-1. Red main: look at the failed run (`gh run list -R saltylvn/the-factory --branch main`). Fix forward through a PR or revert (R2). Do not merge anything else until main is green.
+1. Red main: look at the failed run (`gh run list -R saltylvn/factory --branch main`). Fix forward through a PR or revert (R2). Do not merge anything else until main is green.
 2. A hold from the gate prints its reason (`REASON=...`): read it; most are a head that changed after review, a missing Sentinel review, or a registry file that differs from main. The message says how to fix.
 
 ## R5. Reset day: prove v2.0 after the Actions minutes return (2027-01-01)

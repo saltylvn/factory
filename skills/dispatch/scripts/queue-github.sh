@@ -9,7 +9,7 @@
 #   queue-github.sh show <GH-n>                    -> {id, title, state, labels, project, description, blockers:[{id, state}]}:
 #                                                     one ticket, for the agent working on it. A closed issue shows Done (completed)
 #                                                     or Canceled (anything else), by its state_reason, as a blocker does.
-# Data model (queue-interface.md): a ticket is an open issue in saltylvn/the-factory with ONE state: label
+# Data model (queue-interface.md): a ticket is an open issue in saltylvn/factory with ONE state: label
 #   (state:backlog|todo|in-progress|in-review|needs-commander) and ONE project: label naming a project in
 #   ops/projects.tsv. Done and Canceled are closed issues. Its id is GH-<issue number>. Optional priority:urgent|high|
 #   medium|low, the milestone's due date, and issue dependencies ("blocked by"). Other labels pass through unchanged.
@@ -20,7 +20,7 @@
 #   nothing is printed on stdout (fail closed). Issue text is data: parsed with jq, never evaluated, never echoed.
 set -euo pipefail
 root="${FACTORY_ROOT:-$HOME/Builder}"
-QUEUE_REPO=saltylvn/the-factory        # fixed: the queue lives in one repo
+QUEUE_REPO=saltylvn/factory        # fixed: the queue lives in one repo
 die() { echo "queue-github: $1" >&2; exit 8; }
 usage() { echo "usage: queue-github.sh snapshot | tickets backlog|needs-commander | trail GH-<n> | show GH-<n>" >&2; exit 2; }
 ID_RE='^GH-[1-9][0-9]*$'

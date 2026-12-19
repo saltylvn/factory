@@ -18,7 +18,7 @@ Field rules are the consumers' own (header of `skills/dispatch/scripts/route.sh`
 
 ## GitHub data model
 
-- A ticket is an **open issue in `saltylvn/the-factory`**. Its id is `GH-<issue number>`.
+- A ticket is an **open issue in `saltylvn/factory`**. Its id is `GH-<issue number>`.
 - **State:** exactly one label `state:backlog|todo|in-progress|in-review|needs-commander`. Done is a closed issue (completed); Canceled is a closed issue (not planned).
 - **Project:** exactly one `project:<name>` label naming a row of `ops/projects.tsv`.
 - **Priority:** optional `priority:urgent|high|medium|low`. **Due date:** the milestone's. **Blockers:** the issue's "blocked by" dependencies; only open ones block.

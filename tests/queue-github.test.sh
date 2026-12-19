@@ -13,7 +13,7 @@ t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; 
 
 root="$tmp/root"; fix="$tmp/fix"; mkdir -p "$root/ops" "$fix" "$tmp/bin"
 # The registry: project -> repo (Overwatch reads the same file).
-printf 'Factory\tsaltylvn/the-factory\t.\t-\tready\t-\nframe\tsaltylvn/frame\tprojects/frame\t-\tready\t-\n' > "$root/ops/projects.tsv"
+printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-\nframe\tsaltylvn/frame\tprojects/frame\t-\tready\t-\n' > "$root/ops/projects.tsv"
 export FACTORY_ROOT="$root" FIX="$fix"
 
 # gh stub: GET only, fixed repo, fixtures by path. Anything else exits 1 and is logged.
@@ -35,21 +35,21 @@ case "${1:-}" in
       esac
     done
     case "$p" in
-      repos/saltylvn/the-factory/issues\?*)
+      repos/saltylvn/factory/issues\?*)
         l="${p#*labels=}"; l="${l%%&*}"; [ "${p#*state=open}" != "$p" ] || exit 1
         f="$FIX/list-${l//:/_}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
-      repos/saltylvn/the-factory/issues/*/dependencies/blocked_by)
-        n="${p#repos/saltylvn/the-factory/issues/}"; n="${n%%/*}"
+      repos/saltylvn/factory/issues/*/dependencies/blocked_by)
+        n="${p#repos/saltylvn/factory/issues/}"; n="${n%%/*}"
         f="$FIX/blocked-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
-      repos/saltylvn/the-factory/issues/*/comments\?*)
-        n="${p#repos/saltylvn/the-factory/issues/}"; n="${n%%/*}"
+      repos/saltylvn/factory/issues/*/comments\?*)
+        n="${p#repos/saltylvn/factory/issues/}"; n="${n%%/*}"
         f="$FIX/comments-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
-      repos/saltylvn/the-factory/actions/jobs/[0-9]*)   # a job (the drill: steps empty = the job never started)
-        n="${p#repos/saltylvn/the-factory/actions/jobs/}"
+      repos/saltylvn/factory/actions/jobs/[0-9]*)   # a job (the drill: steps empty = the job never started)
+        n="${p#repos/saltylvn/factory/actions/jobs/}"
         f="$FIX/job-$n.json"; [ -f "$f" ] || { echo "gh: HTTP 404" >&2; exit 1; }
         if [ -n "$jqf" ]; then jq -r "$jqf" "$f"; else cat "$f"; fi ;;
-      repos/saltylvn/the-factory/issues/[0-9]*)   # one issue (show); a missing fixture is a 404
-        n="${p#repos/saltylvn/the-factory/issues/}"
+      repos/saltylvn/factory/issues/[0-9]*)   # one issue (show); a missing fixture is a 404
+        n="${p#repos/saltylvn/factory/issues/}"
         f="$FIX/issue-$n.json"; [ -f "$f" ] && cat "$f" || { echo "gh: HTTP 404" >&2; exit 1; } ;;
       *) echo "gh stub: unexpected api $p" >&2; exit 1 ;;
     esac ;;
@@ -58,7 +58,7 @@ case "${1:-}" in
     repo=""; search=""
     while [ $# -gt 0 ]; do case "$1" in --repo) repo="$2"; shift 2 ;; --search) search="$2"; shift 2 ;; --state|--limit|--json) shift 2 ;; *) exit 1 ;; esac; done
     n="${search#GH-}"; n="${n%% *}"
-    [ "$repo" = saltylvn/the-factory ] || { echo '[]'; exit 0; }
+    [ "$repo" = saltylvn/factory ] || { echo '[]'; exit 0; }
     f="$FIX/pr-$n.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
 esac
@@ -291,7 +291,7 @@ test_empty_answer_is_a_failure_exit_8() { board; : > "$fix/list-state_todo.json"
   : > "$fix/comments-93.json"; t closed bash "$qg" trail GH-93; }
 # Issue #213 (the drill): a check that failed without running a step (billing block) is "unavailable", never "red".
 ci_jobs() { # job-id... : PR 5 gets one failed check per id (url .../job/<id>); then pass job-<id>.json fixtures to the test
-  local ids=() i; for i in "$@"; do ids+=("{\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://github.com/saltylvn/the-factory/actions/runs/9/job/$i\"}"); done
+  local ids=() i; for i in "$@"; do ids+=("{\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://github.com/saltylvn/factory/actions/runs/9/job/$i\"}"); done
   local rollup; rollup="[{\"conclusion\":\"SUCCESS\"},$(IFS=,; echo "${ids[*]}")]"
   jq -c --argjson r "$rollup" '.[0].statusCheckRollup = $r' "$fix/pr-5.json" > "$fix/pr-5.tmp" && mv "$fix/pr-5.tmp" "$fix/pr-5.json"; }
 test_snapshot_ci_unavailable_when_no_job_ran_a_step() { board; ci_jobs 501 502; echo '{"steps":[]}' > "$fix/job-501.json"; echo '{"steps":[]}' > "$fix/job-502.json"
@@ -308,7 +308,7 @@ test_snapshot_ci_red_when_the_job_answer_has_no_steps_array() { local a
     t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; done; }
 # A job URL that is not this repo's own Actions run never counts, even when that job id ran no step.
 test_snapshot_ci_red_when_the_job_url_is_foreign() { local u
-  for u in 'https://evil.example/x/job/501' 'https://github.com/other/repo/actions/runs/9/job/501' 'https://github.com/saltylvn/the-factory/actions/runs/9/job/501/x'; do
+  for u in 'https://evil.example/x/job/501' 'https://github.com/other/repo/actions/runs/9/job/501' 'https://github.com/saltylvn/factory/actions/runs/9/job/501/x'; do
     board; ci_jobs 501; echo '{"steps":[]}' > "$fix/job-501.json"
     jq -c --arg u "$u" '.[0].statusCheckRollup[1].detailsUrl = $u' "$fix/pr-5.json" > "$fix/pr-5.tmp" && mv "$fix/pr-5.tmp" "$fix/pr-5.json"
     t [ "$(snap | jq -r '.missions[4].pr.ci')" = red ]; done; }

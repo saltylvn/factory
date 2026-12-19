@@ -35,7 +35,7 @@ The Factory is the playbook, tools, skills, templates and agent runtime that eve
 **Stack:** Claude Code (Opus, Sonnet, Haiku per stage), GitHub Issues, Apps and Actions, Bash with `jq`, TypeScript and Node 24 for the agent kit, Strands Agents, Gemini and Groq free tiers.
 
 ## Status: v1.0, built and locally verified (2026-12-11)
-[Release notes](https://github.com/saltylvn/the-factory/releases/tag/v1.0) · [build plan](playbook/build-plan.md) · next: milestone `v2.0`
+[Release notes](https://github.com/saltylvn/factory/releases/tag/v1.0) · [build plan](playbook/build-plan.md) · next: milestone `v2.0`
 
 | | What | Evidence |
 |---|---|---|
@@ -257,7 +257,7 @@ Products get agents through `createAgent()` (Strands Agents, Gemini with Groq fa
 
 ## Set up on a new machine
 ```bash
-git clone https://github.com/saltylvn/the-factory ~/Builder
+git clone https://github.com/saltylvn/factory ~/Builder
 bash ~/Builder/scripts/bootstrap.sh
 ```
 Then clone the project repos listed in `projects/INDEX.md` into `~/Builder/projects/`.

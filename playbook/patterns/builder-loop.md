@@ -11,7 +11,7 @@ Backlog (GitHub issues), I mark "ready"
 → I approve the merge.
 
 ## Queue conventions (decided 2026-12-04; the queue moved to GitHub issues on 2026-12-10)
-- The queue is the open issues of `saltylvn/the-factory`, ids `GH-<n>`, one **project per repo** as a `project:<name>` label (a row of `ops/projects.tsv`; each linked to its GitHub repo). Data model and rules: `queue-interface.md`.
+- The queue is the open issues of `saltylvn/factory`, ids `GH-<n>`, one **project per repo** as a `project:<name>` label (a row of `ops/projects.tsv`; each linked to its GitHub repo). Data model and rules: `queue-interface.md`.
 - States (a `state:*` label; Done is a closed issue): Backlog → **Todo = Ready** → In Progress → In Review → Done. Only I move issues to Todo.
 - Labels: `agent-ok` (agent may take it once in Todo) · `human` (needs me; agents never take it) · type: Feature / Bug / Improvement / Chore.
 - Every Ready issue: **Goal** (one sentence) · **Acceptance criteria** (checkable) · **Files/area** · optional Out of scope.

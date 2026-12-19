@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The work queue WRITTEN to GitHub Issues (phase 6, D12), as the Dispatcher GitHub App (scripts/app-token.sh dispatch,
 # issues:write only). The read side is queue-github.sh; the data model is in playbook/patterns/queue-interface.md:
-# a ticket is an open issue in saltylvn/the-factory with ONE state: label, ONE project: label naming a row of
+# a ticket is an open issue in saltylvn/factory with ONE state: label, ONE project: label naming a row of
 # ops/projects.tsv and an optional priority: label; Done and Canceled are closed issues (completed / not planned).
 # Usage:
 #   queue-github-write.sh setup                          make every state:, priority: and project: label exist       -> ok
@@ -28,7 +28,7 @@ case "$BASH" in /opt/homebrew/bin/bash|/usr/local/bin/bash|/usr/bin/bash|/bin/ba
 # This script's own names are never exported, whatever the caller exported: the token stays in this shell's memory.
 declare +x v src dir root token op n a b target key in body reg projects gdir REPO gpath f e m p j _ 2>/dev/null || true
 
-REPO=saltylvn/the-factory     # fixed: the queue lives in one repo, on github.com
+REPO=saltylvn/factory     # fixed: the queue lives in one repo, on github.com
 die() { echo "queue-github-write: $1" >&2; exit 8; }
 bad() { echo "queue-github-write: $1" >&2; exit 2; }
 usage() { echo "usage: queue-github-write.sh setup | move GH-<n> <state> | comment GH-<n> <key> < body | create <key> < json | block GH-<a> GH-<b>" >&2; exit 2; }

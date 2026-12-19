@@ -12,7 +12,7 @@
 #   unreadable  not a git checkout, no commit, the HEAD entry is not a file; or the remote copy cannot be read:
 #               unreachable, missing (404), not a file, no base64 content, or content whose git blob sha or size does
 #               not match what GitHub reports for it
-# The values: `gh api --hostname github.com repos/saltylvn/the-factory/contents/<file>?ref=refs/heads/main`.
+# The values: `gh api --hostname github.com repos/saltylvn/factory/contents/<file>?ref=refs/heads/main`.
 # The ref is the full branch ref, never the short name `main`, which a pushed tag `main` could shadow (tags are outside
 # branch protection). The repo, ref and host are fixed here, never taken from the environment, a local file or git config, so no local commit, branch,
 # detached HEAD, amend, replace ref or remote URL can change what the gate reads.
@@ -20,7 +20,7 @@
 # --no-replace-objects, so a `git replace` ref, GIT_CONFIG_* or GIT_DIR cannot forge what HEAD appears to hold.
 set -uo pipefail
 root="${1:-}"; f=ops/dispatch.env; [ $# -lt 2 ] || f="$2"
-REMOTE_REPO=saltylvn/the-factory; REMOTE_REF=refs/heads/main; REMOTE_HOST=github.com
+REMOTE_REPO=saltylvn/factory; REMOTE_REF=refs/heads/main; REMOTE_HOST=github.com
 out() { echo "STATE=$1"; exit 0; }
 [ $# -le 2 ] || out unreadable
 case "$f" in ops/dispatch.env|ops/factory-settings.md) ;; *) out unreadable ;; esac

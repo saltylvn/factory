@@ -19,7 +19,7 @@ chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" FIX="$tmp/fix"
 unset GITHUB_STEP_SUMMARY
 
-R=saltylvn/the-factory
+R=saltylvn/factory
 H=1111111111111111111111111111111111111111; OLD=2222222222222222222222222222222222222222; M=3333333333333333333333333333333333333333
 BR=366234702; SE=367144694; ME=367145658
 CONF='Confidence: risk=3 performance=3 security=3 correctness=2 reversibility=3'

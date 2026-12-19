@@ -77,16 +77,16 @@ test_free_text_and_control_chars_refused() {
   t M '.key = "merge:x\u0085y"' 'key'
 }
 test_urls() {
-  t M '.evidence.prUrl = "http://github.com/saltylvn/the-factory/pull/61"' 'evidence.prUrl'
-  t M '.evidence.prUrl = "https://evil.example/saltylvn/the-factory/pull/61"' 'evidence.prUrl'
+  t M '.evidence.prUrl = "http://github.com/saltylvn/factory/pull/61"' 'evidence.prUrl'
+  t M '.evidence.prUrl = "https://evil.example/saltylvn/factory/pull/61"' 'evidence.prUrl'
   t M '.evidence.prUrl = "https://github.com/other/repo/pull/61"' 'evidence.prUrl'
   t M '.evidence.ticketUrl = "https://linear.app/other/issue/OPS-1"' 'evidence.ticketUrl'
-  t M '.evidence.prUrl = "https://github.com/saltylvn/the-factory/pull/61 x"' 'evidence.prUrl'
-  t M '.evidence.prUrl = "https://github.com/saltylvn/the-factory/../x"' 'evidence.prUrl'
-  t M '.evidence.reviewUrl = "https://github.com/saltylvn/the-factory/pull/61\u0001"' 'evidence.reviewUrl'
+  t M '.evidence.prUrl = "https://github.com/saltylvn/factory/pull/61 x"' 'evidence.prUrl'
+  t M '.evidence.prUrl = "https://github.com/saltylvn/factory/../x"' 'evidence.prUrl'
+  t M '.evidence.reviewUrl = "https://github.com/saltylvn/factory/pull/61\u0001"' 'evidence.reviewUrl'
 }
 test_cross_field() {
-  t M '.key = "merge:saltylvn/the-factory#61:0000000000000000000000000000000000000000"' 'key must be'
+  t M '.key = "merge:saltylvn/factory#61:0000000000000000000000000000000000000000"' 'key must be'
   t M '.kind = "approve"' 'decision merged is not allowed for kind approve'
   t M '.by = "auto-approve"' 'by auto-approve is not allowed for kind merge'
   t M '.subject.mergeSha = null' 'merged needs subject.mergeSha'
@@ -145,7 +145,7 @@ test_chain_golden_and_tamper() {
 }
 test_comment() {
   local out c; out="$(bash "$dec" comment "$fx/merge.json")"
-  t [ "$(head -1 <<<"$out")" = "[Overwatch] Decision merge saltylvn/the-factory#61 merged key=$(jq -r .key "$fx/merge.json")" ]
+  t [ "$(head -1 <<<"$out")" = "[Overwatch] Decision merge saltylvn/factory#61 merged key=$(jq -r .key "$fx/merge.json")" ]
   t [ "$(sed -n 2p <<<"$out")" = '```json' ]
   t [ "$(tail -1 <<<"$out")" = '```' ]
   t [ "$(grep -c '^```' <<<"$out")" = 2 ]
@@ -163,7 +163,7 @@ test_emit_tiers() {
   : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"firstMerge":true}')"; t [ "$(jq -r .tier "$log")" = notify ]
   : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"caps":["identity-warn"]}')"; t [ "$(jq -r .tier "$log")" = notify ]
   : > "$log"; bash "$dec" emit <<<"$(emit_facts '{"lines":10}')"; t [ "$(jq -r .tier "$log")" = autonomous ]
-  : > "$log"; f="$(emit_facts '{"decision":"held","holdReason":"ci","subject":{"ticket":"OPS-61","repo":"saltylvn/the-factory","pr":7,"headSha":"'"$sha_a"'","mergeSha":null}}')"
+  : > "$log"; f="$(emit_facts '{"decision":"held","holdReason":"ci","subject":{"ticket":"OPS-61","repo":"saltylvn/factory","pr":7,"headSha":"'"$sha_a"'","mergeSha":null}}')"
   bash "$dec" emit <<<"$f"; t [ "$(jq -r .tier "$log")" = approve ]
   bash "$dec" emit <<<"$f" 2>/dev/null; t [ "$(wc -l < "$log")" -eq 1 ]
 }

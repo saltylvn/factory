@@ -8,12 +8,12 @@ root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
 pass=0; fail=0
 t() { if "$@"; then pass=$((pass+1)); else echo "  FAIL: ${FUNCNAME[1]:-}: $*"; fail=$((fail+1)); fi; }
 mkdir -p "$root/ops"
-printf '%s\n' '# header' "$(printf 'Factory\tsaltylvn/the-factory\t.\t-\tready\t-')" > "$root/ops/projects.tsv"
+printf '%s\n' '# header' "$(printf 'Factory\tsaltylvn/factory\t.\t-\tready\t-')" > "$root/ops/projects.tsv"
 L="$root/logs/fix-ledger.tsv"
 NOW=2026-12-09T12:00:00Z
 H1=1111111111111111111111111111111111111111; H2=2222222222222222222222222222222222222222
 H3=3333333333333333333333333333333333333333; H4=4444444444444444444444444444444444444444
-PRK='saltylvn/the-factory#42'
+PRK='saltylvn/factory#42'
 fresh() { rm -rf "$root/logs"; }
 env_() { FACTORY_ROOT="$root" DISPATCH_LOG="$root/logs/dispatch.log" DISPATCH_NOW="${AT:-$NOW}" "$@"; }
 fl() { env_ bash "$S/fix-ledger.sh" "$@"; }
@@ -48,14 +48,14 @@ test_record_idempotent() {
 test_rounds_per_pr() {
   fresh; t [ "$(fl rounds "$PRK")" = 0 ]
   fl record OPS-7 "$PRK" "$H1" ci >/dev/null; fl record OPS-7 "$PRK" "$H2" changes >/dev/null
-  fl record OPS-8 'saltylvn/the-factory#43' "$H3" ci >/dev/null
-  t [ "$(fl rounds "$PRK")" = 2 ]; t [ "$(fl rounds 'saltylvn/the-factory#43')" = 1 ]
+  fl record OPS-8 'saltylvn/factory#43' "$H3" ci >/dev/null
+  t [ "$(fl rounds "$PRK")" = 2 ]; t [ "$(fl rounds 'saltylvn/factory#43')" = 1 ]
 }
 test_record_rejects_bad_args() {
   fresh
   t [ "$(flcode record 'x; rm' "$PRK" "$H1" ci)" = 2 ]
-  t [ "$(flcode record OPS-7 saltylvn/the-factory "$H1" ci)" = 2 ]
-  t [ "$(flcode record OPS-7 'saltylvn/the-factory#4x' "$H1" ci)" = 2 ]
+  t [ "$(flcode record OPS-7 saltylvn/factory "$H1" ci)" = 2 ]
+  t [ "$(flcode record OPS-7 'saltylvn/factory#4x' "$H1" ci)" = 2 ]
   t [ "$(flcode record OPS-7 "$PRK" abc123 ci)" = 2 ]
   t [ "$(flcode record OPS-7 "$PRK" ABCDEF1111111111111111111111111111111111 ci)" = 2 ]
   t [ "$(flcode record OPS-7 "$PRK" "$H1" red)" = 2 ]
@@ -121,7 +121,7 @@ test_third_round_done_escalates_fix_cap() {
 }
 test_other_pr_rounds_do_not_count() {
   fresh
-  for h in "$H1" "$H2" "$H3"; do AT=2026-12-09T08:00:00Z fl record OPS-8 'saltylvn/the-factory#43' "$h" ci >/dev/null; done
+  for h in "$H1" "$H2" "$H3"; do AT=2026-12-09T08:00:00Z fl record OPS-8 'saltylvn/factory#43' "$h" ci >/dev/null; done
   t [ "$(ir OPS-7 red "$H4" | board | acts)" = "OPS-7 breacher fix CI red" ]
 }
 test_sentinel_round3_unchanged() {

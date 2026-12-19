@@ -17,7 +17,7 @@ export REMOTE_DISPATCH="$tmp/remote/dispatch.env" REMOTE_SETTINGS="$tmp/remote/f
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
-base="api --hostname github.com repos/saltylvn/the-factory/contents/"
+base="api --hostname github.com repos/saltylvn/factory/contents/"
 case "$*" in
   "${base}ops/dispatch.env?ref=refs/heads/main")        REMOTE_PATH=ops/dispatch.env bash "$GH_CONTENTS" "$REMOTE_DISPATCH" ;;
   "${base}ops/factory-settings.md?ref=refs/heads/main") REMOTE_PATH="${STUB_PATH:-ops/factory-settings.md}" bash "$GH_CONTENTS" "$REMOTE_SETTINGS" ;;
@@ -27,7 +27,7 @@ EOF
 chmod +x "$tmp/bin/gh"; export PATH="$tmp/bin:$PATH"
 
 git_() { git -C "$tmp/root" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
-DOC=$'# Factory settings\n\n```json\n{"version":1,"mode":"guarded","repos":{"saltylvn/the-factory":"guarded"},"updatedAt":"2026-12-10T00:00:00Z"}\n```\n'
+DOC=$'# Factory settings\n\n```json\n{"version":1,"mode":"guarded","repos":{"saltylvn/factory":"guarded"},"updatedAt":"2026-12-10T00:00:00Z"}\n```\n'
 ENV_TEXT=$'MERGE_GATE_REVIEWER=saltylvn\nIDENTITY_MODE=legacy\n'
 # fresh: both files committed locally and served as the remote copy; no gh calls logged yet
 fresh() { rm -rf "$tmp/root/.git"; : > "$GH_LOG"; unset REMOTE_MODE STUB_PATH
@@ -39,13 +39,13 @@ run() { bash "$script" "$@" 2>/dev/null; }
 test_default_file_is_dispatch_env() { fresh
   t [ "$(run "$tmp/root" | head -1)" = STATE=ok ]
   t [ "$(run "$tmp/root" | tail -n +2)" = "$(printf '%s' "$ENV_TEXT")" ]
-  t grep -qx 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
+  t grep -qx 'api --hostname github.com repos/saltylvn/factory/contents/ops/dispatch.env?ref=refs/heads/main' "$GH_LOG"; }
 test_settings_file_ok_and_exact_content() { fresh
   local o; o="$(run "$tmp/root" ops/factory-settings.md; echo x)"
   t [ "$(head -1 <<<"$o")" = STATE=ok ]
   t [ "${o#STATE=ok$'\n'}" = "${DOC}x" ]; }                        # the remote bytes follow, unchanged
 test_requests_the_named_file_from_the_main_ref() { fresh; run "$tmp/root" ops/factory-settings.md >/dev/null
-  t [ "$(cat "$GH_LOG")" = 'api --hostname github.com repos/saltylvn/the-factory/contents/ops/factory-settings.md?ref=refs/heads/main' ]; }
+  t [ "$(cat "$GH_LOG")" = 'api --hostname github.com repos/saltylvn/factory/contents/ops/factory-settings.md?ref=refs/heads/main' ]; }
 test_other_files_are_refused_without_a_call() { fresh; local f
   for f in ops/projects.tsv ../ops/factory-settings.md /etc/passwd 'ops/factory-settings.md ' 'ops/*' ops/dispatch.env/../factory-settings.md ''; do
     t [ "$(run "$tmp/root" "$f")" = STATE=unreadable ]; done

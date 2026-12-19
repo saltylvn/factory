@@ -3,7 +3,7 @@
     "id": "SLTY-31",
     "since": "2026-12-03T09:00:00Z",
     "agent": "Sentinel",
-    "decision": "merge https://github.com/saltylvn/the-factory/pull/9",
+    "decision": "merge https://github.com/saltylvn/factory/pull/9",
     "recommended": "merge"
   },
   {
