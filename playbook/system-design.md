@@ -50,6 +50,7 @@ flowchart LR
 ## Key decisions (details in `decisions/`)
 - **The SDLC is the core method.** Every ticket runs Plan → Approve → Build → Review → Merge → Done (planning/design, sign-off, implementation, testing/review, release, maintenance). Agents do the stages; the Commander holds approval and merge. War Room shows the loop.
 - **Two modes: Guarded and Express.** Guarded (human-in-the-loop) is the default: the Commander approves and merges everything. Express (human-on-the-loop) auto-approves and auto-merges low-risk work by policy as code (`risk-check.sh`, `merge-gate.sh`); risky changes still go to the Commander; anything unreadable fails closed to Guarded. Rules: `patterns/modes.md`; decision: `decisions/2026-12-09-guarded-express-modes.md`.
+- **The Factory runs locally, by design.** Agents, scripts and identity keys run on one dedicated, always-on Mac; GitHub holds the record and the proof. No cloud pipeline is planned (`decisions/2026-12-17-local-only-by-design.md`).
 - **Claude Code builds; free models run products.** Free API models are too weak for multi-file coding; Claude Code is already paid.
 - **Strands only for real agent loops** (model chooses tools over several steps). Single judgments use one structured call. Rules before AI.
 - **Inngest orchestrates, Strands runs the loop.** Strands retries off; Inngest owns retries, pacing and the kill switch.
