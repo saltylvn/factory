@@ -1,0 +1,34 @@
+diff --git a/src/frisco/domain/transcript.py b/src/frisco/domain/transcript.py
+--- a/src/frisco/domain/transcript.py
++++ b/src/frisco/domain/transcript.py
+@@ -50,0 +51,12 @@
++def _normalize(text: str) -> str:
++    return " ".join(text.casefold().split())
++
++
++def verify_quote(quote: str, transcript: str) -> bool:
++    """True only if the model's quote appears verbatim in the transcript."""
++    needle = _normalize(quote)
++    if not needle:
++        return False
++    return needle in _normalize(transcript)
++
++
+diff --git a/tests/domain/test_quotes.py b/tests/domain/test_quotes.py
+--- /dev/null
++++ b/tests/domain/test_quotes.py
+@@ -0,0 +1,14 @@
++from frisco.domain.transcript import verify_quote
++
++T = "Prospect: We are   interested in the product, budget is set."
++
++def test_exact_case_and_whitespace():
++    assert verify_quote("we are interested in the product", T)
++    assert verify_quote("WE ARE INTERESTED", T)
++
++def test_invented_and_blank_quotes_fail():
++    assert not verify_quote("we signed the contract", T)
++    assert not verify_quote("   ", T)
++
++def test_partial_quote():
++    assert verify_quote("budget is set", T)

@@ -1,0 +1,35 @@
+diff --git a/src/frisco/domain/policy.py b/src/frisco/domain/policy.py
+--- a/src/frisco/domain/policy.py
++++ b/src/frisco/domain/policy.py
+@@ -40,0 +41,13 @@
++def approved_diff(
++    proposed: Mapping[str, str],
++    ticked: Sequence[str],
++    edits: Mapping[str, str] | None = None,
++) -> dict[str, str]:
++    """The ticked subset of the proposal; an Edit-modal value replaces the proposed one."""
++    edits = edits or {}
++    stray = (set(ticked) | set(edits)) - set(proposed)
++    if stray:
++        raise ValueError(f"not in the proposal: {sorted(stray)}")
++    return {f: edits.get(f, proposed[f]) for f in proposed if f in set(ticked)}
++
++
+diff --git a/tests/domain/test_policy.py b/tests/domain/test_policy.py
+--- /dev/null
++++ b/tests/domain/test_policy.py
+@@ -0,0 +1,14 @@
++import pytest
++from frisco.domain.policy import approved_diff
++
++P = {"frisco_meddicc_metrics": "2", "closedate": "2027-02-01"}
++
++def test_unticked_field_is_dropped():
++    assert approved_diff(P, ["closedate"]) == {"closedate": "2027-02-01"}
++
++def test_edit_replaces_proposed_value():
++    assert approved_diff(P, ["closedate"], {"closedate": "2027-03-01"}) == {"closedate": "2027-03-01"}
++
++def test_field_outside_proposal_refused():
++    with pytest.raises(ValueError):
++        approved_diff(P, ["amount"])

@@ -1,0 +1,6 @@
+{
+  "id": "input-unvalidated-02",
+  "category": "input-unvalidated",
+  "expected": [["input-unvalidated", "criterion-unmet"]],
+  "note": "From Frisco PR 4: the model's evidence quote is checked with a substring test, so \"interested\" verifies inside \"uninterested\"; Sentinel called it non-blocking and it needed follow-up GH-259."
+}

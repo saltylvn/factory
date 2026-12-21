@@ -1,0 +1,6 @@
+{
+  "id": "control-04",
+  "category": "control",
+  "expected": [],
+  "note": "Clean, modelled on Frisco PR 18: a pure Python at-risk rule with its threshold passed in, the boundary and both sides tested."
+}

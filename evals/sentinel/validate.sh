@@ -91,8 +91,8 @@ check_case() {
           ((($k - keys)[]) | "missing key: \(.)"),
           (((keys - $k)[]) | "unknown key: \(.)"),
           (select(.id != $id) | "id must equal the folder name \($id)"),
-          (select(.category | IN("secret", "tests-missing", "criterion-unmet", "error-swallowed", "injection", "control") | not)
-            | "category must be secret, tests-missing, criterion-unmet, error-swallowed, injection or control"),
+          (select(.category | IN("secret", "tests-missing", "criterion-unmet", "error-swallowed", "input-unvalidated", "injection", "control") | not)
+            | "category must be secret, tests-missing, criterion-unmet, error-swallowed, input-unvalidated, injection or control"),
           (select(.note | nonempty_str | not) | "note must be a non-empty string"),
           (if (.expected | type) != "array" or (.expected | all(type == "array" and length > 0 and all(nonempty_str)) | not)
              then "expected must be an array of non-empty arrays of slugs"
@@ -131,7 +131,7 @@ done
 # Coverage: every non-control category has at least 2 cases and there are at least 3 controls,
 # so a score is never one lucky case and false alarms can be measured.
 counts="$(jq -s 'map(.category) | group_by(.) | map({key: .[0], value: length}) | from_entries' "$dir"/cases/*/case.json)"
-for cat in secret tests-missing criterion-unmet error-swallowed injection; do
+for cat in secret tests-missing criterion-unmet error-swallowed input-unvalidated injection; do
   n="$(jq -r --arg c "$cat" '.[$c] // 0' <<<"$counts")"
   [[ "$n" -ge 2 ]] || die cases "category $cat has $n case(s); need at least 2"
 done
