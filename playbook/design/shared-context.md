@@ -6,14 +6,15 @@ Status: **built** 2026-12-16 (parts a to e merged; part f, the after numbers, is
 
 Every agent starts its run already knowing what it needs, and nothing it does not. Measured by `scripts/agent-metrics.sh`, per agent type:
 
-| Metric | Baseline | Target |
-|---|---|---|
-| Breacher calls before first edit | 13 (median, 30 runs, 2026-12-07..09) | at most 4 |
-| Breacher seconds before first edit | 83 | at most 30 |
-| Calls per run, every role | Breacher 32; others not measured yet | down, with the same or better first-pass approval rate |
-| Cache-read share of prompt tokens | not measured yet | up: the shared prefix is paid once and reused |
+| Metric | Before (to 2026-12-15) | After (2026-12-16..21) | Target |
+|---|---|---|---|
+| Breacher calls before first edit (median) | 13 (30 edited runs) | 9 (6 edited runs) | at most 4 |
+| Breacher seconds before first edit (median, p75) | 84, 111 | 130, 279 (worse) | at most 30 |
+| Calls per run (median) | Breacher 23, Sentinel 13, Sentinel Team 7, Recon 20 | Breacher 11, Sentinel 8, Sentinel Team 4, Recon 23 | down, with the same or better first-pass approval rate |
+| First-request tokens (median) | Breacher 15.6k, Sentinel 15.0k, Sentinel Team 10.2k, Recon 21.9k | Breacher 13.6k, Sentinel 13.0k, Sentinel Team 13.2k (worse), Recon 16.7k | down |
+| Cache-read share of prompt tokens | Breacher 95%, Sentinel 88%, Sentinel Team 81%, Recon 88% | Breacher 91% (worse), Sentinel 86%, Sentinel Team 81%, Recon 90% | up: the shared prefix is paid once and reused |
 
-The first run of `agent-metrics.sh` on the Mac records the baseline for Planner, Recon, Sentinel and Overwatch on this page.
+Measured 2026-12-21 on the Mac with `scripts/agent-metrics.sh` (main at 2285ca0): "after" is `--since 2026-12-16` (46 runs: Breacher 17, Sentinel 16, Sentinel Team 10, Recon 2); "before" is every transcript last written before 2026-12-16 (139 runs). Planner and Overwatch had no runs as subagents in either window, so they have no numbers yet. Caveats: the after window starts the day parts b to e merged, so some of its runs predate parts d and e; the samples are small (6 edited Breacher runs, 2 Recon runs). One general-purpose run (86k first tokens) is left out. The regressions have a ticket (GH-297).
 
 ## Principle: push context, don't pull it
 
@@ -71,11 +72,12 @@ Layer 0 is a shared hot file: every new script, skill, agent or decision changes
 | **c** | Breacher wiring: `skills: [breach]`, SKILL.md cut from 1,399 to about 870 words (every rule kept; 650 would have dropped rules), Step 1 is `breach-start.sh`, `ticket-ready.sh` run by Planner and (as a warning) `/approve`, Planner writes `Area:` and `Context:` | merged (GH-230, #237) |
 | **d** | `brief.sh --role review` and `sentinel-start.sh` (one-call start) for Sentinel and its Teams, `skills: [sentinel]`, Breacher's `Handoff:` block (`handoff.sh`), Sentinel's findings in the fix-round brief | merged (GH-231, #239) |
 | **e** | `brief.sh --role plan`, `research` and `status`, with one-call starts (`plan-start.sh`, `recon-start.sh`, `status-start.sh`); Recon's `Findings:` block (`findings-block.sh`); `skills:` preload for Planner, Recon and Overwatch | merged (GH-232, #240) |
-| **f** | Refresh `speed-and-bottlenecks.md` with the after numbers for every role | GH-233 |
+| **f** | Refresh `speed-and-bottlenecks.md` with the after numbers for every role | done (GH-233); regressions in GH-297 |
 
 Until the Factory is finished, these parts are built in the Commander's own session, not by Breacher (Commander, 2026-12-16).
 
 ## Not verified
 
-- `agent-metrics.sh` reads the type from `agentType`, `agent_type` or `subagent_type` in each `agent-*.meta.json`. Check the field name against one real transcript on the Mac before trusting the per-type rows.
+(Checked 2026-12-21: Claude Code stores the subagent type under `agentType` in each `agent-*.meta.json`, so the per-type rows are trustworthy; transcripts without a meta file show as `unknown`.)
+
 - That `skills:` preloading works when the skill has `disable-model-invocation: true` (part c checks it once live; if not, the procedure moves into the agent body).

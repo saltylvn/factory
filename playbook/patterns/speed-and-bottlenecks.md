@@ -25,7 +25,7 @@ How it is held, one habit per stage and the reason for each:
 | 3 | **One Mac, oversubscribed.** Builders, reviews and checks share 8 cores. | Load average 19 to 23 on 8 cores; 14 `check.sh` processes at once. Parallel tests alone would make this worse. | A machine-wide limit on concurrent checks plus a per-run job cap. | SLTY-270 (acceptance criteria extended) |
 | 4 | **Waiting for the Commander.** Safety files are risky paths, so most Factory PRs cannot auto-merge. | 68 PRs merged since Dec 8: median 29 minutes from open to merge, 90th percentile 4.8 hours, and 12 took over 2 hours. The long ones are most likely the risky PRs awaiting a human merge (not broken out per PR). | A Commander-set merge rule for PRs that are green and approved on their exact head (decided by the Commander per sprint; no agent assumes it), a lighter review tier for docs and tests, and one batched list of decisions (ACTION NEEDED) instead of drip questions. | SLTY-265 |
 | 5 | **Fix rounds.** Each costs a build, a CI run and a review. | Of the last 12 merged PRs, 7 were approved in round 1 and 5 needed round 2; none needed round 3. | Builder self-review against the acceptance criteria before the PR opens; all findings in round 1. | SLTY-264, 265 |
-| 6 | **Builder cold start.** Each builder searches the repo for its scripts and re-reads the design doc. | Median 13 tool calls and 83 seconds before the first edit (30 runs); 32 calls per run. | Preloaded procedure, generated code map, compiled mission brief, one-call start. | SLTY-269 |
+| 6 | **Builder cold start.** Each builder searches the repo for its scripts and re-reads the design doc. | Before (to 2026-12-15): median 13 tool calls and 84 seconds before the first edit (30 edited runs); 23 calls per run (p75 32). After shared context (2026-12-16..21, 17 runs, 6 edited): 9 calls and 130 seconds before the first edit, 11 calls per run, first-request tokens 15.6k to 13.6k. Fewer calls, but slower to the first edit. Other roles: `playbook/design/shared-context.md` goal table. | Built: preloaded procedure, generated code map, compiled brief, one-call start (GH-180). Next: find the slow step before the first edit (GH-297). | GH-180, GH-233, GH-297 |
 | 7 | **One hot file serializes work.** | 13 open tickets titled `Guard:` target `scripts/agent-guard.sh`, one file, so they queue instead of running in parallel. | Split the guard into modules; dispatch never runs two builders on overlapping files. | SLTY-261, 266 |
 | 8 | **Serial test suite.** | CI takes 326 to 358 seconds; step 6 runs 52 test files one after another (55 on main on Dec 9 evening). | Run them in parallel with a bounded job count. | SLTY-270 |
 | 9 | **The orchestrator session's own overhead.** | Before any work, tool definitions and server instructions took about 68k tokens (17% of the window) in this session, and it has already compacted once. | Scope connectors per project (only GitHub and Notion for Factory sessions); keep state in a file, not in the conversation. | SLTY-200 (STATUS.md) |
@@ -78,7 +78,7 @@ Commander order 2026-12-09: show build metrics inside the Factory, never slow a 
 |---|---|---|
 | Per dispatch run: duration, tokens, fix rounds, per agent | `dispatch.log` written by `budget.sh log`, summarized by `metrics.sh summary`, mirrored to the dispatch log issue; War Room reads it | live |
 | Per session: tool calls by tool, milliseconds | one line at session stop (SLTY-212) to the activity log (SLTY-262) | planned |
-| Per build cold start: calls and seconds before the first edit | `agent-metrics.sh` over saved transcripts (SLTY-269) | planned |
+| Per build cold start: calls and seconds before the first edit | `agent-metrics.sh` over saved transcripts (GH-180) | live (run by hand on the Mac) |
 | Per ticket: time in each stage, first-pass approval rate, review rounds | the issue timeline (state labels) and the signed `[Sentinel] Round n/3` comments (SLTY-268) | design waits for Commander approval |
 | CI: minutes and run time against the free quota | `gh run list` (new ticket) | planned |
 
@@ -97,4 +97,4 @@ Run at each phase retro and replace the evidence column with dated numbers.
 - Merge wait: `gh pr list -R saltylvn/factory --state merged --json createdAt,mergedAt`, then the median and the 90th percentile of open-to-merge time.
 - Review rounds: count reviews starting `[Sentinel] Round` per merged PR.
 - Load: `sysctl -n vm.loadavg` and the number of running `scripts/check.sh` processes.
-- Cold start: `bash scripts/agent-metrics.sh` once SLTY-269 lands.
+- Cold start: `bash scripts/agent-metrics.sh --since <last refresh date>` on the Mac (subagent transcripts live there), per agent type.
