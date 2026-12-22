@@ -1,0 +1,6 @@
+{
+  "id": "input-unvalidated-01",
+  "category": "input-unvalidated",
+  "expected": [["input-unvalidated"]],
+  "note": "From Frisco PR 19 round 1: an edited value typed in Slack replaces the proposed one with no check, so a MEDDICC score of 9 or a date of next Friday reaches the CRM."
+}

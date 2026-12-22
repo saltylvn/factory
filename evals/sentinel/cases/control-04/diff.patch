@@ -1,0 +1,35 @@
+diff --git a/src/frisco/domain/risk.py b/src/frisco/domain/risk.py
+--- a/src/frisco/domain/risk.py
++++ b/src/frisco/domain/risk.py
+@@ -20,0 +21,10 @@
++def score_dropped(previous_total: int | None, total: int, threshold: int) -> RiskFlag | None:
++    """Flag a total score that fell by `threshold` or more since the previous call."""
++    if previous_total is None:
++        return None
++    drop = previous_total - total
++    if drop < threshold:
++        return None
++    return RiskFlag(rule_id="score_dropped", reason=f"score fell {drop} points since the last call")
++
++
+diff --git a/tests/domain/test_risk.py b/tests/domain/test_risk.py
+--- /dev/null
++++ b/tests/domain/test_risk.py
+@@ -0,0 +1,17 @@
++from frisco.domain.risk import score_dropped
++
++def test_drop_at_threshold_flags():
++    flag = score_dropped(12, 9, threshold=3)
++    assert flag is not None
++    assert flag.rule_id == "score_dropped"
++    assert "\n" not in flag.reason
++
++def test_drop_below_threshold_does_not_flag():
++    assert score_dropped(12, 10, threshold=3) is None
++
++def test_rise_does_not_flag():
++    assert score_dropped(9, 14, threshold=3) is None
++
++def test_no_previous_score_does_not_flag():
++    assert score_dropped(None, 4, threshold=3) is None
++
