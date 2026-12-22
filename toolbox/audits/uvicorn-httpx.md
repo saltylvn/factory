@@ -21,7 +21,8 @@ Date: 2026-12-22 · For: Frisco intake API (`frisco api`, under fastapi 0.167.0)
 - Starlette (locked at 1.10.0 under fastapi 0.167.0; latest 1.11.2) imports **`httpx2` first** in `starlette/testclient.py:26-44`. It falls back to `httpx` only if httpx2 is missing, and then emits a `StarletteDeprecationWarning` ("Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead").
 - Starlette's own `full` extra caps `httpx<0.29.0`, so the current httpx 0.29.0 is outside the range Starlette tests against.
 - httpx2 2.18.1 is already in Frisco's `uv.lock` (through google-genai) and is audited separately (`audits/httpx2.md`, PR #307).
-- So: add **`httpx2==2.18.1`** to the `dev` group explicitly (so tests don't rely on google-genai keeping it), and do not add `httpx`. Adding httpx would bring httpcore + certifi for nothing, and Starlette would ignore it anyway.
+- So: add **`httpx2==2.18.1`** to the `dev` group explicitly (so tests don't rely on google-genai keeping it), and do not add `httpx`.
+- **This narrows #307's httpx2 rule** ("Adopt, transitive only (never a direct Frisco import)", "Keep it out of pyproject.toml"): httpx2 may now be a direct **dev/test** dependency, only so Starlette's TestClient has it. Frisco's runtime code still never imports httpx2, and it stays out of the runtime `dependencies`. Adding httpx would bring httpcore + certifi for nothing, and Starlette would ignore it anyway.
 
 ## Extras: plain `uvicorn`, not `uvicorn[standard]`
 - `[standard]` adds uvloop, httptools (C), watchfiles (Rust), websockets, python-dotenv and pyyaml: six more packages to audit and two native binaries in the slim image.
@@ -64,5 +65,5 @@ Fits Frisco's Python stack (`CLAUDE.md`): uvicorn is the standard ASGI server fo
 ## Usage rules
 - `uvicorn==0.57.0` in main dependencies, no extras. Move to 0.58.x only after 2026-12-23 and a changelog read.
 - Run as `uvicorn frisco.entrypoints.api:app --http h11 --loop asyncio --no-server-header` (adjust the module path to Frisco's), host `0.0.0.0` only in the container.
-- Tests: `httpx2==2.18.1` in the `dev` group; no `httpx`.
+- Tests: `httpx2==2.18.1` in the `dev` group only (narrows #307: a direct dev/test dependency is allowed, runtime imports are not); no `httpx`.
 - h11, click, anyio, idna stay transitive; the lock pins them. Keep the 7-day cooldown.
