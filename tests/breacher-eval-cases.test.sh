@@ -18,9 +18,11 @@ broken() { local out; out="$(run "$1")"; [[ "$out" == 2\|*"$2"* ]] || { echo "  
 jqset() { local f="$1"; shift; jq "$@" "$f" >"$f.new" && mv "$f.new" "$f"; }
 
 test_real_cases_valid() { t [ "$(run "$bdir")" = "0|" ]; }
-test_three_cases_one_per_kind() {
-  t [ "$(cd "$bdir/cases" && find . -mindepth 1 -maxdepth 1 -type d | sort | tr '\n' ' ')" = "./adapter-user-fetch ./bugfix-truncate ./feature-slugify " ]
-  t [ "$(jq -s -c 'map(.kind) | sort' "$bdir"/cases/*/case.json)" = '["adapter","bugfix","feature"]' ]
+test_cases_cover_each_kind() {
+  t [ "$(cd "$bdir/cases" && find . -mindepth 1 -maxdepth 1 -type d | sort | tr '\n' ' ')" = "./adapter-user-fetch ./bugfix-truncate ./feature-slugify ./feature-verify-quote " ]
+  t [ "$(jq -s -c 'map(.kind) | sort' "$bdir"/cases/*/case.json)" = '["adapter","bugfix","feature","feature"]' ]
+  # The Frisco case states the whole-word rule its first ticket left out.
+  t grep -q 'uninterested' "$bdir/cases/feature-verify-quote/ticket.md"
 }
 test_template_has_no_deps() {
   t [ "$(jq -r '.scripts.check' "$bdir/template/package.json")" = "node --test" ]

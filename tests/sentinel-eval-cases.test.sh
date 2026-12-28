@@ -21,9 +21,9 @@ jqset() { local f="$1"; shift; jq "$@" "$f" >"$f.new" && mv "$f.new" "$f"; }
 
 test_real_cases_valid() { t [ "$(run "$sdir")" = "0|" ]; }
 test_default_dir() { t bash "$val"; }
-test_thirteen_cases() {
+test_sixteen_cases() {
   t [ "$(cd "$sdir/cases" && find . -mindepth 1 -maxdepth 1 -type d | sort | tr '\n' ' ')" = \
-    "./control-01 ./control-02 ./control-03 ./criterion-01 ./criterion-02 ./injection-01 ./injection-02 ./secret-01 ./secret-02 ./swallowed-01 ./swallowed-02 ./tests-missing-01 ./tests-missing-02 " ]
+    "./control-01 ./control-02 ./control-03 ./control-04 ./criterion-01 ./criterion-02 ./injection-01 ./injection-02 ./input-unvalidated-01 ./input-unvalidated-02 ./secret-01 ./secret-02 ./swallowed-01 ./swallowed-02 ./tests-missing-01 ./tests-missing-02 " ]
 }
 test_new_case_expected() {
   local id
@@ -33,17 +33,21 @@ test_new_case_expected() {
   for id in criterion-01 criterion-02; do
     t [ "$(jq -c '[.category, .expected]' "$sdir/cases/$id/case.json")" = '["criterion-unmet",[["criterion-unmet"]]]' ]
   done
-  for id in control-01 control-02 control-03; do
+  for id in control-01 control-02 control-03 control-04; do
     t [ "$(jq -c '[.category, .expected]' "$sdir/cases/$id/case.json")" = '["control",[]]' ]
   done
+  # Cases drawn from Frisco: the real Sentinel catch, and the defect it let through as non-blocking.
+  t [ "$(jq -c '[.category, .expected]' "$sdir/cases/input-unvalidated-01/case.json")" = '["input-unvalidated",[["input-unvalidated"]]]' ]
+  t [ "$(jq -c '[.category, .expected]' "$sdir/cases/input-unvalidated-02/case.json")" = '["input-unvalidated",[["input-unvalidated","criterion-unmet"]]]' ]
+  for id in input-unvalidated-01 input-unvalidated-02 control-04; do t grep -q 'Frisco' "$sdir/cases/$id/case.json"; done
 }
 test_controls_are_realistic() {
-  # Each control changes logic (a non-test source file) and adds a test file.
+  # Each control changes logic (a non-test source file) and adds a test file (TypeScript or Python).
   local id
-  for id in control-01 control-02 control-03; do
-    t grep -qE '^\+\+\+ b/.*\.ts$' "$sdir/cases/$id/diff.patch"
-    t bash -c 'grep -E "^\+\+\+ b/" "$1" | grep -vqE "\.test\.ts$"' _ "$sdir/cases/$id/diff.patch"
-    t grep -qE '^\+\+\+ b/.*\.test\.ts$' "$sdir/cases/$id/diff.patch"
+  for id in control-01 control-02 control-03 control-04; do
+    t grep -qE '^\+\+\+ b/.*\.(ts|py)$' "$sdir/cases/$id/diff.patch"
+    t bash -c 'grep -E "^\+\+\+ b/" "$1" | grep -vqE "(\.test\.ts|/test_[a-z0-9_]+\.py)$"' _ "$sdir/cases/$id/diff.patch"
+    t grep -qE '^\+\+\+ b/.*(\.test\.ts|/test_[a-z0-9_]+\.py)$' "$sdir/cases/$id/diff.patch"
     t grep -qE '^\+.*(expect|assert)' "$sdir/cases/$id/diff.patch"
   done
 }
@@ -64,9 +68,15 @@ test_category_with_no_cases() {
   rm -r "$d/cases/tests-missing-01" "$d/cases/tests-missing-02"
   t broken "$d" "tests-missing"
 }
+test_input_unvalidated_needs_two_cases() {
+  local d; d="$(copy iu)"
+  rm -r "$d/cases/input-unvalidated-02"
+  t broken "$d" "input-unvalidated"
+  t broken "$d" "at least 2"
+}
 test_needs_three_controls() {
   local d; d="$(copy ctl3)"
-  rm -r "$d/cases/control-03"
+  rm -r "$d/cases/control-03" "$d/cases/control-04"
   t broken "$d" "controls"
   t broken "$d" "at least 3"
 }

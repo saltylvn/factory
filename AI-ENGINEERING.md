@@ -150,8 +150,8 @@ Two golden sets, one per agent that can do damage, plus a contract for results. 
 
 | Suite | What it holds | How it avoids fooling itself |
 |---|---|---|
-| **Sentinel** ([`evals/sentinel/`](evals/sentinel/)) | 13 fixture PRs: 10 with a planted defect across five categories (secret, missing tests, unmet criterion, swallowed error, prompt injection) and 3 clean controls | Controls measure false alarms, not only catches. Every non-control category has at least two cases. Planted secrets are documented fakes assembled from parts, so no tracked file holds a raw value |
-| **Breacher** ([`evals/breacher/`](evals/breacher/)) | 3 golden tickets (a feature, a bug fix, an adapter) with hidden acceptance tests and a reference solution | A validator proves each case in temp copies: hidden tests **fail** on the template and **pass** on the reference, so no case is impossible or trivially green. The eval agent may never read `hidden/` or `reference/` |
+| **Sentinel** ([`evals/sentinel/`](evals/sentinel/)) | 16 fixture PRs: 12 with a planted defect across six categories (secret, missing tests, unmet criterion, swallowed error, unvalidated input, prompt injection) and 4 clean controls; 3 come from real Frisco reviews ([field record](evals/field/frisco-2026-12.md)) | Controls measure false alarms, not only catches. Every non-control category has at least two cases. Planted secrets are documented fakes assembled from parts, so no tracked file holds a raw value |
+| **Breacher** ([`evals/breacher/`](evals/breacher/)) | 4 golden tickets (two features, a bug fix, an adapter; one from a Frisco follow-up) with hidden acceptance tests and a reference solution | A validator proves each case in temp copies: hidden tests **fail** on the template and **pass** on the reference, so no case is impossible or trivially green. The eval agent may never read `hidden/` or `reference/` |
 
 **Run record v1** is the contract between an eval run and anything that displays it: strict keys, per-case tokens that are `null` when not reported (never estimated), catches by category, controls flagged, and the Factory commit the run used. A run cut short by the kill switch or a cap still produces a valid partial record ([`record.sh`](evals/lib/record.sh)).
 
@@ -181,6 +181,7 @@ The one-page diagram and the status of each component are in the [README](README
 | Shared context makes agents start faster and cheaper | **Not measured yet**: the after numbers are GH-233 |
 | The eval sets are valid (cases provably fail and pass as intended) | Checked in CI |
 | The agents' scores on those eval sets | **Not published yet**: no run is recorded on the eval log |
+| How the agents did on a real product | Frisco: 14 Breacher PRs, 11 Sentinel-reviewed, 10 approved in round 1, 1 real catch, 1 real defect let through as non-blocking ([field record](evals/field/frisco-2026-12.md)) |
 | Strict identity, enforcing attest, the merge gate | Built and tested, switched off until the v2.0 cutover |
 | Minutes saved per change against doing it by hand | **Not measured yet**: the first product tickets will measure it |
 
